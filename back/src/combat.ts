@@ -600,6 +600,9 @@ export function resolveBlasts(
  * ⚠️ **La borne `<= 0` ne se distingue de `< 0` que par les degats ENTIERS**
  * (projectiles, reactions) sur une armure nulle. La combustion retire 0,1,
  * non representable en `Float32Array` : elle ne tombe jamais pile sur zero.
+ *
+ * Rend les degats REELLEMENT retires, sans le surplus d'un coup mortel : le vol
+ * de vie se nourrit de ce que l'ennemi avait encore a perdre.
  */
 export function appliquerDegats(
   horde: Horde,
@@ -608,13 +611,15 @@ export function appliquerDegats(
   zones: ZoneField,
   tick: number,
   dead: Set<number> | number[],
-): void {
+): number {
   const armure = armureA(horde, slot, zones, tick);
   const amp = zones.ampAt(horde.x[slot] ?? 0, horde.y[slot] ?? 0, tick);
   // ⚠️ **AUCUN arrondi sur ce chemin.** `Horde.hp` est un `Float32Array` et
   // la combustion retire 0,1 par tick : un `Math.round` avalerait
   // l'empilement des passifs de degats.
-  const reste = (horde.hp[slot] ?? 0) - brut * amp * (1 - armure);
+  const avant = Math.max(0, horde.hp[slot] ?? 0);
+  const coup = brut * amp * (1 - armure);
+  const reste = (horde.hp[slot] ?? 0) - coup;
   horde.hp[slot] = reste;
   if (reste <= 0) {
     const id = horde.entityIdAt(slot);
@@ -624,6 +629,14 @@ export function appliquerDegats(
       dead.add(id);
     }
   }
+  return Math.min(avant, coup);
+}
+
+/** Les degats infliges a ce tick par les armes de chaque joueur — la matiere du vol de vie. */
+export type Dealt = Map<number, number>;
+
+function credit(dealt: Dealt | undefined, by: number, degats: number): void {
+  dealt?.set(by, (dealt.get(by) ?? 0) + degats);
 }
 
 /**
@@ -662,8 +675,9 @@ function damageInRadius(
   dead: Set<number>,
   markFilter?: number,
   venom?: Venom,
-): void {
+): number {
   const r2 = radius * radius;
+  let inflige = 0;
   for (let i = 0; i < horde.count; i++) {
     if (markFilter !== undefined && horde.markAt(i, tick) !== markFilter) {
       continue;
@@ -676,9 +690,10 @@ function damageInRadius(
     // ⚠️ **L'amplification est PAR ENTITE, pas par point d'impact** :
     // `appliquerDegats` lit la position de CHACUN. Deriver le facteur une fois
     // pour le centre serait plus rapide et faux.
-    appliquerDegats(horde, i, damage, zones, tick, dead);
+    inflige += appliquerDegats(horde, i, damage, zones, tick, dead);
     poison(horde, i, damage, venom, dead);
   }
+  return inflige;
 }
 
 /** Ou verser le poison d'un coup, et quelle part du coup y va. */
@@ -1038,6 +1053,7 @@ export function resolveProjectileDamage(
   // Ou est chaque tireur : l'orbite tourne autour, le boomerang y revient.
   // Sans elle, ils se rabattent sur leur point d'emission.
   anchor?: Anchor,
+  dealt?: Dealt,
 ): number[] {
   // Un projectile ne laisse rien au sol : il MARQUE ce qu'il touche, et ce
   // sont les reactions qui posent les champs.
@@ -1054,7 +1070,7 @@ export function resolveProjectileDamage(
       }
       const x = projectiles.x[slot] ?? 0;
       const y = projectiles.y[slot] ?? 0;
-      damageInRadius(
+      const inflige = damageInRadius(
         horde,
         x,
         y,
@@ -1067,6 +1083,7 @@ export function resolveProjectileDamage(
         undefined,
         { venins, part: projectiles.venomAt(slot) },
       );
+      credit(dealt, projectiles.ownerAt(slot), inflige);
       // ⚠️ **Et il MARQUE le plus proche** (regle du halo) : le Chaudron a
       // poix ne percute rien en vol, sans cette ligne il ne poserait jamais
       // la Poix.
@@ -1123,7 +1140,7 @@ export function resolveProjectileDamage(
         // L'ennemi percute n'a PAS de traitement a part : a distance nulle du
         // centre, il est dans le rayon. Lui retirer `damage` en plus lui
         // infligerait le double.
-        damageInRadius(
+        const inflige = damageInRadius(
           horde,
           horde.x[slot] ?? 0,
           horde.y[slot] ?? 0,
@@ -1135,6 +1152,7 @@ export function resolveProjectileDamage(
           undefined,
           venom,
         );
+        credit(dealt, by, inflige);
       } else {
         // Tir simple : chemin DIRECT, pour le cout. `damageInRadius` est en
         // O(horde) par impact, et le lance-flammes tire tres vite.
@@ -1145,7 +1163,8 @@ export function resolveProjectileDamage(
         const deFace =
           archetypeOf(horde.archetype[slot] ?? 0).behavior === 'bouclier' &&
           Math.cos(cap) * (horde.vx[slot] ?? 0) + Math.sin(cap) * (horde.vy[slot] ?? 0) < 0;
-        appliquerDegats(horde, slot, deFace ? coup * (1 - SHIELD_BLOCK) : coup, zones, tick, dead);
+        const brut = deFace ? coup * (1 - SHIELD_BLOCK) : coup;
+        credit(dealt, by, appliquerDegats(horde, slot, brut, zones, tick, dead));
         poison(horde, slot, coup, venom, dead);
       }
       if (dead.has(entityId)) {
@@ -1181,7 +1200,7 @@ export function resolveProjectileDamage(
             const chainedSlot = horde.slotOf(chainedId);
             // Inatteignable, comme le `slot < 0` plus haut.
             if (chainedSlot >= 0) {
-              appliquerDegats(horde, chainedSlot, damage, zones, tick, dead);
+              credit(dealt, by, appliquerDegats(horde, chainedSlot, damage, zones, tick, dead));
             }
           }
         }
@@ -1287,13 +1306,14 @@ export function resolveHalos(
   zones: ZoneField,
   reactions?: Reactions,
   venins?: Venins,
+  dealt?: Dealt,
 ): number[] {
   if (pulses.length === 0) {
     return [];
   }
   const dead = new Set<number>();
   for (const pulse of pulses) {
-    damageInRadius(
+    const inflige = damageInRadius(
       horde,
       pulse.x,
       pulse.y,
@@ -1305,6 +1325,7 @@ export function resolveHalos(
       undefined,
       { venins, part: pulse.venom ?? 0 },
     );
+    credit(dealt, pulse.by, inflige);
     marquePlusProche(horde, reactions, pulse, tick, dead);
   }
   if (dead.size === 0) {
@@ -1344,6 +1365,7 @@ export function resolveOndes(
   zones: ZoneField,
   reactions?: Reactions,
   venins?: Venins,
+  dealt?: Dealt,
 ): number[] {
   if (ondes.length === 0) {
     return [];
@@ -1366,7 +1388,7 @@ export function resolveOndes(
       if (d2 <= in2 || d2 > out2) {
         continue;
       }
-      appliquerDegats(horde, i, onde.damage, zones, tick, dead);
+      credit(dealt, onde.by, appliquerDegats(horde, i, onde.damage, zones, tick, dead));
       poison(horde, i, onde.damage, { venins, part: onde.venom ?? 0 }, dead);
       if (d2 < bestDist2 && !dead.has(horde.entityIdAt(i))) {
         bestDist2 = d2;
@@ -1433,6 +1455,7 @@ export function resolveBeams(
   zones: ZoneField,
   reactions?: Reactions,
   venins?: Venins,
+  dealt?: Dealt,
 ): number[] {
   if (beams.length === 0) {
     return [];
@@ -1448,7 +1471,7 @@ export function resolveBeams(
       if (distanceToSegmentSquared(ex, ey, beam.x, beam.y, beam.toX, beam.toY) >= w2) {
         continue;
       }
-      appliquerDegats(horde, i, beam.damage, zones, tick, dead);
+      credit(dealt, beam.by, appliquerDegats(horde, i, beam.damage, zones, tick, dead));
       poison(horde, i, beam.damage, { venins, part: beam.venom ?? 0 }, dead);
       const dx = ex - beam.x;
       const dy = ey - beam.y;

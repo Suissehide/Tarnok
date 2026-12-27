@@ -341,6 +341,7 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
     ['venom', '+40 % des dégâts en poison'],
     ['bounce', '+1 ricochet'],
     ['thorns', '+25 dégâts alentour quand on vous touche'],
+    ['lifesteal', '+3 % des dégâts en PV, 1,5 PV/s au plus'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
     const passive = PASSIVES.find((p) => p.kind === kind);
     if (!passive) {

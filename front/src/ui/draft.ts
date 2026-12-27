@@ -1,5 +1,5 @@
 import { applicationsOf, CARD, type Card } from '@shared/cards';
-import { COLOSSUS_HP_STEP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
+import { COLOSSUS_HP_STEP, LIFESTEAL_DPS_CAP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
 import { ELEMENT, elementOf } from '@shared/elements';
 import type { Loadout } from '@shared/loadout';
 import {
@@ -307,6 +307,8 @@ const UNITES: Record<PassiveKind, (magnitude: number) => string> = {
   bounce: (m) => `+${m} ricochet`,
   resist: (m) => `+${pourcent(m)} % résistance`,
   thorns: (m) => `+${m} dégâts alentour quand on vous touche`,
+  lifesteal: (m) =>
+    `+${pourcent(m)} % des dégâts en PV, ${(m * LIFESTEAL_DPS_CAP).toLocaleString('fr-FR')} PV/s au plus`,
   pickupRadius: (m) => `+${m} px de ramassage`,
   echo: (m) => `+${pourcent(m)} % dégâts de vos réactions`,
   colossus: (m) => `+${pourcent(m)} % dégâts par ${COLOSSUS_HP_STEP} PV max`,

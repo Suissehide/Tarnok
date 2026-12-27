@@ -39,6 +39,8 @@ export const PASSIVE_KINDS = [
   // Serveur seul : la resistance (`armorOf`) et la riposte (`Room#retaliate`).
   'resist',
   'thorns',
+  // Serveur seul : la part des degats rendue en PV (`Room#stealLife`).
+  'lifesteal',
   // Partage avec la boutique : le rayon de ramassage, porte par le snapshot.
   'pickupRadius',
   // Partage avec la boutique (`BonusKind`) et le combat (`p.armor`). Une
@@ -351,6 +353,14 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     magnitude: 3,
     tier: 'legendaire',
     malus: { kind: 'damage', magnitude: 0.3 },
+  },
+  {
+    // Part des degats de ses armes rendue en PV, par carte. Au plafond
+    // (`LIFESTEAL_DPS_CAP`), 1,5 PV/s : plus que Regain, mais il faut frapper.
+    name: 'vol-de-vie',
+    label: 'Vol de vie',
+    kind: 'lifesteal',
+    magnitude: 0.03,
   },
 ];
 
