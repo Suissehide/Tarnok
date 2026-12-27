@@ -53,6 +53,8 @@ export const MSG = {
   REPLAY: 35,
   /** Salon -> clients : les tombes, a chaque snapshot tant qu'un joueur est a terre. */
   DOWNED: 36,
+  /** Salon -> clients : le monastere se repose jusqu'a ce tick. */
+  SANCTUARY: 37,
 } as const;
 
 export type MsgType = (typeof MSG)[keyof typeof MSG];
@@ -387,6 +389,7 @@ export type Message =
   | ResyncMessage
   | PresenceMessage
   | DownedMessage
+  | SanctuaryMessage
   | ResyncRequestMessage
   | NameMessage
   | ReplayMessage;
@@ -1312,6 +1315,8 @@ export function decode(buf: ArrayBuffer): Message {
       return decodePresence(buf);
     case MSG.DOWNED:
       return decodeDowned(buf);
+    case MSG.SANCTUARY:
+      return decodeSanctuary(buf);
     default:
       throw new Error(`type de message inconnu : ${type}`);
   }
@@ -2804,4 +2809,29 @@ export function decodeDowned(buf: ArrayBuffer): DownedMessage {
     };
   });
   return { type: MSG.DOWNED, graves };
+}
+
+export interface SanctuaryMessage {
+  type: typeof MSG.SANCTUARY;
+  readyTick: number;
+}
+
+/** `type u8 · readyTick u32`. */
+const SANCTUARY_BYTES = 5;
+
+/**
+ * S -> C : le monastere vient de soigner, il resservira a `readyTick`. Repete
+ * une fois par seconde tant qu'il se repose : un etat, donc rien a rejouer pour
+ * qui arrive en cours de partie. Pret, pas un octet.
+ */
+export function encodeSanctuary(readyTick: number): ArrayBuffer {
+  const buf = new ArrayBuffer(SANCTUARY_BYTES);
+  const v = new DataView(buf);
+  v.setUint8(0, MSG.SANCTUARY);
+  v.setUint32(1, readyTick, true);
+  return buf;
+}
+
+export function decodeSanctuary(buf: ArrayBuffer): SanctuaryMessage {
+  return { type: MSG.SANCTUARY, readyTick: viewOf(buf, SANCTUARY_BYTES).getUint32(1, true) };
 }

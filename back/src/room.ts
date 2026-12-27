@@ -103,6 +103,7 @@ import { type Anchor, Projectiles } from '@shared/projectiles';
 import {
   type EventMessage,
   encodeDowned,
+  encodeSanctuary,
   encodeSnapshot,
   type Grave,
   MSG,
@@ -116,6 +117,12 @@ import {
 } from '@shared/protocol';
 import { makeRandom } from '@shared/random';
 import { CHEST_RARITY_FLOOR, EVENT_RARITY_FLOOR, RARITY } from '@shared/rarity';
+import {
+  nearSanctuary,
+  SANCTUARY_COOLDOWN_TICKS,
+  SANCTUARY_HEAL_RATIO,
+  SANCTUARY_HP_RATIO,
+} from '@shared/sanctuary';
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION, type WaveOrder } from '@shared/waves';
 import {
@@ -449,6 +456,8 @@ export class Room {
    * retour, que `#broadcast` diffuse. Voir `drainAbilities`.
    */
   #pendingAbilities: AbilityUsed[] = [];
+  /** Le monastere resoigne a partir de ce tick. */
+  #sanctuaryReadyTick = 0;
   /** Les leurres plantes, purges a chaque nouvelle pose ; `substituteDecoys` ignore les expires. */
   #decoys: Decoy[] = [];
   /** Les zones de Rempart posees, purgees a chaque nouvelle pose ; `armorOf` ignore les expirees. */
@@ -2011,6 +2020,7 @@ export class Room {
     resolveContact([...this.#players.values()], this.horde, this.#convoiField);
     this.#retaliate();
     this.#regenerate();
+    this.#stepSanctuary();
     // `step` retourne plus haut pendant le gel et pendant un etalage ouvert :
     // le bouclier ne se regenere donc pas pendant une montee de niveau.
     this.#regenerateShield();
@@ -2157,6 +2167,13 @@ export class Room {
       const downed = encodeDowned(graves);
       this.#metrics.bytesSent += downed.byteLength;
       out.push(downed);
+    }
+    // Au tick du soin, puis chaque seconde : `SANCTUARY_COOLDOWN_TICKS` en est un multiple.
+    const repos = this.#sanctuaryReadyTick - this.#tick;
+    if (repos > 0 && repos % TICK_HZ === 0) {
+      const sanctuary = encodeSanctuary(this.#sanctuaryReadyTick);
+      this.#metrics.bytesSent += sanctuary.byteLength;
+      out.push(sanctuary);
     }
   }
 
@@ -3219,6 +3236,23 @@ export class Room {
         p.maxHp,
         p.hp + (p.loadout.bonus('regen') + p.accountBonuses.regen) / TICK_HZ,
       );
+    }
+  }
+
+  /** Le monastere soigne tous ceux de son cercle des que l'un d'eux en a besoin. */
+  #stepSanctuary(): void {
+    // ponytail: ticks bruts, donc le repos court aussi pendant un etalage.
+    if (this.#tick < this.#sanctuaryReadyTick) {
+      return;
+    }
+    const la = [...this.#players.values()].filter(
+      (p) => p.hp > 0 && !p.absent && nearSanctuary(p.x, p.y),
+    );
+    if (la.some((p) => p.hp <= p.maxHp * SANCTUARY_HP_RATIO)) {
+      for (const p of la) {
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * SANCTUARY_HEAL_RATIO);
+      }
+      this.#sanctuaryReadyTick = this.#tick + SANCTUARY_COOLDOWN_TICKS;
     }
   }
 

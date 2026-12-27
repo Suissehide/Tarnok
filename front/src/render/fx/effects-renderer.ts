@@ -10,6 +10,7 @@ import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { type Grave, unpackElementPair, zoneElement, zoneReaction } from '@shared/protocol';
 import { REACTION, reactionForPair, zoneLifetimeTicks, zoneRadius } from '@shared/reactions';
+import { nearSanctuary, SANCTUARY, SANCTUARY_COOLDOWN_TICKS } from '@shared/sanctuary';
 import { GUARD_PULSE_TICKS, weaponOf } from '@shared/weapons';
 import type { ZoneField } from '@shared/zones';
 import type { Container } from 'pixi.js';
@@ -30,11 +31,14 @@ import {
   APPAT_TAIL_TICKS,
   amorce,
   appat,
+  BLESSING_TICKS,
+  blessing,
   CHEST_TICKS,
   chest,
   fallen,
   LEVEL_TICKS,
   levelUp,
+  mended,
   portal,
   RELAIS_TICKS,
   REVIVED_TICKS,
@@ -42,6 +46,7 @@ import {
   rempart,
   revived,
   reviveZone,
+  sanctuary,
   wraith,
 } from './moments';
 import { clamp01 } from './pen';
@@ -81,6 +86,8 @@ export interface EffectsFrame {
   players: readonly { id: number; x: number; y: number; hp: number }[];
   /** Les tombes des joueurs a terre, telles que le salon les annonce. */
   downed?: ReadonlyMap<number, Grave>;
+  /** Le tick ou le monastere resservira ; passe, il est pret. */
+  sanctuaryReadyTick?: number;
   localId: number | null;
   level: number;
   horde: Horde;
@@ -237,6 +244,7 @@ export class EffectsRenderer {
     }
     pen.flash = flash;
     pen.begin();
+    this.#drawSanctuary(f, view, nowMs);
     this.#drawMoments(f, nowMs);
     this.#drawAbilities(f, view);
     this.#drawWeapons(f, view, nowMs);
@@ -507,6 +515,27 @@ export class EffectsRenderer {
         points.push(chains.pointX(i, p), chains.pointY(i, p));
       }
       lightning(this.pen, points, u);
+    }
+  }
+
+  /** L'instant du soin se deduit : `sanctuaryReadyTick` moins le repos. */
+  #drawSanctuary(f: EffectsFrame, view: ViewBounds, nowMs: number): void {
+    const { x, y } = SANCTUARY;
+    if (f.sanctuaryReadyTick === undefined || !visible(x, y, view)) {
+      return;
+    }
+    const left = f.sanctuaryReadyTick - f.tick;
+    const clock = Math.floor(nowMs / MS_PER_TICK);
+    sanctuary(this.pen, x, y, clock, clamp01(left / SANCTUARY_COOLDOWN_TICKS));
+    const u = SANCTUARY_COOLDOWN_TICKS - left;
+    if (u < 0 || u >= BLESSING_TICKS) {
+      return;
+    }
+    blessing(this.pen, x, y, u);
+    for (const p of f.players) {
+      if (p.hp > 0 && nearSanctuary(p.x, p.y)) {
+        mended(this.pen, p.x, p.y, u);
+      }
     }
   }
 

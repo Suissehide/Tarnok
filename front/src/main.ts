@@ -994,6 +994,7 @@ function join(code: string, rejoining = false, replaying = false): void {
           enemies: minimapEnemies(client.event, client.horde),
           boss: null,
           porteur: minimapPorteur(client.event, client.porteur),
+          sanctuaryReady: client.hordeTick >= client.sanctuaryReadyTick,
           graves: client.downed.values(),
           // `pingClock`, pas `hordeTick` : voir `GameClient#pingClock`.
           pings: livePings(client.pings, client.pingClock),

@@ -1,5 +1,6 @@
 import type { FlowField } from './flowfield';
 import { makeRandom } from './random';
+import { sanctuaryCells } from './sanctuary';
 
 /**
  * La carte : une ile en quatre etages, ses falaises, ses escaliers et ses
@@ -69,7 +70,7 @@ export interface Ramp extends Stair {
   side: -1 | 1;
 }
 
-/** Les lieux qui servent de repere. Aucun batiment debout, aucun feu. */
+/** Les lieux qui servent de repere : des ruines. Seul le monastere du centre tient debout (`sanctuary.ts`). */
 export type PlaceKind = 'chateau' | 'tour' | 'maison' | 'pierres' | 'pre';
 
 /** Un lieu de quatre cellules de large et `depth` de haut ; seule sa derniere rangee bloque. */
@@ -96,7 +97,7 @@ export interface WorldMap {
   places: Place[];
 }
 
-/** Rayon, en cellules, de la zone laissee libre au centre. */
+/** Rayon, en cellules, de la zone laissee libre au centre, monastere excepte. */
 const SPAWN_CLEARANCE = 4;
 
 /** Toujours au moins `COAST_MIN` cellules d'eau au bord de la carte. */
@@ -124,10 +125,10 @@ const MASSIF_MIN = [0, 16, 10, 8] as const;
  * Un acces par tranche de `CELLS_PER_ACCESS` cellules, `ACCESS_MAX` au plus :
  * un massif est un abri, mais aussi un piege.
  */
-const CELLS_PER_ACCESS = 60;
-const ACCESS_MAX = 4;
+const CELLS_PER_ACCESS = 18;
+const ACCESS_MAX = 12;
 /** Ecart minimal entre deux acces d'un meme massif, en cellules. */
-const ACCESS_SPACING = 7;
+const ACCESS_SPACING = 4;
 const PONDS = 5;
 
 /** Un nombre de [0, 1[ stable par `(a, b, c)` : hachage entier, exact partout. */
@@ -244,6 +245,10 @@ function raiseRelief(
   /** Cellules gardees libres autour des acces. */
   const kept = new Uint8Array(n);
   const deco = new Uint8Array(n);
+  const sanctuary = sanctuaryCells(cols, rows);
+  for (const i of sanctuary) {
+    deco[i] = DECO.PLACE;
+  }
   const stairs: Stair[] = [];
   const ramps: Ramp[] = [];
   const places: Place[] = [];
@@ -391,7 +396,7 @@ function raiseRelief(
       }
     }
     const placed: Access[] = [];
-    const goal = Math.min(ACCESS_MAX, 1 + Math.floor(cells.length / CELLS_PER_ACCESS));
+    const goal = Math.min(ACCESS_MAX, 2 + Math.floor(cells.length / CELLS_PER_ACCESS));
     // Une face, un cote, une face : `turn` alterne a chaque pose, et toutes les
     // douze tentatives pour ne pas s'obstiner sur un bord deja plein.
     let turn = 0;
@@ -454,6 +459,9 @@ function raiseRelief(
       for (const i of PLACE_FOOT[p.kind]) {
         blocked[at(p.x + i, p.y + p.depth - 1)] = 1;
       }
+    }
+    for (const i of sanctuary) {
+      blocked[i] = 1;
     }
     for (let i = 0; i < n; i++) {
       let w = 0;
