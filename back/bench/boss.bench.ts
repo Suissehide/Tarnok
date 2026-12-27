@@ -29,7 +29,7 @@
  */
 import { archetypeOf, BOSS_ARCHETYPE, BOSS_HP_PER_PLAYER } from '@shared/archetypes';
 import { CARD } from '@shared/cards';
-import { MAP_SIZE, MAX_ENTITIES, TICK_HZ } from '@shared/constants';
+import { MAP_SIZE, MAX_ENTITIES, TICK_HZ, WAVES_PER_PALIER } from '@shared/constants';
 import { entityIdOf } from '@shared/horde';
 import { bossHp, monsterHp, waveCountScale } from '@shared/paliers';
 import { PASSIVES } from '@shared/passives';
@@ -428,8 +428,10 @@ function divergence(): void {
       'effectif au plafond': plafond,
       'plafond / MAX_ENTITIES': `${Math.round((100 * plafond) / MAX_ENTITIES)} %`,
       'PV du boss': Math.round(boss),
-      'PV du palier (4 vagues + boss)': Math.round(4 * pvParVague + boss),
-      'x palier 0': +((4 * pvParVague + boss) / reference(bornes)).toFixed(2),
+      [`PV du palier (${WAVES_PER_PALIER} vagues + boss)`]: Math.round(
+        WAVES_PER_PALIER * pvParVague + boss,
+      ),
+      'x palier 0': +((WAVES_PER_PALIER * pvParVague + boss) / reference(bornes)).toFixed(2),
     });
   }
   console.table(lignes);
@@ -445,7 +447,8 @@ function divergence(): void {
 function reference(bornes: { min: number; max: number }): number {
   const moyen = (bornes.min + bornes.max) / 2;
   return (
-    4 * moyen * (0.8 * archetypeOf(0).hp + 0.2 * archetypeOf(1).hp) + bossHp(1, JOUEURS.length)
+    WAVES_PER_PALIER * moyen * (0.8 * archetypeOf(0).hp + 0.2 * archetypeOf(1).hp) +
+    bossHp(1, JOUEURS.length)
   );
 }
 

@@ -53,8 +53,12 @@ class FakeSocket {
   addEventListener(type: string, cb: (e: FakeEvent) => void): void {
     this.#listeners.set(type, [...(this.#listeners.get(type) ?? []), cb]);
   }
-  send(): void {
-    // Le banc n'ecoute pas les entrees du client : le salon recoit les siennes.
+  /** `RESYNC_REQUEST` recus et pas encore servis ; le banc n'ecoute rien d'autre du client. */
+  demandes = 0;
+  send(data: ArrayBuffer): void {
+    if (new DataView(data).getUint8(0) === MSG.RESYNC_REQUEST) {
+      this.demandes++;
+    }
   }
   close(): void {
     // Rien a fermer.
@@ -180,6 +184,8 @@ interface Banc {
    * sans rien avoir compare. Voir `exigeMesures`.
    */
   measured: number;
+  /** `RESYNC` demandes par le client et servis a la diffusion suivante. */
+  resyncs: number;
 }
 
 interface Options {
@@ -225,6 +231,15 @@ interface Options {
    * `latency + 1` ticks de retard sur le salon.
    */
   behind?: boolean;
+  /**
+   * Un paquet perdu (TCP livre en ordre) : tous les `every` ticks, plus rien
+   * n'arrive pendant `k` images, puis tout d'un coup. Latence 0 seulement.
+   */
+  trou?: { every: number; k: number };
+  /** Les ticks a comparer ; absent : tous. */
+  compare?: (tick: number) => boolean;
+  /** L'onglet se fige : tous les `every` ticks, `k` images sans `update`, messages recus. */
+  fige?: { every: number; k: number };
 }
 
 /** Retard du client sur le salon, en ticks : 0, ou `latency + 1` (`Options#behind`). */
@@ -278,6 +293,7 @@ function banc(opts: Options): Banc {
     frozenSeen: false,
     portalStay: false,
     measured: 0,
+    resyncs: 0,
   };
   const spawnTickOf = new Map<number, number>();
   const queue: { at: number; data: ArrayBuffer }[] = [];
@@ -311,7 +327,12 @@ function banc(opts: Options): Banc {
       }
       opts.before?.(room, next, players, (m) => msgs.push(m));
       room.step(STEP);
-      const resyncIci = room.tick === opts.resyncAt;
+      const demande = socket.demandes > 0;
+      if (demande) {
+        socket.demandes = 0;
+        out.resyncs++;
+      }
+      const resyncIci = room.tick === opts.resyncAt || demande;
       resync ||= resyncIci;
       msgs.push(...drainLikeServer(room, out.orders, resyncIci));
       past.set(room.tick, etatDe(room.horde));
@@ -339,15 +360,31 @@ function banc(opts: Options): Banc {
     }
     // Tri stable : a date egale, l'ordre d'emission.
     queue.sort((a, b) => a.at - b.at);
+    const phase = (c?: { every: number; k: number }): boolean =>
+      c !== undefined && room.tick > c.every && room.tick % c.every < c.k;
+    const coupe = phase(opts.trou);
+    const fige = phase(opts.fige);
+    if (coupe) {
+      client.update(room.tick * STEP * 1000, STEP);
+      continue;
+    }
     while ((queue[0]?.at ?? Number.POSITIVE_INFINITY) <= room.tick) {
       socket.emit('message', { data: queue.shift()?.data });
     }
     // Le `RESYNC` de `T` pose la horde de `T` : pas de pas client cette image.
     // En retard (`behind`) : les `lag` premieres images ne simulent rien.
+    if (fige) {
+      continue;
+    }
     if (!resync && room.tick > lag) {
       client.update((room.tick - lag) * STEP * 1000, steps * STEP);
     }
-    expect(client.hordeTick - 1).toBe(Math.max(room.tick - lag, 0));
+    if (opts.fige) {
+      // Le recalage tolere un tick de retard (`HORDE_TICK_LAG_TOLERANCE`).
+      expect(room.tick - (client.hordeTick - 1)).toBeLessThanOrEqual(1);
+    } else {
+      expect(client.hordeTick - 1).toBe(Math.max(room.tick - lag, 0));
+    }
     out.frozenSeen ||= client.isFrozen;
 
     // Le dernier tick REGLE : celui de la derniere image dont tous les
@@ -359,8 +396,12 @@ function banc(opts: Options): Banc {
     while ((images[1] ?? Number.POSITIVE_INFINITY) <= regle) {
       images.shift();
     }
-    const t = images[0] !== undefined && images[0] <= regle ? images[0] : regle;
+    const image = images[0] !== undefined && images[0] <= regle ? images[0] : regle;
+    const t = opts.fige ? client.hordeTick - 1 : image;
     const ref = past.get(t);
+    if (opts.compare && !opts.compare(room.tick)) {
+      continue;
+    }
     if (!ref || !client.hordeAt(t, scratch)) {
       continue;
     }
@@ -542,7 +583,8 @@ const PORTAIL = 'portail traverse, « rester », latence %i — 0,000 px, 0 pert
 
 function portail(latency: number): void {
   const opts: Options = {
-    mapSeed: 4242,
+    // Sur cette graine, aucun evenement ne retient les vagues avant la vingtieme.
+    mapSeed: 6,
     players: [1, 2],
     ticks: 4200,
     latency,
@@ -612,4 +654,62 @@ it('client une image derriere la livraison (morts et ordres du futur), latence 1
   exigeMesures(r, opts);
   expect(r.drift).toBeLessThan(0.0005);
   expect(r.lost.size).toBe(0);
+});
+
+/** Les ticks du scenario passes sans comparaison possible (coupure, onglet fige). */
+const perdus = (ticks: number, c: { every: number; k: number }): number =>
+  Math.ceil(ticks / c.every) * c.k;
+
+it.each([
+  { nom: 'trou de reception de 6 ticks (un paquet perdu)', trou: { every: 50, k: 6 } },
+  { nom: 'onglet fige 3 images', fige: { every: 50, k: 3 } },
+])('$nom : rejoue dans l anneau, sans RESYNC — 0,000 px, 0 perte', ({ nom, trou, fige }) => {
+  const opts: Options = {
+    mapSeed: 0xd1a6_0005,
+    players: [1, 2, 3, 4],
+    ticks: 1200,
+    latency: 0,
+    aim: true,
+    level: 6,
+    trou,
+    fige,
+  };
+  const r = banc(opts);
+  rapport(nom, r);
+  expect(r.deaths).toBeGreaterThan(0);
+  expect(r.measured).toBeGreaterThanOrEqual(
+    1199 - perdus(1200, trou ?? fige ?? { every: 1, k: 0 }),
+  );
+  expect(r.drift).toBeLessThan(0.0005);
+  expect(r.lost.size).toBe(0);
+  expect(r.resyncs).toBe(0);
+});
+
+it.each([
+  { nom: 'trou de reception de 15 ticks', trou: { every: 200, k: 15 } },
+  { nom: 'onglet fige 15 images', fige: { every: 200, k: 15 } },
+])('$nom : hors de l anneau, UN RESYNC par trou remet la horde a 0,000 px', ({
+  nom,
+  trou,
+  fige,
+}) => {
+  const opts: Options = {
+    mapSeed: 0xd1a6_0005,
+    players: [1, 2, 3, 4],
+    ticks: 1200,
+    latency: 0,
+    aim: true,
+    level: 6,
+    trou,
+    fige,
+    // On ne compare que loin des trous : le `RESYNC` met un aller-retour.
+    compare: (tick) => tick % 200 > 20,
+  };
+  const r = banc(opts);
+  rapport(nom, r);
+  expect(r.measured).toBeGreaterThan(900);
+  expect(r.drift).toBeLessThan(0.0005);
+  expect(r.lost.size).toBe(0);
+  expect(r.resyncs).toBeGreaterThan(0);
+  expect(r.resyncs).toBeLessThanOrEqual(5);
 });

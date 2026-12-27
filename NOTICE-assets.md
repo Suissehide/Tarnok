@@ -94,3 +94,18 @@ licence.
 Tout ce que produit `tools/gen_sprites.py` — `assets/placeholder/monsters.png`,
 `families.png` et leurs aperçus — est du code, pas du dessin. Aucune contrainte, et c'est
 ce que les étapes 0 et 1 utilisent : elles ne dessinent que des carrés et des quads.
+
+## Dessins propres au jeu
+
+Les images de `front/src/assets/` (icônes, étal, râtelier, loupes, réactions, verbes, tirs,
+moments) sont **dessinées pour Tarnok** : aucune ne reprend un pixel du pack. Elles sont donc
+versionnées.
+
+Les fumées, feux, explosions et sorts des effets viennent, eux, du pack (« Particle FX »,
+`Effects/`, le crâne des chevaliers, les sorts du chaman et du moine) : `render/fx/particles.ts`
+les reteint **au chargement**, depuis `/tinyswords/`. Ne jamais versionner une feuille
+reteinte.
+
+Les décors qui mêlent les deux — la carte, le menu, le salon, les écrans de fin, l'herbe du
+guide — sont composés **dans le navigateur** à partir de `/tinyswords/` (`ui/scenes.ts`,
+`render/terrain-renderer.ts`). Ne jamais en livrer une capture dans le dépôt.

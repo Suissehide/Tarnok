@@ -67,13 +67,13 @@ function porteeDe(weapon: Weapon): number {
 }
 
 // Braise rapide et courte portee (~169 px, au-dela des 130 px vises ici).
-const LANCE_FLAMMES = armeParNom('Lance-flammes');
-const FLECHES_JUMELLES = armeParNom('Flèches jumelles');
-const BOBINE_TESLA = armeParNom('Bobine Tesla');
-const CANON_A_ARC = armeParNom('Canon à arc');
+const LANCE_FLAMMES = armeParNom('Gueule de dragon');
+const FLECHES_JUMELLES = armeParNom('Crocs de givre');
+const BOBINE_TESLA = armeParNom('Marteau d’orage');
+const CANON_A_ARC = armeParNom('Cor des tempêtes');
 // La seule Poix qui tire un projectile : l'Encensoir de poix est un halo, il
 // ne vise rien.
-const CHAUDRON_A_POIX = armeParNom('Chaudron à poix');
+const CHAUDRON_A_POIX = armeParNom('Marmite de sorcière');
 
 /**
  * Ou tombe un tir de Chaudron : un MORTIER, qui ne touche personne en vol et

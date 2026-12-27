@@ -2,13 +2,14 @@ import { EXTRACT_MULTIPLIER_STEP } from '@shared/constants';
 import { extractGold } from '@shared/paliers';
 import { NO_VOTE, VOTE_CHOICE } from '@shared/protocol';
 
-import { playerColor, remainingSeconds } from './draft';
+import { remainingSeconds } from './draft';
+import { avatar, iconImg } from './icons';
 
 /**
  * L'ecran du vote d'extraction : une carte compacte, au centre (etape 17).
  *
- * 1. **Les votes des autres sont visibles, en continu** — une pastille par
- *    joueur, a sa couleur. **L'abstention aussi** : « n'a pas vote » et
+ * 1. **Les votes des autres sont visibles, en continu** — chacun se
+ *    range sous sa face. **L'abstention aussi** : « n'a pas vote » et
  *    « a vote RESTER » sont deux etats differents.
  * 2. **Un montant par bouton** : l'or acquis en partant, l'or vise en restant
  *    « si l'equipe tient ». Le multiplicateur ne s'ecrit plus.
@@ -36,6 +37,9 @@ export interface PortalSource {
   /** La cagnotte NON SECURISEE, telle que le snapshot la porte a chaque tick. */
   readonly gold: number;
   castVote(choice: number): void;
+  /** Le nom et la classe d'un votant. Optionnels : repli sur « Joueur N ». */
+  nameOf?(playerId: number): string;
+  classOf?(playerId: number): number | undefined;
 }
 
 /**
@@ -142,6 +146,8 @@ export function portalKeyChoice(code: string, blocked: boolean): number | null {
 interface ChoiceCell {
   root: HTMLButtonElement;
   choice: number;
+  /** Ceux qui ont vote pour cette face, ranges dessous. */
+  voters: HTMLElement;
   /** Le montant affiche sous le bouton. */
   gold: HTMLElement;
 }
@@ -160,6 +166,7 @@ export class PortalScreen {
   readonly #source: PortalSource;
 
   #cells: ChoiceCell[] = [];
+  #votersKey = '';
 
   constructor(
     root: HTMLElement,
@@ -215,43 +222,52 @@ export class PortalScreen {
     this.#cells = FACES.map(({ choice, label, key }) => {
       const state = voteState(choice);
       const option = document.createElement('div');
-      option.className = 'portal-option';
+      option.className = 'k k-ardoise portal-option';
+      const inner = document.createElement('div');
+      inner.className = 'in';
 
       const root = document.createElement('button');
       root.type = 'button';
       // Partir quitte la run : le bouton rouge des sorties.
-      root.className = `btn btn--tab ol portal-choice${choice === VOTE_CHOICE.LEAVE ? ' btn--red' : ''}`;
+      root.className = `btn portal-choice${choice === VOTE_CHOICE.LEAVE ? ' r' : ''}`;
       root.dataset.choice = state;
       // Raccourci porte par le bouton : un lecteur d'ecran l'annonce sans
       // avoir besoin du `<kbd>` visuel, masque ci-dessous.
       root.setAttribute('aria-keyshortcuts', key);
-      const text = document.createElement('b');
-      text.className = 'portal-choice__label';
-      text.textContent = label;
+      const face = document.createElement('span');
       const hint = document.createElement('kbd');
       hint.className = 'portal-choice__key';
       hint.textContent = key;
       // Masque : l'info est deja sur le bouton via `aria-keyshortcuts`, la
       // repeter doublerait l'annonce du lecteur d'ecran.
       hint.setAttribute('aria-hidden', 'true');
-      root.append(text, hint);
+      const text = document.createElement('b');
+      text.className = 'portal-choice__label';
+      text.textContent = label;
+      face.append(hint, text);
+      root.append(face);
       root.addEventListener('click', () => {
         this.#onVote(choice);
       });
 
+      const montant = document.createElement('span');
+      montant.className = 'portal-option__gold num ol';
       const gold = document.createElement('span');
-      gold.className = 'portal-option__gold f-jer ol';
       gold.dataset.gold = state;
-      option.append(root, gold);
+      montant.append(iconImg('bonus-gold', 68, 'or'), gold);
 
-      if (choice === VOTE_CHOICE.STAY) {
-        const note = document.createElement('span');
-        note.className = 'portal-option__note';
-        note.textContent = 'si l’équipe tient';
-        option.append(note);
-      }
+      const note = document.createElement('span');
+      note.className = 'portal-option__note';
+      note.textContent =
+        choice === VOTE_CHOICE.STAY
+          ? 'si l’équipe tient un palier de plus'
+          : 'à l’abri tout de suite';
+      const voters = document.createElement('div');
+      voters.className = 'portal-voters';
+      inner.append(montant, note, root, voters);
+      option.append(inner);
       this.#choices.append(option);
-      return { root, choice, gold };
+      return { root, choice, gold, voters };
     });
   }
 
@@ -287,9 +303,10 @@ export class PortalScreen {
         cell.choice === VOTE_CHOICE.LEAVE
           ? leaveGold(source.gold, source.portalMultiplier)
           : stayGold(source.gold, source.portalMultiplier);
-      cell.gold.textContent = `${formatGold(montant)} or`;
-      cell.root.dataset.mine =
-        mine !== null && source.portalVotes.get(mine) === cell.choice ? 'true' : 'false';
+      cell.gold.textContent = formatGold(montant);
+      const mien = mine !== null && source.portalVotes.get(mine) === cell.choice;
+      cell.root.dataset.mine = `${mien}`;
+      cell.root.setAttribute('aria-pressed', `${mien}`);
       // Cliquable tant que le verdict n'est pas tombe : ensuite le portail est
       // ferme cote serveur, et un `VOTE` serait refuse.
       cell.root.disabled = settled;
@@ -298,10 +315,22 @@ export class PortalScreen {
     // ⚠️ Tri par identifiant : l'ordre d'iteration d'une `Map` suit l'ordre
     // d'arrivee des messages, donc la latence. Les votants sauteraient de place
     // a chaque rafraichissement.
+    //
+    // Repeints seulement quand un vote change : un `replaceChildren` a chaque
+    // image rechargerait les portraits.
     const voters = [...source.portalVotes].sort((a, b) => a[0] - b[0]);
-    this.#voters.replaceChildren(
-      ...voters.map(([playerId, choice]) => voterFor(playerId, choice, playerId === mine)),
-    );
+    const key = voters.map((v) => v.join(':')).join();
+    if (key === this.#votersKey) {
+      return;
+    }
+    this.#votersKey = key;
+    const cellOf = (list: typeof voters): HTMLElement[] =>
+      list.map(([id, choice]) => voterFor(source, id, choice));
+    for (const cell of this.#cells) {
+      cell.voters.replaceChildren(...cellOf(voters.filter((v) => v[1] === cell.choice)));
+    }
+    // L'abstention reste visible, a part, sous les deux faces.
+    this.#voters.replaceChildren(...cellOf(voters.filter((v) => voteState(v[1]) === 'none')));
   }
 
   #statusLine(decision: number | null): string {
@@ -323,30 +352,29 @@ export class PortalScreen {
 }
 
 /**
- * Un votant : une pastille a la couleur du joueur, son numero, et **ce qu'il a
- * decide en un mot court**.
+ * Un votant : son portrait, son nom, et **ce qu'il a decide en un mot court**.
  *
- * ⚠️ **Le mot, pas seulement la couleur** : sinon « pas encore vote » et
- * « reste » se ressembleraient. La pastille creuse (CSS, `data-choice="none"`)
- * le redit.
+ * ⚠️ **Le mot, pas seulement la place** : « pas encore vote » et « reste » ne
+ * doivent jamais se confondre.
  */
-function voterFor(playerId: number, choice: number, isLocal: boolean): HTMLElement {
+function voterFor(source: PortalSource, playerId: number, choice: number): HTMLElement {
   const voter = document.createElement('span');
   voter.className = 'portal-voter';
   voter.dataset.player = `${playerId}`;
   voter.dataset.choice = voteState(choice);
-  voter.dataset.local = isLocal ? 'true' : 'false';
-  voter.style.borderColor = playerColor(playerId);
+  voter.dataset.local = playerId === source.localId ? 'true' : 'false';
 
-  const badge = document.createElement('i');
-  badge.className = 'portal-voter__badge';
-  badge.style.background = playerColor(playerId);
-  badge.textContent = `${playerId}`;
-
+  const img = document.createElement('img');
+  img.src = avatar(playerId, source.classOf?.(playerId) ?? 0);
+  img.alt = '';
+  img.width = choice === NO_VOTE ? 52 : 64;
+  img.height = img.width;
+  const nom = document.createElement('span');
+  nom.textContent = source.nameOf?.(playerId) ?? `Joueur ${playerId}`;
   const label = document.createElement('b');
   label.className = 'portal-voter__label';
   label.textContent = voteLabel(choice);
 
-  voter.append(badge, label);
+  voter.append(img, nom, label);
   return voter;
 }

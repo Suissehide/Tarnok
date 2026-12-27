@@ -112,6 +112,13 @@ export const HEAVY_HP = 20;
 const BOSS_NAME = 'troll';
 
 /**
+ * Tous les boss : le troll, le minotaure de givre et l'ours invocateur. Meme
+ * corps, memes PV, meme armure — ce qui les distingue est leur vitesse et leurs
+ * attaques (`BOSS_PATTERNS`, `shared/boss.ts`).
+ */
+const BOSS_NAMES: readonly string[] = [BOSS_NAME, 'minotaur', 'bear'];
+
+/**
  * PV du boss au palier 0 **et pour UN joueur** — avant `hpScale` et avant la
  * multiplication par le nombre de joueurs, toutes deux faites par `bossHp`
  * (`shared/paliers.ts`).
@@ -409,7 +416,7 @@ function hpOf(name: string, role: Role): number {
   if (name === PORTEUR_NAME) {
     return PORTEUR_HP;
   }
-  return name === BOSS_NAME ? BOSS_HP_PER_PLAYER : ROLES[role].hp;
+  return BOSS_NAMES.includes(name) ? BOSS_HP_PER_PLAYER : ROLES[role].hp;
 }
 
 /** Le facteur de corps du role ; le boss, le porteur et la proie debordent davantage. Voir `Archetype.bodyScale`. */
@@ -420,12 +427,12 @@ function bodyScaleOf(name: string, role: Role): number {
   if (name === PORTEUR_NAME) {
     return PORTEUR_BODY_SCALE;
   }
-  return name === BOSS_NAME ? BOSS_BODY_SCALE : ROLES[role].bodyScale;
+  return BOSS_NAMES.includes(name) ? BOSS_BODY_SCALE : ROLES[role].bodyScale;
 }
 
 /** L'armure du role ; celle du boss a part. Meme forme que `hpOf`. */
 function armorOf(name: string, role: Role): number {
-  return name === BOSS_NAME ? BOSS_ARMOR : ROLES[role].armor;
+  return BOSS_NAMES.includes(name) ? BOSS_ARMOR : ROLES[role].armor;
 }
 
 /**
@@ -548,7 +555,7 @@ const FOOTSOLDIERS: readonly (Omit<
   },
 ];
 
-/** Les elites : jamais tirees par le generateur, sauf le boss. */
+/** Les elites : jamais tirees par le generateur, sauf les boss (`BOSS_NAMES`). */
 const ELITES: readonly Omit<
   Archetype,
   'id' | 'hp' | 'armor' | 'bodyScale' | 'hitScale' | 'countFactor' | 'role' | 'behavior'
@@ -618,7 +625,7 @@ export const ARCHETYPES: readonly Archetype[] = [
   hp: hpOf(a.name, a.role),
   armor: capArmor(armorOf(a.name, a.role)),
   bodyScale: bodyScaleOf(a.name, a.role),
-  hitScale: a.name === BOSS_NAME ? BOSS_HIT_SCALE : bodyScaleOf(a.name, a.role),
+  hitScale: BOSS_NAMES.includes(a.name) ? BOSS_HIT_SCALE : bodyScaleOf(a.name, a.role),
   countFactor: ROLES[a.role].countFactor,
   behavior: ('behavior' in a ? (a.behavior as Behavior | undefined) : undefined) ?? 'aucun',
 }));
@@ -668,6 +675,9 @@ export function archetypeIdOf(name: string): number {
  * ou un archetype serait insere avant lui.
  */
 export const PORTEUR_ARCHETYPE: number = archetypeIdOf(PORTEUR_NAME);
+
+/** Les identifiants de tous les boss, dans l'ordre de `BOSS_NAMES` ; `BOSS_ARCHETYPE` (le troll) est le premier. */
+export const BOSS_ARCHETYPES: readonly number[] = BOSS_NAMES.map(archetypeIdOf);
 
 /** Identifiant de la proie de la chasse, derive du nom comme `PORTEUR_ARCHETYPE`. */
 export const PROIE_ARCHETYPE: number = archetypeIdOf(PROIE_NAME);

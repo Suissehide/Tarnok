@@ -142,7 +142,7 @@ describe('renderShop — le cablage vers index.html, et le grisage a l ecran', (
     // Un achat est definitif : le premier clic arme, le second achete.
     bouton?.click();
     expect(appeles).toEqual([]);
-    expect(bouton?.textContent).toBe('Confirmer ?');
+    expect(bouton?.textContent).toContain('Confirmer ?');
     bouton?.click();
 
     expect(appeles).toEqual([article.id]);

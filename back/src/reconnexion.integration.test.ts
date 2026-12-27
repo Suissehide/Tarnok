@@ -21,6 +21,7 @@ import { BASE_WEAPON_ID, WEAPONS, weaponOf } from '@shared/weapons';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 
+import { rendreVeteran } from '../test/veteran';
 import { createAccount, findAccountIdByToken, goldOf, prisma } from './accounts';
 import type { Room } from './room';
 import { buildServer } from './server';
@@ -127,6 +128,7 @@ async function entre(code: string, token?: Uint8Array): Promise<Client> {
   if (accountId === null) {
     throw new Error('jeton inconnu');
   }
+  await rendreVeteran(accountId);
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=${code}`);
   ws.binaryType = 'arraybuffer';
   openSockets.push(ws);

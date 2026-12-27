@@ -1,6 +1,7 @@
 import { priceOf, SHOP_ITEMS, type ShopItem } from '@shared/shop';
 
-import { bonusIcon, slot } from './icons';
+import { bonusIcon, iconImg } from './icons';
+import { formatGold } from './portal';
 import { keepFocus } from './room';
 
 /**
@@ -85,7 +86,7 @@ export function effetLabel(item: ShopItem): string {
  * atteint, et un bouton de prix desactive quand `achetable` est faux.
  *
  * ⚠️ **Un achat est definitif : il se confirme.** Le premier clic arme le
- * bouton (« Confirmer ? », en rouge), le second achete. Un clic ailleurs ou un
+ * bouton (« Confirmer ? »), le second achete. Un clic ailleurs ou un
  * repeint desarme.
  *
  * ⚠️ **`onBuy` rend une promesse : c'est la garde anti-double-clic.** Deux
@@ -105,44 +106,69 @@ export function renderShop(
         const palierPossede = etat.purchases[item.id] ?? 0;
         const auMax = palierPossede >= item.levels;
         const peut = achetable(item, etat);
-        const prix = auMax ? 'Au maximum' : `${priceOf(item, palierPossede + 1)} or`;
+        const prix = auMax ? 0 : priceOf(item, palierPossede + 1);
 
         const card = document.createElement('div');
-        // Le parchemin de la boutique du pack, pave a l'echelle 1.
-        card.className = 'k k-scroll shop-card shop-item';
+        card.className = 'fente shop-card shop-item';
         card.dataset.itemId = item.id;
         card.dataset.achetable = peut ? 'true' : 'false';
 
-        const frame = slot('', { src: bonusIcon(item.bonusKind), count: null, title: item.label });
+        const frame = document.createElement('span');
+        frame.className = 'case';
+        const img = document.createElement('img');
+        img.src = bonusIcon(item.bonusKind);
+        img.alt = '';
+        img.width = 68;
+        img.height = 68;
+        frame.append(img);
 
-        const label = document.createElement('span');
-        label.className = 'shop-card__name ol';
+        const label = document.createElement('h3');
+        label.className = 'shop-card__name';
         label.textContent = item.label;
 
-        const effet = document.createElement('span');
+        const effet = document.createElement('p');
         effet.className = 'shop-card__effect';
         effet.textContent = `${effetLabel(item)} par palier`;
 
-        const palier = document.createElement('span');
-        palier.className = 'shop-card__level';
-        palier.textContent = `${palierPossede} / ${item.levels}`;
+        // Une case par palier : le compte se voit, et se lit a l'oreille.
+        const palier = document.createElement('div');
+        palier.className = item.levels > 6 ? 'paliers paliers--long' : 'paliers';
+        palier.setAttribute('role', 'img');
+        palier.setAttribute('aria-label', `Palier ${palierPossede} sur ${item.levels}`);
+        for (let i = 0; i < item.levels; i++) {
+          const case_ = document.createElement('i');
+          case_.classList.toggle('on', i < palierPossede);
+          palier.append(case_);
+        }
 
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'btn btn--tab shop-card__buy ol';
+        button.className = 'btn shop-card__buy';
         button.disabled = !peut;
-        button.textContent = prix;
+        const paint = (texte: string): void => {
+          const face = document.createElement('span');
+          face.append(texte);
+          if (!auMax) {
+            const montant = document.createElement('b');
+            montant.className = 'num';
+            montant.textContent = formatGold(prix);
+            face.append(iconImg('bonus-gold', 34, 'or'), montant);
+          }
+          button.replaceChildren(face);
+        };
+        const repos = auMax ? 'Tous les paliers sont acquis' : `Palier ${palierPossede + 1}`;
+        paint(repos);
         const desarme = (): void => {
           delete button.dataset.confirm;
-          button.classList.remove('btn--red');
-          button.textContent = prix;
+          button.classList.remove('on');
+          paint(repos);
         };
         button.addEventListener('blur', desarme);
         button.addEventListener('click', () => {
           if (button.dataset.confirm !== 'true') {
             button.dataset.confirm = 'true';
-            button.classList.add('btn--red');
-            button.textContent = 'Confirmer ?';
+            button.classList.add('on');
+            paint('Confirmer ?');
             return;
           }
           desarme();
@@ -159,16 +185,12 @@ export function renderShop(
         });
 
         const titre = document.createElement('div');
-        titre.className = 'flex flex-col items-start text-left';
         titre.append(label, effet);
         const haut = document.createElement('div');
-        haut.className = 'flex items-center gap-[16px] self-stretch';
+        haut.className = 'row shop-card__haut';
         haut.append(frame, titre);
-        const bas = document.createElement('div');
-        bas.className = 'flex items-center justify-between self-stretch';
-        bas.append(palier, button);
 
-        card.append(haut, bas);
+        card.append(haut, palier, button);
         return card;
       }),
     ),

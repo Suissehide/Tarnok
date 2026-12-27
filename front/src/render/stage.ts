@@ -1,25 +1,19 @@
-import type { AbilityUsed } from '@shared/abilities';
 import type { BossCharge } from '@shared/boss';
 import { LEVEL_XP_BASE, MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
 import type { EnemyShot } from '@shared/enemy-shots';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
-import type { ZoneField } from '@shared/zones';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 
 import type {
   ActivePing,
   BlastFlash,
   BossVitals,
-  ChainFlashes,
   DamageNumbers,
   DerivedOrbs,
   EventView,
-  FrappeTrace,
-  GuardTrace,
   HitFlashes,
   ObstacleMap,
-  OndeTrace,
   OrbFlights,
   PickupTarget,
   ReactionFlashes,
@@ -27,26 +21,19 @@ import type {
   RunOverSummary,
 } from '../net/client';
 import { ASSETS_BASE } from '../ui/config';
-import { AbilityRenderer } from './ability-renderer';
 import { BehaviorRenderer } from './behavior-renderer';
 import { BossBarRenderer } from './boss-bar-renderer';
-import { type BeamAnchor, ChainRenderer } from './chain-renderer';
 import { ChargeRenderer } from './charge-renderer';
 import { DamageNumberRenderer } from './damage-renderer';
 import { DarknessRenderer } from './darkness-renderer';
+import { type EffectsFrame, EffectsRenderer } from './fx/effects-renderer';
 import { HordeRenderer } from './horde-renderer';
 import { MarkRingRenderer } from './mark-renderer';
-import { OndeFrappeRenderer } from './onde-frappe-renderer';
 import { OrbRenderer } from './orb-renderer';
 import { livePings, PingRenderer } from './ping-renderer';
 import { PlayerRenderer } from './player-renderer';
-import {
-  ImpactFlashRenderer,
-  ProjectileRenderer,
-  ReactionFlashRenderer,
-} from './projectile-renderer';
-import { buildTerrain } from './terrain-renderer';
-import { ZoneRenderer } from './zone-renderer';
+import { ProjectileRenderer } from './projectile-renderer';
+import { buildTerrain, type Terrain } from './terrain-renderer';
 
 /**
  * La scene du jeu : la carte, la horde, et un carre par joueur.
@@ -102,23 +89,27 @@ export class Stage {
     (id) => PLAYER_COLORS[(id - 1) % PLAYER_COLORS.length] ?? 0xffffff,
   );
   #horde = new HordeRenderer(ASSETS_BASE);
-  readonly #zones = new ZoneRenderer();
+  /** Zones, reactions, verbes et moments : `fx/`. */
+  readonly #effects = new EffectsRenderer();
   readonly #charge = new ChargeRenderer();
-  readonly #abilities = new AbilityRenderer();
   readonly #behaviors = new BehaviorRenderer(ASSETS_BASE);
   readonly #marks = new MarkRingRenderer();
   readonly #orbs = new OrbRenderer();
-  readonly #ondesFrappes = new OndeFrappeRenderer();
   readonly #projectiles = new ProjectileRenderer();
-  readonly #chain = new ChainRenderer();
-  readonly #impactFlashes = new ImpactFlashRenderer();
-  readonly #reactionFlashes = new ReactionFlashRenderer();
   readonly #bossBar = new BossBarRenderer();
   readonly #darkness = new DarknessRenderer();
   readonly #damageNumbers = new DamageNumberRenderer();
   readonly #pings = new PingRenderer(
     (id) => PLAYER_COLORS[(id - 1) % PLAYER_COLORS.length] ?? 0xffffff,
   );
+  /** Les reglages de confort du joueur (`ui/settings.ts`) : lus a chaque image. */
+  comfort: { shake: boolean; flashes: boolean; damage: boolean } = {
+    shake: true,
+    flashes: true,
+    damage: true,
+  };
+  /** La carte en tuiles, une fois construite : `draw` lui dit ce qui est a l'ecran. */
+  #terrain: Terrain | null = null;
   /** Garde `drawObstacles` idempotent : la carte est statique, une seule construction suffit. */
   #obstaclesDrawn = false;
   /** La grille de fond : masquee des que la carte en tuiles la recouvre. */
@@ -154,24 +145,16 @@ export class Stage {
    * si le boss va tomber.
    */
   readonly #layers: readonly SceneLayer[] = [
-    this.#zones,
+    this.#effects.under,
     this.#charge,
-    // Les verbes : la zone d'un Rempart et le leurre d'un Appat sont
-    // poses au sol comme le couloir de charge, donc sous les creatures.
-    this.#abilities,
     // Les comportements (cercle du kamikaze, aura du chaman) : au sol, sous
     // les creatures, comme les verbes.
     this.#behaviors,
     this.#marks,
     this.#orbs,
     this.#horde,
-    // Les ondes et les frappes : au-dessus de la horde qu'elles balaient,
-    // sous les projectiles.
-    this.#ondesFrappes,
     this.#projectiles,
-    this.#chain,
-    this.#impactFlashes,
-    this.#reactionFlashes,
+    this.#effects.over,
     this.#bossBar,
     // Etape 16 : le noir. APRES la barre du boss (la menace disparait sous
     // lui), AVANT les pings et les chiffres ; les joueurs et les arbres
@@ -196,17 +179,13 @@ export class Stage {
    * compte tous ses calques par le meme protocole.
    */
   readonly #procedural: readonly ProceduralLayer[] = [
-    this.#zones,
+    this.#effects.under,
     this.#charge,
-    this.#abilities,
     this.#behaviors,
     this.#marks,
     this.#orbs,
-    this.#ondesFrappes,
     this.#projectiles,
-    this.#chain,
-    this.#impactFlashes,
-    this.#reactionFlashes,
+    this.#effects.over,
     this.#bossBar,
     this.#darkness,
     this.#pings,
@@ -341,6 +320,7 @@ export class Stage {
     );
 
     this.#centerOn(state);
+    this.#terrain?.update(this.viewRect(), performance.now());
   }
 
   /**
@@ -404,7 +384,9 @@ export class Stage {
     // doit passer devant les entites.
     // Rendue : l'ecran de chargement attend que le terrain soit pose.
     return buildTerrain(map.world, ASSETS_BASE)
-      .then(({ ground, tall }) => {
+      .then((terrain) => {
+        const { ground, tall } = terrain;
+        this.#terrain = terrain;
         this.#world.addChildAt(ground, 0);
         // Les arbres et grands details, tries avec les joueurs par leurs pieds.
         for (const t of tall) {
@@ -430,11 +412,11 @@ export class Stage {
   }
 
   /**
-   * `tick` decide quelles zones sont encore vivantes, `timeMs` (horloge murale)
-   * ne fait que les animer — voir `ZoneRenderer.draw`.
+   * Les zones au sol, les reactions, les verbes et les moments — un seul
+   * appel, parce qu'ils partagent un crayon. Voir `EffectsRenderer`.
    */
-  drawZones(zones: ZoneField, tick: number, timeMs: number): void {
-    this.#zones.draw(zones, tick, this.viewRect(), timeMs);
+  drawEffects(frame: EffectsFrame, nowMs: number): void {
+    this.#effects.draw(frame, this.viewRect(), nowMs, this.comfort.flashes ? 1 : 0.15);
   }
 
   /**
@@ -446,7 +428,6 @@ export class Stage {
     this.#charge.draw(charge, tick);
   }
 
-  /** Les verbes annonces : le tick decide de leur vie, `timeMs` les anime. */
   /** Les cercles des comportements et les explosions — voir `BehaviorRenderer`. */
   drawBehaviors(
     horde: Horde,
@@ -457,10 +438,6 @@ export class Stage {
     players: readonly { id: number; x: number; y: number; hp: number }[] = [],
   ): void {
     this.#behaviors.draw(horde, blasts, shots, this.viewRect(), timeMs, event, players);
-  }
-
-  drawAbilities(events: readonly AbilityUsed[], tick: number, timeMs: number): void {
-    this.#abilities.draw(events, tick, timeMs);
   }
 
   /** `tick` decide quelles marques sont encore vivantes, `timeMs` les anime — voir `MarkRingRenderer.draw`. */
@@ -481,37 +458,8 @@ export class Stage {
     this.#orbs.draw(orbs, flights, players, this.viewRect(), timeMs);
   }
 
-  /** Ondes et frappes, horloge murale — voir `OndeFrappeRenderer`. */
-  drawOndesFrappes(
-    ondes: readonly OndeTrace[],
-    frappes: readonly FrappeTrace[],
-    nowMs: number,
-    guards: readonly GuardTrace[] = [],
-    players: readonly BeamAnchor[] = [],
-  ): void {
-    this.#ondesFrappes.draw(ondes, frappes, nowMs, guards, players);
-  }
-
   drawProjectiles(projectiles: Projectiles): void {
     this.#projectiles.draw(projectiles, this.viewRect());
-  }
-
-  /**
-   * La polyligne de la chaine de Foudre. `nowMs` est l'horloge murale, comme `drawImpactFlashes` :
-   * le chemin est deja figé dans `flashes` — voir `ChainRenderer.draw`.
-   */
-  drawChain(flashes: ChainFlashes, nowMs: number, players: readonly BeamAnchor[] = []): void {
-    this.#chain.draw(flashes, nowMs, players);
-  }
-
-  /** `nowMs` doit etre la meme horloge murale que celle passee a `GameClient` (voir `ImpactFlashRenderer`). */
-  drawImpactFlashes(flashes: HitFlashes, nowMs: number): void {
-    this.#impactFlashes.draw(flashes, nowMs);
-  }
-
-  /** Meme horloge murale que `drawImpactFlashes` — voir `ReactionFlashRenderer`. */
-  drawReactionFlashes(flashes: ReactionFlashes, nowMs: number): void {
-    this.#reactionFlashes.draw(flashes, nowMs);
   }
 
   /**
@@ -530,7 +478,10 @@ export class Stage {
    * disent deja l'explosion).
    */
   shakeCamera(hits: HitFlashes, reactions: ReactionFlashes, nowMs: number): void {
-    const { x, y } = prefersReducedMotion() ? { x: 0, y: 0 } : cameraShake(hits, reactions, nowMs);
+    const { x, y } =
+      !this.comfort.shake || prefersReducedMotion()
+        ? { x: 0, y: 0 }
+        : cameraShake(hits, reactions, nowMs);
     this.#shaken.x = x;
     this.#shaken.y = y;
   }
@@ -564,6 +515,7 @@ export class Stage {
   /** `nowMs` : la meme horloge murale que les flashs — voir `DamageNumbers`. */
   drawDamageNumbers(numbers: DamageNumbers, nowMs: number): void {
     this.#damageNumbers.draw(numbers, nowMs);
+    this.#damageNumbers.visible = this.comfort.damage;
   }
 
   /** Coordonnees MONDE -> ECRAN, la reciproque exacte de `screenToWorld`. */

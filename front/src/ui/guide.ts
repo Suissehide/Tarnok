@@ -13,20 +13,31 @@
  * `[data-tab]` / `[data-panel]`).
  */
 
+import { ABILITY_COOLDOWN_TICKS } from '@shared/abilities';
 import { CARD } from '@shared/cards';
 import { CLASSES } from '@shared/classes';
 import { TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
-import { ELEMENT } from '@shared/elements';
-import { PASSIVES, type PassiveRule, type PassiveTier } from '@shared/passives';
+import { ELEMENT, ELEMENTS, elementOf } from '@shared/elements';
+import { PASSIVES, type PassiveTier } from '@shared/passives';
 import { RARITY_MULTIPLIERS } from '@shared/rarity';
 import { WEAPONS, type Weapon, type WeaponKind } from '@shared/weapons';
 
 import { COMBO_IDS, NEUTRE_HELP, reactionHelp } from './combos';
-import { magnitudeLabel, malusLabel, RARITY_NAMES, upgradeLabel } from './draft';
+import { wireDemos } from './demo';
+import {
+  KIND_HELP,
+  magnitudeLabel,
+  malusLabel,
+  RARITY_NAMES,
+  RULE_TEXT,
+  reactionsOf,
+  upgradeLabel,
+} from './draft';
 import { elementBadge, elementLabel } from './element-icons';
-import { bonusIcon } from './icons';
+import { iconImg, passiveIcon, verbIcon } from './icons';
 import { showTab } from './options';
-import { TRAIT_TEXT, VERB_TEXT } from './room';
+import { banner, TRAIT_TEXT, VERB_TEXT } from './room';
+import { wheelSvg } from './wheel';
 
 /** L'onglet ouvert a chaque entree dans le Guide. */
 export const GUIDE_FIRST_TAB = 'bases';
@@ -39,19 +50,6 @@ const KIND_TEXT: Readonly<Record<WeaponKind, string>> = {
   invocation: 'Invocation',
   onde: 'Onde',
   frappe: 'Frappe',
-};
-
-/**
- * Ce que chaque famille FAIT, en une phrase et sans chiffre : les reglages
- * bougent, la phrase doit rester vraie.
- */
-const KIND_HELP: Readonly<Record<WeaponKind, string>> = {
-  tir: 'Des projectiles partent vers la cible.',
-  halo: 'Un cercle autour de vous, qui frappe à chaque pulsation — rien ne part.',
-  faisceau: 'Un trait tenu, qui fauche tout ce qui se trouve sur sa ligne.',
-  invocation: 'Un corps posé au sol, qui frappe autour de lui jusqu’à sa fin.',
-  onde: 'Un anneau part de vous et s’élargit, frappant tout ce qu’il franchit.',
-  frappe: 'Des éclairs tombent du ciel sur les ennemis visés, après un court avertissement.',
 };
 
 /**
@@ -79,8 +77,6 @@ const MOTION_TEXT: Readonly<Partial<Record<NonNullable<Weapon['motion']>, string
   sinus: 'Ondule en vol',
 };
 
-const WEAPON_KINDS = Object.keys(KIND_TEXT) as WeaponKind[];
-
 /** Au plus une decimale, virgule francaise : une cadence se lit « 7,5 », pas « 7.5 ». */
 const nombre = (n: number): string => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 
@@ -90,26 +86,35 @@ const cadence = (weapon: Weapon): string => {
   return `${nombre(parSeconde)} ${RATE_WORD[weapon.kind]}${parSeconde >= 2 ? 's' : ''}/s`;
 };
 
-/** Une entree du Guide : un intitule, des lignes de contexte, des lignes de fond. */
-function entry(head: (string | Node)[], meta: string[], lines: string[]): HTMLElement {
-  const row = document.createElement('div');
-  row.className = 'guide-entry';
-  const title = document.createElement('span');
-  title.className = 'guide-entry__head f-meta';
-  title.append(...head);
-  row.append(title);
-  for (const [className, texts] of [
-    ['guide-entry__meta', meta],
-    ['guide-entry__line', lines],
-  ] as const) {
-    for (const text of texts) {
-      const span = document.createElement('span');
-      span.className = className;
-      span.textContent = text;
-      row.append(span);
-    }
+/** Une entree du Guide : un dessin, un intitule, des lignes de contexte, des lignes de fond. */
+function entry(
+  icon: Node | null,
+  title: string,
+  meta: string[],
+  lines: string[],
+  className = '',
+): HTMLElement {
+  const row = el('div', `guide-entry ${className}`.trim());
+  const body = el('div', 'grow');
+  body.append(el('h3', 'guide-entry__head', title));
+  for (const text of meta) {
+    body.append(el('span', 'guide-entry__meta', text));
   }
+  for (const text of lines) {
+    body.append(el('span', 'guide-entry__line', text));
+  }
+  if (icon) {
+    row.append(icon);
+  }
+  row.append(body);
   return row;
+}
+
+function el(tag: string, className = '', text = ''): HTMLElement {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
 }
 
 /** Ce que l'arme sait faire SANS carte : seulement ce qui sort de l'ordinaire. */
@@ -153,41 +158,122 @@ export function weaponTraits(weapon: Weapon): string[] {
   return traits;
 }
 
-/** Les armes, rangees par element puis par ordre de catalogue. */
-export function renderGuideWeapons(root: HTMLElement): void {
-  root.replaceChildren(
-    ...[...WEAPONS]
-      .sort((a, b) => a.element - b.element || a.id - b.id)
-      .map((weapon) => {
-        const traits = weaponTraits(weapon);
-        const cartes = weapon.perks.map((upgrade) =>
-          upgradeLabel({ nature: CARD.WEAPON, refId: weapon.id, upgrade }),
-        );
-        const row = entry(
-          [elementBadge(weapon.element, 24), weapon.name],
-          [
-            `${elementLabel(weapon.element)} · ${KIND_TEXT[weapon.kind]}`,
-            `${weapon.damage} dégâts · ${cadence(weapon)}`,
-          ],
-          [...(traits.length > 0 ? [traits.join(' · ')] : []), `Cartes : ${cartes.join(', ')}`],
-        );
-        row.dataset.weaponId = String(weapon.id);
-        return row;
-      }),
-  );
+/** Les tablettes du ratelier, du haut en bas. */
+const SHELVES: readonly (readonly number[])[] = [
+  [ELEMENT.BRAISE, ELEMENT.GIVRE],
+  [ELEMENT.FOUDRE, ELEMENT.POIX],
+  [ELEMENT.CHAUX, ELEMENT.VIF_ARGENT],
+  [ELEMENT.NEUTRE],
+];
+
+/** La plus longue barre : huit crans, chaque mesure ramenee a cette echelle. */
+const NOTCHES = 8;
+
+/** Une mesure de l'arme : son nom, une barre de crans, son chiffre. */
+function gauge(label: string, value: number, text: string): HTMLElement {
+  const row = el('div', 'stat');
+  const bar = el('span', 'cr');
+  bar.setAttribute('aria-hidden', 'true');
+  const n = Math.max(1, Math.min(NOTCHES, Math.round(value)));
+  for (let i = 0; i < NOTCHES; i++) {
+    bar.append(el('i', i < n ? 'on' : ''));
+  }
+  row.append(el('span', '', label), bar, el('b', 'num', text));
+  return row;
 }
 
+/** La portee d'une arme : le rayon de sa zone, ou le chemin d'un projectile. */
+const reachOf = (w: Weapon): number =>
+  Math.round(Math.max(w.blastRadius, (w.projectileSpeed * w.projectileLifeTicks) / TICK_HZ));
+
 /**
- * Ce que chaque carte de REGLE fait, en une phrase.
- *
- * ⚠️ **`magnitudeLabel` rend une chaine vide pour elles** (`kind` decoratif,
- * voir `Passive.rule`), or une entree du Guide veut au moins une ligne de fond
- * (test « aucune entree vide »).
+ * Les armes : le ratelier a gauche, UNE arme en grand a droite. Toutes les
+ * fiches sont dans la page ; seule celle de l'arme choisie se montre.
  */
-const RULE_TEXT: Readonly<Record<PassiveRule, string>> = {
-  contagion: 'À la mort d’un ennemi marqué, propage sa marque à l’ennemi le plus proche.',
-  transcendance: 'Ramène les PV max à 1 et ouvre à la place une réserve de bouclier.',
-};
+export function renderGuideWeapons(root: HTMLElement): void {
+  const rack = el('div', 'meuble');
+  const sheets = el('div', 'guide-fiches');
+  const show = (id: number): void => {
+    for (const b of rack.querySelectorAll<HTMLElement>('[data-arme]')) {
+      b.setAttribute('aria-pressed', `${b.dataset.arme === String(id)}`);
+    }
+    for (const f of sheets.querySelectorAll<HTMLElement>('[data-weapon-id]')) {
+      f.classList.toggle('hidden', f.dataset.weaponId !== String(id));
+    }
+  };
+  for (const [k, shelf] of SHELVES.entries()) {
+    const tablette = el('div', 'tablette');
+    tablette.style.top = `${40 + k * 200}px`;
+    for (const e of shelf) {
+      const lot = el('div', 'lot');
+      lot.append(banner(e));
+      for (const w of WEAPONS.filter((x) => x.element === e)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'arme';
+        b.style.width = e === ELEMENT.NEUTRE ? '86px' : '90px';
+        b.dataset.arme = String(w.id);
+        b.title = w.name;
+        b.setAttribute('aria-label', w.name);
+        b.append(iconImg(`arme-${w.id}`, 104));
+        b.addEventListener('click', () => show(w.id));
+        lot.append(b);
+      }
+      tablette.append(lot);
+    }
+    rack.append(tablette);
+  }
+  sheets.append(...WEAPONS.map(weaponSheet));
+  const page = el('div', 'row guide-armes');
+  page.append(rack, sheets);
+  root.replaceChildren(page);
+  show(WEAPONS.find((w) => w.element === ELEMENT.BRAISE)?.id ?? 0);
+}
+
+function weaponSheet(weapon: Weapon): HTMLElement {
+  const cartes = weapon.perks.map((upgrade) =>
+    upgradeLabel({ nature: CARD.WEAPON, refId: weapon.id, upgrade }),
+  );
+  const salve = weapon.kind === 'tir' || weapon.kind === 'frappe' ? weapon.projectileCount : 1;
+  const parSeconde = TICK_HZ / weapon.cooldownTicks;
+  const reach = reachOf(weapon);
+
+  const sheet = el('div', 'guide-entry guide-fiche');
+  sheet.dataset.weaponId = String(weapon.id);
+  const tete = el('div', 'row guide-fiche__tete');
+  const grande = el('div', 'grande');
+  grande.append(iconImg(`arme-${weapon.id}`, 208));
+  const titre = el('div', 'grow');
+  titre.append(
+    el('h3', 'guide-entry__head', weapon.name),
+    el('span', 'guide-entry__meta', `${elementLabel(weapon.element)} · ${KIND_TEXT[weapon.kind]}`),
+    el('span', 'guide-entry__line', KIND_HELP[weapon.kind]),
+  );
+  tete.append(grande, titre);
+
+  const mesures = el('div', 'guide-fiche__mesures');
+  mesures.append(
+    gauge(
+      'Dégâts',
+      (weapon.damage * salve) / 4.6,
+      `${weapon.damage} dégâts${salve > 1 ? ` × ${salve}` : ''}`,
+    ),
+    gauge('Cadence', 2 + Math.log2(parSeconde * 2) * 1.4, cadence(weapon)),
+    gauge('Portée', reach / 95, `${reach} px`),
+  );
+  sheet.append(tete, mesures);
+  const traits = weaponTraits(weapon);
+  if (traits.length > 0) {
+    sheet.append(el('span', 'guide-entry__line', `${traits.join(' · ')}.`));
+  }
+  sheet.append(el('span', 'guide-entry__line', `Ses cartes : ${cartes.join(', ')}.`));
+  sheet.append(
+    weapon.element === ELEMENT.NEUTRE
+      ? el('span', 'guide-entry__line', `Neutre : ${NEUTRE_HELP}.`)
+      : reactionsOf(weapon.element, new Set(ELEMENTS.map((e) => e.id))),
+  );
+  return sheet;
+}
 
 /**
  * Le palier dans la méta : les deux paliers hauts changent une regle plutot
@@ -195,128 +281,245 @@ const RULE_TEXT: Readonly<Record<PassiveRule, string>> = {
  * coute, ou un malus chiffre).
  */
 const META_PAR_PALIER: Readonly<Record<PassiveTier, string>> = {
-  epique: 'Épique — change une règle',
-  legendaire: 'Légendaire — change une règle, et se paie',
+  epique: 'Épique',
+  legendaire: 'Légendaire',
 };
 
-/** Les passifs, l'empilement dit sur chacun — c'est la regle qui compte. */
+/** Les bonus : ceux qui s'empilent en haut, ceux qui changent une regle en dessous. */
 export function renderGuidePassives(root: HTMLElement): void {
+  const sheet = (passive: (typeof PASSIVES)[number]): HTMLElement => {
+    const magnitude = magnitudeLabel(passive);
+    const cout = malusLabel(passive);
+    // Une magnitude nulle est une carte de REGLE : on montre la regle.
+    const effet = magnitude !== '' ? magnitude : passive.rule ? RULE_TEXT[passive.rule] : null;
+    const img = iconImg('bonus-gold', passive.tier ? 72 : 56);
+    img.src = passiveIcon(passive);
+    const row = entry(
+      img,
+      passive.label,
+      [],
+      [effet, cout].filter((l): l is string => l !== null),
+      passive.tier ? 'fente row guide-regle' : 'guide-bonus',
+    );
+    if (passive.tier) {
+      const palier = el('span', 'rarete', META_PAR_PALIER[passive.tier]);
+      palier.dataset.tier = passive.tier;
+      row.lastElementChild?.append(palier);
+    }
+    row.dataset.passiveId = String(passive.id);
+    return row;
+  };
+  const empiles = el('div', 'guide-grille guide-grille--6');
+  empiles.append(...PASSIVES.filter((p) => !p.tier).map(sheet));
+  const regles = el('div', 'guide-grille guide-grille--4');
+  for (const tier of ['epique', 'legendaire'] as const) {
+    regles.append(...PASSIVES.filter((p) => p.tier === tier).map(sheet));
+  }
   root.replaceChildren(
-    ...PASSIVES.map((passive) => {
-      const img = document.createElement('img');
-      img.src = bonusIcon(passive.kind);
-      img.alt = '';
-      img.className = 'h-[28px] w-[28px]';
-      const magnitude = magnitudeLabel(passive);
-      const cout = malusLabel(passive);
-      // Une magnitude nulle est une carte de REGLE : on montre la regle.
-      const ligneEffet =
-        magnitude !== '' ? `${magnitude} par carte` : passive.rule ? RULE_TEXT[passive.rule] : null;
-      const lignes = [
-        ...(ligneEffet !== null ? [ligneEffet] : []),
-        ...(cout !== null ? [cout] : []),
-      ];
-      const row = entry(
-        [img, passive.label],
-        passive.tier ? [META_PAR_PALIER[passive.tier]] : [],
-        lignes,
-      );
-      row.dataset.passiveId = String(passive.id);
-      return row;
-    }),
+    el('h2', 'titre guide-titre', 'Ils s’empilent, sans plafond'),
+    empiles,
+    el('h2', 'titre guide-titre', 'Ils changent une règle'),
+    regles,
   );
 }
 
-/** Les combinaisons, effet VISIBLE — en jeu l'aide est compacte et le cache au survol. */
+/**
+ * Les combinaisons : la roue a gauche, UNE reaction a droite, jouee dans une
+ * loupe avec les armes qui la permettent. Toutes les fiches sont dans la page.
+ */
 export function renderGuideCombos(root: HTMLElement): void {
-  const neutre = entry(
-    [elementBadge(ELEMENT.NEUTRE, 24), 'Neutre'],
-    ['Ne combine rien'],
-    [`${NEUTRE_HELP}.`],
-  );
-  neutre.dataset.reaction = 'neutre';
-  root.replaceChildren(
+  const roue = el('div', 'guide-roue');
+  // Tous les elements : la roue du guide montre les quinze.
+  const tout = new Map([
+    [1, new Set(ELEMENTS.map((e) => e.id).filter((e) => e !== ELEMENT.NEUTRE))],
+  ]);
+  roue.innerHTML = wheelSvg(590, tout, {
+    node: 108,
+    seal: 68,
+    width: 9,
+    pips: false,
+    back: 0.86,
+    pick: true,
+  });
+  const svg = roue.querySelector('svg');
+  svg?.classList.add('vise');
+  const marks = [...roue.querySelectorAll<SVGElement>('[data-re]')];
+
+  const loupe = el('div', 'loupe');
+  const demo = document.createElement('canvas');
+  demo.dataset.demo = 'reaction';
+  demo.setAttribute('aria-label', 'Démonstration de la réaction');
+  loupe.append(demo);
+
+  const sheets = el('div', 'guide-reactions');
+  sheets.append(
     ...COMBO_IDS.map((id) => {
       const { a, b, title, effect } = reactionHelp(id);
-      const plus = document.createElement('span');
-      plus.textContent = '+';
-      const row = entry(
-        [elementBadge(a, 24), plus, elementBadge(b, 24), title],
-        [`${elementLabel(a)} + ${elementLabel(b)}`],
-        [effect],
+      const sceau = iconImg(`re-${Math.min(a, b)}-${Math.max(a, b)}`, 104);
+      const row = entry(sceau, title, [`${elementLabel(a)} + ${elementLabel(b)}`], [effect], 'row');
+      const armes = el('div', 'row guide-reactions__armes');
+      armes.append(
+        elementBadge(a, 44),
+        ...weaponsOf(a),
+        el('span', 'titre', '+'),
+        elementBadge(b, 44),
+        ...weaponsOf(b),
       );
-      row.dataset.reaction = String(id);
-      return row;
+      const fiche = el('div');
+      fiche.dataset.reaction = String(id);
+      fiche.append(row, armes);
+      return fiche;
     }),
-    neutre,
   );
+  const neutre = entry(
+    elementBadge(ELEMENT.NEUTRE, 44),
+    'Neutre',
+    [],
+    [`Ne combine rien, mais ${NEUTRE_HELP}.`],
+    'row guide-neutre',
+  );
+  neutre.dataset.reaction = 'neutre';
+
+  const show = (id: number): void => {
+    for (const g of marks) {
+      const on = g.dataset.re === String(id);
+      g.classList.toggle('on', on);
+      if (g.hasAttribute('role')) {
+        g.setAttribute('aria-pressed', `${on}`);
+      }
+    }
+    for (const f of sheets.children) {
+      f.classList.toggle('hidden', (f as HTMLElement).dataset.reaction !== String(id));
+    }
+    demo.dataset.id = String(id);
+  };
+  for (const g of marks) {
+    g.addEventListener('click', () => show(Number(g.dataset.re)));
+    g.addEventListener('keydown', (e) => {
+      const { key } = e as KeyboardEvent;
+      if (key === 'Enter' || key === ' ') {
+        e.preventDefault();
+        show(Number(g.dataset.re));
+      }
+    });
+  }
+  const droite = el('div', 'guide-combis__droite');
+  droite.append(loupe, sheets, neutre);
+  const page = el('div', 'row guide-combis');
+  page.append(roue, droite);
+  root.replaceChildren(page);
+  show(COMBO_IDS[0] ?? 0);
 }
 
-/** Les quatre classes : leur verbe et leur trait, les memes textes qu'au salon. */
+const weaponsOf = (element: number): HTMLElement[] =>
+  WEAPONS.filter((w) => w.element === element).map((w) => {
+    const img = iconImg(`arme-${w.id}`, 60, w.name);
+    img.title = w.name;
+    return img;
+  });
+
+/** Les quatre classes : leur verbe joue en boucle, et les memes textes qu'au salon. */
 export function renderGuideClasses(root: HTMLElement): void {
-  root.replaceChildren(
+  const grille = el('div', 'guide-grille guide-grille--2');
+  grille.append(
     ...CLASSES.map((c) => {
+      const loupe = el('div', 'loupe l2');
+      const demo = document.createElement('canvas');
+      demo.dataset.demo = 'verbe';
+      demo.dataset.id = c.verb;
+      demo.setAttribute('aria-label', `Démonstration : ${c.label}`);
+      loupe.append(demo);
       const row = entry(
-        [c.label],
-        ['Verbe — touche ESPACE'],
-        [VERB_TEXT[c.verb], `Trait : ${TRAIT_TEXT[c.trait]}`],
+        loupe,
+        c.label,
+        [VERB_TEXT[c.verb]],
+        [
+          TRAIT_TEXT[c.trait],
+          `Recharge : ${ABILITY_COOLDOWN_TICKS[c.verb] / TICK_HZ} s, touche Espace`,
+        ],
+        'row guide-classe',
       );
+      const img = iconImg('verbe-0', 72);
+      img.src = verbIcon(c.verb);
+      row.lastElementChild?.prepend(img);
       row.dataset.classe = String(c.id);
       return row;
     }),
   );
+  root.replaceChildren(grille);
 }
 
-/** Les regles que rien n'affiche en jeu, chacune derivee de sa constante. */
-export function guideRules(): { titre: string; lignes: string[] }[] {
+/** Les regles que rien n'affiche en jeu, chacune derivee de sa constante, avec l'icone qui l'incarne. */
+export function guideRules(): { icone: string; titre: string; lignes: string[] }[] {
   return [
     {
-      titre: 'Tout s’empile',
+      icone: 'arme-3',
+      titre: 'Une arme s’empile',
       lignes: [
-        'Une carte prise ajoute un exemplaire : ni les armes ni les passifs ne montent de niveau.',
-        'C’est l’accumulation qui fait la puissance — et une carte déjà possédée reste convoitée.',
+        `Chaque carte prise ajoute un exemplaire. Vous portez ${WEAPON_SLOTS} armes au plus, et autant de bonus que vous voulez.`,
       ],
     },
     {
-      titre: 'Emplacements',
+      icone: 're-1-2',
+      titre: 'Deux éléments, une réaction',
       lignes: [
-        `${WEAPON_SLOTS} armes au maximum. Les passifs, eux, ne sont pas limités.`,
-        'Reprendre une arme que vous avez déjà ne prend aucun emplacement : elle s’empile.',
+        'Une arme marque l’ennemi de son élément ; un autre élément, porté par vous ou par un allié, déclenche la réaction.',
       ],
     },
     {
-      titre: 'Rareté',
+      icone: 'bonus-gold',
+      titre: 'L’or se gagne deux fois',
       lignes: [
-        RARITY_MULTIPLIERS.map((m, r) => `${RARITY_NAMES[r]} ×${m}`).join(' · '),
-        'Une carte s’applique autant de fois que son multiplicateur.',
+        'Vous le ramassez, puis vous le sortez. Tant que le portail n’est pas franchi, il n’est à personne.',
       ],
     },
     {
-      titre: 'Éléments',
+      icone: 'bonus-xp',
+      titre: 'Une carte rare compte plus',
+      lignes: [`${RARITY_MULTIPLIERS.map((m, r) => `${RARITY_NAMES[r]} ×${m}`).join(', ')}.`],
+    },
+    {
+      icone: 'bonus-armor',
+      titre: 'Une falaise est un abri',
       lignes: [
-        'Une arme élémentaire marque l’ennemi touché et laisse une zone de son élément.',
-        'Deux éléments différents sur la même cible déclenchent une combinaison.',
-      ],
-    },
-    {
-      titre: 'Armes neutres',
-      lignes: ['Elles ne marquent rien et ne posent aucune zone.', `${NEUTRE_HELP}.`],
-    },
-    {
-      titre: 'Familles d’armes',
-      lignes: WEAPON_KINDS.map((k) => `${KIND_TEXT[k]} — ${KIND_HELP[k]}`),
-    },
-    {
-      titre: 'Synergie',
-      lignes: [
-        'La jauge du haut monte quand deux joueurs différents déclenchent une réaction ensemble.',
+        'Elle arrête les tirs, dans les deux sens. Seuls les escaliers et les rampes la franchissent : repérez votre sortie.',
       ],
     },
   ];
 }
 
+/** Ce que fait chaque element, sans chiffre : les reglages bougent, la phrase doit rester vraie. */
+const ELEMENT_TEXT: Readonly<Record<number, string>> = {
+  [ELEMENT.BRAISE]: 'Brûle tant que l’ennemi reste dans la zone.',
+  [ELEMENT.GIVRE]: 'Ralentit tout ce qui la traverse.',
+  [ELEMENT.FOUDRE]: 'Saute d’un ennemi au voisin.',
+  [ELEMENT.POIX]: 'Englue : l’ennemi subit plus de dégâts.',
+  [ELEMENT.CHAUX]: 'Fait fuir et ronge l’armure.',
+  [ELEMENT.VIF_ARGENT]: 'Lie les ennemis entre eux.',
+};
+
 function renderGuideRules(root: HTMLElement): void {
-  root.replaceChildren(...guideRules().map((r) => entry([r.titre], [], r.lignes)));
+  const regles = el('div', 'guide-regles');
+  regles.append(
+    ...guideRules().map((r) => entry(iconImg(r.icone, 104), r.titre, [], r.lignes, 'row')),
+  );
+  const elements = el('div', 'guide-elements');
+  const grille = el('div', 'guide-grille guide-grille--2');
+  grille.append(
+    ...ELEMENTS.filter((e) => e.id !== ELEMENT.NEUTRE).map((e) =>
+      entry(
+        iconImg(`el-${e.id}`, 104),
+        elementLabel(elementOf(e.id).id),
+        [],
+        [ELEMENT_TEXT[e.id] ?? ''],
+        'fente row',
+      ),
+    ),
+  );
+  elements.append(el('h2', 'titre guide-titre', 'Six éléments'), grille);
+  const page = el('div', 'guide-bases');
+  page.append(regles, elements);
+  root.replaceChildren(page);
 }
 
 const panel = (root: HTMLElement, id: string): HTMLElement => {
@@ -346,4 +549,5 @@ export function wireGuide(root: HTMLElement): void {
     b.addEventListener('click', () => showTab(root, b.dataset.tab ?? GUIDE_FIRST_TAB));
   }
   showTab(root, GUIDE_FIRST_TAB);
+  wireDemos(root);
 }

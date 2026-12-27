@@ -1,4 +1,10 @@
-import { PLAYER_MAX_HP, SHIELD_POOL, TRANSCENDANCE_MAX_HP, WEAPON_SLOTS } from './constants';
+import {
+  PLAYER_MAX_HP,
+  PLAYER_SPEED,
+  SHIELD_POOL,
+  TRANSCENDANCE_MAX_HP,
+  WEAPON_SLOTS,
+} from './constants';
 
 /**
  * Duplique `CARD.WEAPON` de `cards.ts`.
@@ -200,4 +206,18 @@ export function maxHpOf(loadout: Loadout, accountMaxHp: number): number {
  */
 export function maxShieldOf(loadout: Loadout): number {
   return loadout.hasRule('transcendance') ? SHIELD_POOL : 0;
+}
+
+/** Part de `PLAYER_SPEED` qu'aucun malus empile n'entame. */
+const MIN_SPEED_FACTOR = 0.4;
+
+/**
+ * La vitesse de marche d'un joueur, en pixels monde par seconde : la base, les
+ * cartes, les achats. Lue par `Room.step` et par la prediction du client.
+ */
+export function moveSpeedOf(loadout: Loadout, accountSpeed: number): number {
+  return Math.max(
+    PLAYER_SPEED * MIN_SPEED_FACTOR,
+    PLAYER_SPEED + loadout.bonus('speed') + accountSpeed,
+  );
 }

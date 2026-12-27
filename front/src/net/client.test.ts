@@ -38,6 +38,7 @@ import {
   decode,
   encodeBossCharge,
   encodeDeaths,
+  encodeDowned,
   encodeDraftIntents,
   encodeDraftOpen,
   encodeDraftResult,
@@ -81,7 +82,7 @@ import {
   type Weapon,
   weaponOf,
 } from '@shared/weapons';
-import { applyObstacles, generateObstacles } from '@shared/worldmap';
+import { applyObstacles, generateObstacles, generateWorld } from '@shared/worldmap';
 import { ZoneField } from '@shared/zones';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -581,10 +582,10 @@ interface ReferenceServer {
 function makeReferenceServer(mapSeed: number, capacity: number): ReferenceServer {
   const horde = new Horde(capacity);
   const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-  const mask = generateObstacles(mapSeed, probe.cols, probe.rows);
+  const world = generateWorld(mapSeed, probe.cols, probe.rows);
   const fields = Array.from({ length: 4 }, () => {
     const f = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-    applyObstacles(f, mask);
+    applyObstacles(f, world.blocked, world.walls);
     return f;
   });
   return {
@@ -723,7 +724,7 @@ function runClientDeathScenario(params: {
         for (let f = 0; f < 4; f++) {
           ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        ref.horde.retarget(seen.x, seen.y);
+        ref.horde.retarget(seen.x, seen.y, ref.fields);
       }
     }
     ref.horde.step(STEP, ref.fields, tick);
@@ -3362,7 +3363,7 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     expect(tir?.[9]).toEqual(critOf(client.loadoutOf(1)));
   });
 
-  it('la prediction locale n avance plus a 0 pv, comme le salon', () => {
+  it('le fantome local avance a 0 pv, puis se releve SUR sa tombe', () => {
     let entree: InputAxes = { x: 0, y: 0 };
     const { client, socket } = setup(1, () => entree);
     socket.emit('message', {
@@ -3388,7 +3389,22 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     for (let i = 0; i < 20; i++) {
       client.update((CHAUFFE + i) * MS_PER_TICK, STEP);
     }
-    expect(client.localPosition).toEqual(avant);
+    expect(client.localPosition?.x).toBeGreaterThan((avant?.x ?? 0) + 100);
+
+    socket.emit('message', {
+      data: encodeDowned([{ id: 1, x: 2000, y: 2000, progress: 0.5 }]),
+    });
+    expect(client.downed.get(1)?.progress).toBeCloseTo(0.5, 2);
+    const debout = { id: 1, x: 2000, y: 2000, hp: 50, aimX: 0, aimY: 0 };
+    socket.emit('message', {
+      data: encodeSnapshot(60, 0, 0, [{ ...debout, pickupRadius: ORB_PICKUP_RADIUS, shield: 0 }]),
+    });
+    // Le salon n'envoie pas de liste vide : le snapshot suffit a oublier la tombe.
+    expect(client.downed.size).toBe(0);
+    entree = { x: 0, y: 0 };
+    // Pose, pas de derive depuis le fantome.
+    const releve = client.update((CHAUFFE + 20) * MS_PER_TICK, STEP);
+    expect(releve.players.find((p) => p.id === 1)).toMatchObject({ x: 2000, y: 2000, hp: 50 });
   });
 });
 
@@ -3483,7 +3499,7 @@ function runClientZoneScenario(params: {
         for (let f = 0; f < 4; f++) {
           ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        ref.horde.retarget(seen.x, seen.y);
+        ref.horde.retarget(seen.x, seen.y, ref.fields);
       }
     }
     // Expirer avant d'avancer, une fois par tick — le contrat de `Room.step`.
@@ -3709,7 +3725,7 @@ describe('GameClient — zones et morts livrees ensemble (etape 5a, tache 6)', (
           for (let f = 0; f < 4; f++) {
             ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
           }
-          ref.horde.retarget(seen.x, seen.y);
+          ref.horde.retarget(seen.x, seen.y, ref.fields);
         }
       }
       refZones.expire(tick);
@@ -3812,7 +3828,7 @@ describe('GameClient — une zone qui meurt PENDANT un rejeu (etape 5a, tache 6)
             for (let f = 0; f < 4; f++) {
               ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            ref.horde.retarget(seen.x, seen.y);
+            ref.horde.retarget(seen.x, seen.y, ref.fields);
           }
         }
         ref.horde.step(STEP, ref.fields, t);
@@ -3859,7 +3875,7 @@ describe('GameClient — une zone qui meurt PENDANT un rejeu (etape 5a, tache 6)
           for (let f = 0; f < 4; f++) {
             ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
           }
-          ref.horde.retarget(seen.x, seen.y);
+          ref.horde.retarget(seen.x, seen.y, ref.fields);
         }
       }
       refZones.expire(tick);
@@ -3872,12 +3888,14 @@ describe('GameClient — une zone qui meurt PENDANT un rejeu (etape 5a, tache 6)
       ref.horde.step(STEP, ref.fields, tick, refZones);
 
       // Preuve que le scenario met bien quelque chose en scene : la zone A
-      // couvre reellement `SUIVI` au tick ou elle expire.
+      // couvre reellement des monstres au tick ou elle expire. N'importe
+      // lesquels : la zone retarde `SUIVI` lui-meme, qui peut ne pas l'atteindre.
       if (tick === PASSAGE) {
-        const slot = ref.horde.slotOf(SUIVI);
-        const dx = (ref.horde.x[slot] ?? 0) - P.x;
-        const dy = (ref.horde.y[slot] ?? 0) - P.y;
-        ralentiAuPassage = dx * dx + dy * dy < ZONE_RADIUS * ZONE_RADIUS;
+        for (let i = 0; i < ref.horde.count; i++) {
+          const dx = (ref.horde.x[i] ?? 0) - P.x;
+          const dy = (ref.horde.y[i] ?? 0) - P.y;
+          ralentiAuPassage ||= dx * dx + dy * dy < ZONE_RADIUS * ZONE_RADIUS;
+        }
       }
 
       const players = xs.map((x, i) => ({
@@ -4397,7 +4415,7 @@ describe('GameClient — la charge du boss datee par tick (etape 6a, tache 5 bis
           for (let f = 0; f < 4; f++) {
             ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
           }
-          ref.horde.retarget(seen.x, seen.y);
+          ref.horde.retarget(seen.x, seen.y, ref.fields);
         }
       }
       ref.horde.step(STEP, ref.fields, tick, undefined, charge);
@@ -5406,7 +5424,7 @@ function runClientPortalScenario(params: {
           for (let f = 0; f < 4; f++) {
             ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
           }
-          ref.horde.retarget(seen.x, seen.y);
+          ref.horde.retarget(seen.x, seen.y, ref.fields);
         }
       }
       // La rampe de `Room#movementScale` : `(tick − FIN) / LEVEL_RESUME_TICKS`.
@@ -5702,7 +5720,7 @@ describe('etape 18 : le RESYNC', () => {
         for (let f = 0; f < 4; f++) {
           ref.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        ref.horde.retarget(seen.x, seen.y);
+        ref.horde.retarget(seen.x, seen.y, ref.fields);
       }
     }
     ref.horde.step(STEP, ref.fields, tick);
@@ -6514,6 +6532,91 @@ describe('etape 17b : le journal des ordres et le rejeu unique', () => {
     expect(client.horde.slotOf(entityIdOf(5, 3))).toBe(-1);
     expect(client.horde.slotOf(entityIdOf(6, 0))).toBeGreaterThanOrEqual(0);
     expect(client.horde.count).toBe(10 - 1 + 4);
+  });
+
+  it('hors de l anneau : une demande de RESYNC a la fois, puis une attente a la mesure de la reponse', () => {
+    const { client, socket } = ouvrir(0);
+    const demandes = (): number =>
+      socket.sent.filter((d) => new DataView(d).getUint8(0) === MSG.RESYNC_REQUEST).length;
+    // En millisecondes, contrairement a `image` : l'attente se compte a l'horloge.
+    const image = (t: number): void => {
+      socket.emit('message', { data: encodeSnapshot(t, 0, 0, JOUEURS) });
+      client.update((t * 1000) / 30, STEP);
+    };
+    for (let t = 0; t < 10; t++) {
+      image(t);
+    }
+    expect(demandes()).toBe(0);
+    // Trois sauts d'horloge, une seule demande tant que rien ne repond.
+    image(100);
+    image(200);
+    image(300);
+    expect(demandes()).toBe(1);
+    // La reponse met (300 - 100) ticks : la suivante attend dix fois autant.
+    socket.emit('message', {
+      data: encodeResync({
+        tick: 300,
+        level: 1,
+        kills: 0,
+        freezeUntilTick: -1,
+        chestsOwed: 0,
+        eventDraftsOwed: 0,
+        draft: null,
+        portal: null,
+        event: null,
+        charge: null,
+        players: [],
+        history: Array.from({ length: RESYNC_HISTORY_TICKS }, () => ({ ids: [], x: [], y: [] })),
+        fieldTargets: [],
+        horde: new Horde(1),
+        orbs: [],
+        zones: [],
+        decoys: [],
+      }),
+    });
+    image(301);
+    image(2200);
+    expect(demandes()).toBe(1);
+    image(2400);
+    expect(demandes()).toBe(2);
+  });
+
+  it('un rejeu parti d avant une charge laisse le boss marcher jusqu a `windupTick` inclus', () => {
+    // Le salon cree la charge APRES le pas de 18. Une mort de 16 fait rejouer ce pas.
+    const joue = (enRetard: boolean): Horde => {
+      const { client, socket } = avecUneVague(16);
+      const charge = encodeBossCharge({
+        kind: 0,
+        entityId: entityIdOf(5, 0),
+        x: 3000,
+        y: 3000,
+        dirX: 1,
+        dirY: 0,
+        length: 420,
+        width: 192,
+        windupTick: 18,
+        startTick: 36,
+        endTick: 46,
+      });
+      const mort = encodeDeaths(16, [entityIdOf(5, 3)]);
+      for (let t = 16; t <= 20; t++) {
+        if (t === (enRetard ? 20 : 16)) {
+          socket.emit('message', { data: mort });
+        }
+        if (t === (enRetard ? 20 : 18)) {
+          socket.emit('message', { data: charge });
+        }
+        image(client, socket, t);
+      }
+      const veille = new Horde(client.horde.capacity);
+      expect(client.hordeAt(18, veille)).toBe(true);
+      return veille;
+    };
+    const attendu = joue(false);
+    const rejoue = joue(true);
+    const id = entityIdOf(5, 0);
+    expect(rejoue.x[rejoue.slotOf(id)]).toBe(attendu.x[attendu.slotOf(id)]);
+    expect(rejoue.y[rejoue.slotOf(id)]).toBe(attendu.y[attendu.slotOf(id)]);
   });
 
   it('une vague en retard dont la fenetre croise le debut d un gel : un rejeu, et la vague gele avec le monde', () => {

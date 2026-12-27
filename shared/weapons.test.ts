@@ -80,7 +80,7 @@ describe('WEAPONS', () => {
   });
 
   it('place l arme neutre de base en premiere position', () => {
-    expect(WEAPONS[0]?.name).toBe('Dague');
+    expect(WEAPONS[0]?.name).toBe('Dague du guet');
   });
 
   it('cable au moins une arme a plusieurs projectiles, pour prouver que la forme tient', () => {
@@ -901,18 +901,20 @@ describe('upgradedWeapon — les bonus propres de chaque arme', () => {
       expect(w.perks, w.name).not.toContain(UPGRADE.DAMAGE);
       expect(w.perks, w.name).not.toContain(UPGRADE.FIRE_RATE);
       if (w.kind !== 'tir') {
-        // Rien qui ne vive que sur un projectile. ⚠️ **Sauf SALVO pour une
-        // frappe** : `projectileCount` y compte les eclairs, et
-        // une carte en ajoute un — ce n'est pas une carte vide.
+        // Rien qui ne vive que sur un projectile. ⚠️ **SALVO compte aussi les
+        // eclairs, les rayons et les anneaux** : seuls le halo et l'invocation
+        // n'ont rien a multiplier.
         for (const u of [
-          ...(w.kind === 'frappe' ? [] : [UPGRADE.SALVO]),
+          ...(w.kind === 'halo' || w.kind === 'invocation' ? [UPGRADE.SALVO] : []),
           UPGRADE.PIERCE,
           UPGRADE.CALIBRE,
           UPGRADE.VELOCITY,
           UPGRADE.DETONATION,
-          UPGRADE.VENOM,
           UPGRADE.RICOCHET,
           UPGRADE.HOMING,
+          UPGRADE.SHARDS,
+          UPGRADE.GROWTH,
+          UPGRADE.CHAIN,
         ]) {
           expect(w.perks, w.name).not.toContain(u);
         }
@@ -920,6 +922,13 @@ describe('upgradedWeapon — les bonus propres de chaque arme', () => {
       if (w.perks.includes(UPGRADE.HOMING) || w.perks.includes(UPGRADE.RICOCHET)) {
         // Guider ou faire rebondir une mine ne fait rien.
         expect(w.projectileSpeed, w.name).toBeGreaterThan(0);
+      }
+      if (w.perks.includes(UPGRADE.SHARDS)) {
+        // Les eclats partent a la vitesse du parent.
+        expect(w.projectileSpeed, w.name).toBeGreaterThan(0);
+      }
+      if (w.perks.includes(UPGRADE.CHAIN)) {
+        expect(w.element, w.name).toBe(ELEMENT.FOUDRE);
       }
       if (w.perks.includes(UPGRADE.VELOCITY)) {
         // Accelerer une mine ne fait rien.

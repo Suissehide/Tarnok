@@ -19,7 +19,7 @@ import { packElementPair, zoneElement, zoneReaction } from './protocol';
  * Les silhouettes de champ.
  *
  * ⚠️ **Un NOM, jamais un dessin.** Le trace vit cote client
- * (`front/src/render/zone-renderer.ts`) ; `shared/` n'a ni canevas ni
+ * (`front/src/render/fx/`) ; `shared/` n'a ni canevas ni
  * `document`.
  *
  * Quatre familles pour quatorze reactions : le joueur lit au sol la FAMILLE

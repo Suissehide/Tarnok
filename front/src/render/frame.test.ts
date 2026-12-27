@@ -18,6 +18,7 @@ import {
   type RenderState,
 } from '../net/client';
 import { composeFrame, type FrameClient, type FrameScreens, type FrameStage } from './frame';
+import type { EffectsFrame } from './fx/effects-renderer';
 
 /**
  * **La boucle de rendu, hors de `main.ts`** (qui n'est pas importable en
@@ -42,14 +43,11 @@ class RecordingStage implements FrameStage {
     this.calls.push({ layer, args });
   }
 
-  drawZones(...args: unknown[]): void {
-    this.#record('zones', ...args);
+  drawEffects(...args: unknown[]): void {
+    this.#record('effets', ...args);
   }
   drawBossCharge(...args: unknown[]): void {
     this.#record('couloir-boss', ...args);
-  }
-  drawAbilities(...args: unknown[]): void {
-    this.#record('verbes', ...args);
   }
   drawBehaviors(...args: unknown[]): void {
     this.#record('comportements', ...args);
@@ -63,20 +61,8 @@ class RecordingStage implements FrameStage {
   drawOrbs(...args: unknown[]): void {
     this.#record('orbes', ...args);
   }
-  drawOndesFrappes(...args: unknown[]): void {
-    this.#record('ondes-frappes', ...args);
-  }
   drawProjectiles(...args: unknown[]): void {
     this.#record('projectiles', ...args);
-  }
-  drawChain(...args: unknown[]): void {
-    this.#record('chaine', ...args);
-  }
-  drawImpactFlashes(...args: unknown[]): void {
-    this.#record('flashs-impact', ...args);
-  }
-  drawReactionFlashes(...args: unknown[]): void {
-    this.#record('flashs-reaction', ...args);
   }
   drawBossBar(...args: unknown[]): void {
     this.#record('barre-boss', ...args);
@@ -175,6 +161,7 @@ class RecordingClient implements FrameClient {
    * dessinerait rien du tout.
    */
   readonly bossCharge: BossCharge | null = {
+    kind: 0,
     entityId: 8193,
     x: 1000,
     y: 2000,
@@ -233,10 +220,24 @@ describe('composeFrame — chaque calque recoit son appel', () => {
     expect(state).toBe(STATE);
   });
 
-  it('dessine les zones au sol, avec le TICK de horde', () => {
+  it('donne aux effets les zones, les verbes, les reactions et les joueurs dessines', () => {
     const { stage, client } = compose();
-    // Le tick decide qui vit ; `NOW` n'anime que la silhouette.
-    expect(stage.argsOf('zones')).toEqual([client.zones, client.hordeTick, NOW]);
+    const [frame, now] = stage.argsOf('effets') as [EffectsFrame, number];
+    expect(now).toBe(NOW);
+    // ⚠️ Le TICK de horde decide qui vit : une horloge murale garderait des zones mortes.
+    expect(frame.tick).toBe(client.hordeTick);
+    expect(frame.zones).toBe(client.zones);
+    expect(frame.abilities).toBe(client.abilityEvents);
+    expect(frame.reactions).toBe(client.reactionFlashes);
+    expect(frame.players).toBe(STATE.players);
+    expect(frame.localId).toBe(STATE.localId);
+    expect(frame.boss).toBe(client.boss);
+    // ⚠️ Deux listes voisines : les intervertir dessinerait une onde en frappe.
+    expect(frame.ondes).toBe(client.ondes);
+    expect(frame.frappes).toBe(client.frappes);
+    expect(frame.guards).toBe(client.guards);
+    expect(frame.hits).toBe(client.hitFlashes);
+    expect(frame.chains).toBe(client.chainFlashes);
   });
 
   /**
@@ -322,42 +323,9 @@ describe('composeFrame — chaque calque recoit son appel', () => {
     expect(stage.argsOf('orbes')).toEqual([client.orbs, client.orbFlights, STATE.players, NOW]);
   });
 
-  /**
-   * Le calque des ondes et des frappes passe par ICI : sans ce test, retirer l'appel de `composeFrame` laisserait la
-   * suite verte. Les deux listes ET l'horloge murale.
-   */
-  it('dessine les ondes et les frappes, avec l horloge murale', () => {
-    const { stage, client } = compose();
-    const args = stage.argsOf('ondes-frappes');
-    // L'aura de l'homoncule suit les joueurs DESSINES.
-    expect(args).toEqual([client.ondes, client.frappes, NOW, client.guards, STATE.players]);
-    expect(args?.[0]).toBe(client.ondes);
-    expect(args?.[1]).toBe(client.frappes);
-  });
-
   it('dessine les projectiles', () => {
     const { stage, client } = compose();
     expect(stage.argsOf('projectiles')).toEqual([client.projectiles]);
-  });
-
-  /**
-   * ⚠️ **`chainFlashes` ET l'HORLOGE MURALE**, ni la horde ni le tick : le
-   * chemin est deja fige au moment de l'impact (`GameClient#seedChainFlash`),
-   * ce calque est un flash amorti comme `hitFlashes`/`reactionFlashes`.
-   */
-  it('dessine la chaine de Foudre, avec ses flashs et l horloge murale', () => {
-    const { stage, client } = compose();
-    expect(stage.argsOf('chaine')).toEqual([client.chainFlashes, NOW, STATE.players]);
-  });
-
-  it('dessine les flashs d impact', () => {
-    const { stage, client } = compose();
-    expect(stage.argsOf('flashs-impact')).toEqual([client.hitFlashes, NOW]);
-  });
-
-  it('dessine les flashs de reaction', () => {
-    const { stage, client } = compose();
-    expect(stage.argsOf('flashs-reaction')).toEqual([client.reactionFlashes, NOW]);
   });
 
   /**
@@ -402,11 +370,6 @@ describe('composeFrame — chaque calque recoit son appel', () => {
     expect(screens.portals).toBe(1);
   });
 
-  it('dessine les verbes annonces, avec le TICK de horde', () => {
-    const { stage, client } = compose();
-    expect(stage.argsOf('verbes')?.slice(0, 2)).toEqual([client.abilityEvents, client.hordeTick]);
-  });
-
   /**
    * ⚠️ **L'ordre est une regle**, pas une commodite : les zones au sol sont le
    * calque le plus bas, le flash de reaction passe devant tous les effets de
@@ -416,19 +379,13 @@ describe('composeFrame — chaque calque recoit son appel', () => {
   it('respecte la hierarchie de calques du §6.6', () => {
     const { stage } = compose();
     expect(stage.order).toEqual([
-      'zones',
+      'effets',
       'couloir-boss',
-      'verbes',
       'comportements',
       'marques',
       'horde',
       'orbes',
-      // Sous les projectiles : une nappe au sol.
-      'ondes-frappes',
       'projectiles',
-      'chaine',
-      'flashs-impact',
-      'flashs-reaction',
       'barre-boss',
       // Le noir : apres la barre du boss, avant les chiffres.
       'obscurite',

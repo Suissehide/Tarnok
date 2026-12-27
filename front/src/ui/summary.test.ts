@@ -10,7 +10,7 @@ describe('summaryTone : deux fins, un ecran', () => {
   it('un depart vote est une extraction, et l or acquis est celui du portail', () => {
     expect(summaryTone(VOTE_CHOICE.LEAVE, 900, 300)).toEqual({
       victory: true,
-      title: 'Extraction réussie',
+      title: 'L’or est à vous',
       goldLabel: 'Or sécurisé',
       gold: 900,
     });
@@ -37,7 +37,7 @@ describe('summaryTone : deux fins, un ecran', () => {
 describe('le cablage du bilan vers index.html', () => {
   it('trouve les deux boutons que main.ts branche : menu principal et rejouer ensemble', () => {
     document.body.innerHTML = indexHtml;
-    for (const id of ['summary-restart', 'summary-replay', 'summary-name']) {
+    for (const id of ['summary-restart', 'summary-replay', 'summary-players']) {
       expect(document.getElementById(id), id).not.toBeNull();
     }
     expect(document.getElementById('summary-replay')?.textContent?.trim()).toBe('Rejouer ensemble');

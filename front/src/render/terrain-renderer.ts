@@ -1,449 +1,50 @@
-import { DECO, TERRAIN, type WorldMap } from '@shared/worldmap';
-import { AnimatedSprite, Assets, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import type { WorldMap } from '@shared/worldmap';
+import { Assets, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+
+import {
+  BLOCK_ROWS,
+  groundTiles,
+  layoutOf,
+  PROPS,
+  type PropName,
+  SHADE_BLOCK,
+  TILE,
+  type TileRef,
+} from './terrain-layout';
 
 /**
- * La carte en tuiles du pack Tiny Swords (`Terrain/Tileset`) : l'eau, l'ecume
- * animee au rivage, l'herbe, les plateaux et leurs falaises, puis les arbres,
- * rochers et buissons.
+ * La carte dessinee avec le pack Tiny Swords : l'eau et son ecume, l'ile et ses
+ * etages, leurs falaises, les arbres et les ruines.
  *
  * ⚠️ **Rien n'est cuit ni ecrit** : les planches sont lues a l'execution sous
- * `ASSETS_BASE`, comme les cadres de l'interface — la licence interdit d'en
- * faire entrer un derive dans le depot.
+ * `ASSETS_BASE`, et le jeu de tuiles est recompose dans le navigateur
+ * (`composeTileset`) — la licence interdit d'en faire entrer un derive dans le
+ * depot.
  *
- * ⚠️ **Le dessin suit `WorldMap`, jamais l'inverse.** La carte vient de
- * `generateWorld` (la meme que celle du serveur) ; ce fichier ne decide d'aucun
- * obstacle, il habille ceux qui existent.
+ * ⚠️ **Le dessin suit `WorldMap`, jamais l'inverse** (`terrain-layout.ts`).
  */
 
-/** La taille d'une tuile du pack, egale a `FLOWFIELD_CELL` : une cellule, une tuile. */
-const TILE = 64;
 /** La couleur de `Water Background color.png`. */
 export const WATER_COLOR = 0x47aba9;
 
-/** Ou lire une tuile : la planche, et la case dans la planche. */
-export interface TileRef {
-  sheet: 'tileset';
-  sx: number;
-  sy: number;
-  /** Coin haut-gauche dans le monde. */
-  x: number;
-  y: number;
-  /**
-   * Miroirs horizontal et vertical, seulement sur une tuile de milieu, sans
-   * bord a respecter. ⚠️ Jamais de quart de tour : les traits de l'herbe sont
-   * couches a l'horizontale (eclairage du pack), et un quart de tour les
-   * redresse — la tuile se voit. Les deux miroirs gardent leur sens.
-   */
-  flipX: boolean;
-  flipY: boolean;
-  /** Luminosite, dans `[SHADE_MIN, 1]` : des plaques, pas un damier. */
-  shade: number;
-  /** La planche de couleur (`Tilemap_color<n>.png`), 1 pour le fond. */
-  color: number;
-  /** Opacite : 1 pour le fond, moins pour une plaque d'une autre couleur posee dessus. */
-  alpha: number;
-}
+/** Cote d'un morceau de carte, en tuiles : ce qui est hors de l'ecran n'est pas dessine. */
+const CHUNK = 16;
+/** Marge autour de l'ecran, en px : la hauteur d'un arbre. */
+const CULL_PX = 192;
+/** Images par seconde des arbres, de l'ecume et des moutons. */
+const FPS = 9;
 
-/**
- * Les biomes : l'ile se partage en grandes regions, une teinte du pack chacune
- * (`Tilemap_color1` a `5`). Un Voronoi sur des centres semes en grille
- * secouee, ses frontieres tordues par le bruit et fondues sur `BIOME_BLEND`
- * cellules. Deux regions voisines n'ont jamais la meme teinte.
- *
- * La disposition depend de la carte (hachage de `terrain`) : chaque partie a
- * la sienne, et chaque client dessine la meme.
- */
-export const BIOME_COLORS = [1, 2, 3, 4, 5] as const;
-/** Ecart entre deux centres de biome, en cellules. */
-const BIOME_SPACING = 30;
-/** Largeur du fondu a la frontiere, en cellules. */
-const BIOME_BLEND = 4;
-/** Amplitude de la torsion des frontieres, en cellules. */
-const BIOME_WOBBLE = 7;
+const TILESETS = [1, 2, 3, 4, 5].map((i) => `Terrain/Tileset/Tilemap_color${i}.png`);
+const STAIRS = 'Terrain/Ground/Tilemap_Elevation.png';
+const FOAM = 'Terrain/Tileset/Water%20Foam.png';
+const SHADOW = 'Terrain/Tileset/Shadow.png';
 
-/** Un sel stable par carte : FNV-1a sur le sol. */
-function worldSalt(world: WorldMap): number {
-  let h = 2166136261;
-  for (const v of world.terrain) {
-    h = Math.imul(h ^ v, 16777619) >>> 0;
-  }
-  return h % 100_000;
-}
-
-/**
- * L'opacite de chaque calque de teinte, par cellule : `[0]` le fond (tout a
- * 1), `[c - 1]` la teinte `c`. Les calques s'empilent 1 a 5 ; l'opacite du
- * calque `k` vaut `w_k / (w_1 + ... + w_k)`, ce qui rend a chaque teinte
- * exactement son poids `w_k` une fois tout empile — le fond ne transparait
- * jamais a une frontiere.
- */
-export function biomeLayers(world: WorldMap): Float32Array[] {
-  const { cols, rows } = world;
-  const salt = worldSalt(world);
-  const gcols = Math.ceil(cols / BIOME_SPACING) + 2;
-  const grows = Math.ceil(rows / BIOME_SPACING) + 2;
-  const centres: { x: number; y: number; color: number }[] = [];
-  for (let gy = 0; gy < grows; gy++) {
-    for (let gx = 0; gx < gcols; gx++) {
-      const h = hash(gx, gy, salt);
-      const x = (gx - 1 + 0.2 + 0.6 * ((h & 0xffff) / 0xffff)) * BIOME_SPACING;
-      const y = (gy - 1 + 0.2 + (0.6 * (h >>> 16)) / 0xffff) * BIOME_SPACING;
-      // La premiere teinte, a partir d'un tirage, que n'a aucun voisin deja
-      // pose (gauche, et les trois du dessus) : cinq teintes, quatre interdits.
-      const taken = new Set(
-        [
-          [gx - 1, gy],
-          [gx - 1, gy - 1],
-          [gx, gy - 1],
-          [gx + 1, gy - 1],
-        ].map(([nx = 0, ny = 0]) =>
-          nx >= 0 && ny >= 0 && nx < gcols ? centres[ny * gcols + nx]?.color : undefined,
-        ),
-      );
-      const start = hash(gx, gy, salt + 1) % BIOME_COLORS.length;
-      let color = 1;
-      for (let k = 0; k < BIOME_COLORS.length; k++) {
-        const c = BIOME_COLORS[(start + k) % BIOME_COLORS.length] ?? 1;
-        if (!taken.has(c)) {
-          color = c;
-          break;
-        }
-      }
-      centres.push({ x, y, color });
-    }
-  }
-
-  const layers = BIOME_COLORS.map(() => new Float32Array(cols * rows));
-  const nearest = new Float64Array(BIOME_COLORS.length);
-  const w = new Float64Array(BIOME_COLORS.length);
-  for (let cy = 0; cy < rows; cy++) {
-    for (let cx = 0; cx < cols; cx++) {
-      const px = cx + BIOME_WOBBLE * (2 * valueNoise(cx, cy, 9, salt + 2) - 1);
-      const py = cy + BIOME_WOBBLE * (2 * valueNoise(cx, cy, 9, salt + 3) - 1);
-      nearest.fill(Infinity);
-      for (const c of centres) {
-        const d = Math.hypot(c.x - px, c.y - py);
-        if (d < (nearest[c.color - 1] ?? Infinity)) {
-          nearest[c.color - 1] = d;
-        }
-      }
-      const d1 = Math.min(...nearest);
-      let sum = 0;
-      for (let k = 0; k < w.length; k++) {
-        w[k] = 1 - smoothstep(0, BIOME_BLEND, (nearest[k] ?? Infinity) - d1);
-        sum += w[k] ?? 0;
-      }
-      const i = cy * cols + cx;
-      let below = 0;
-      for (let k = 0; k < w.length; k++) {
-        const wk = (w[k] ?? 0) / sum;
-        below += wk;
-        const layer = layers[k];
-        if (layer) {
-          layer[i] = k === 0 ? 1 : below > 0 ? wk / below : 0;
-        }
-      }
-    }
-  }
-  return layers;
-}
-
-const smoothstep = (a: number, b: number, v: number): number => {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/** La tuile de milieu d'un bloc d'autotuile 4 x 4 : la seule qu'on peut retourner. */
-const MIDDLE = 64;
-/** La plaque la plus sombre : assez pour casser la repetition, pas pour se voir. */
-export const SHADE_MIN = 0.9;
-/** Taille des plaques de luminosite, en cellules. */
-const SHADE_LATTICE = 6;
-
-/** Un entier pseudo-aleatoire stable par cellule (hachage, pas de tirage). */
-function hash(cx: number, cy: number, salt: number): number {
-  let h = (cx * 374761393 + cy * 668265263 + salt * 2246822519) >>> 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-/** Bruit de valeur lisse dans `[0, 1]`, a l'echelle de `lattice` cellules. */
-function valueNoise(cx: number, cy: number, lattice = SHADE_LATTICE, salt = 7): number {
-  const fx = cx / lattice;
-  const fy = cy / lattice;
-  const x0 = Math.floor(fx);
-  const y0 = Math.floor(fy);
-  const tx = fx - x0;
-  const ty = fy - y0;
-  const v = (x: number, y: number): number => hash(x, y, salt) / 0xffff_ffff;
-  const top = v(x0, y0) * (1 - tx) + v(x0 + 1, y0) * tx;
-  const bottom = v(x0, y0 + 1) * (1 - tx) + v(x0 + 1, y0 + 1) * tx;
-  return top * (1 - ty) + bottom * ty;
-}
-
-/**
- * La variation d'une tuile, sans rien ajouter au pack : deux miroirs au
- * hasard sur les tuiles de MILIEU (l'herbe n'a pas de sens, les
- * bords si), et une luminosite qui varie en larges plaques. Stable par
- * cellule : la meme ile se dessine pareil a chaque image et chez chacun.
- */
-function vary(
-  sx: number,
-  sy: number,
-  cx: number,
-  cy: number,
-): Pick<TileRef, 'flipX' | 'flipY' | 'shade' | 'color' | 'alpha'> {
-  // Le milieu de l'herbe (colonne 1) ou du dessus des plateaux (colonne 5 + 1).
-  const middle = (sx === MIDDLE || sx === 5 * TILE + MIDDLE) && sy === MIDDLE;
-  const h = hash(cx, cy, 1);
-  return {
-    flipX: middle && (h & 1) === 1,
-    flipY: middle && ((h >>> 1) & 1) === 1,
-    shade: SHADE_MIN + (1 - SHADE_MIN) * valueNoise(cx, cy),
-    color: 1,
-    alpha: 1,
-  };
-}
-
-/**
- * L'index 0-3 d'un bord dans un bloc d'autotuile 4 x 4 du pack : 0 debut,
- * 1 milieu, 2 fin, 3 isole (la bande d'une tuile de large).
- */
-function edge(before: boolean, after: boolean): number {
-  if (before && after) {
-    return 1;
-  }
-  if (after) {
-    return 0;
-  }
-  return before ? 2 : 3;
-}
-
-/**
- * Les tuiles du sol, dans l'ordre de dessin : l'herbe d'abord (sous tout ce qui
- * n'est pas de l'eau, plateaux compris — leurs bords ont des coins
- * transparents), puis le dessus des plateaux, puis les falaises.
- *
- * Disposition de `Tilemap_color*.png` (9 x 6 tuiles de 64) : l'herbe plate est
- * le bloc 4 x 4 en (0, 0), le dessus des plateaux le bloc 4 x 4 en (5, 0), la
- * paroi de falaise la rangee 5 a partir de la colonne 5.
- */
-export function groundTiles(world: WorldMap): TileRef[] {
-  const { cols, rows, terrain } = world;
-  const t = (cx: number, cy: number): number =>
-    cx < 0 || cy < 0 || cx >= cols || cy >= rows ? TERRAIN.WATER : (terrain[cy * cols + cx] ?? 0);
-  const land = (cx: number, cy: number): boolean => t(cx, cy) !== TERRAIN.WATER;
-  const top = (cx: number, cy: number): boolean => t(cx, cy) === TERRAIN.PLATEAU;
-  const cliff = (cx: number, cy: number): boolean => t(cx, cy) === TERRAIN.CLIFF;
-
-  const grass: TileRef[] = [];
-  const raised: TileRef[] = [];
-  for (let cy = 0; cy < rows; cy++) {
-    for (let cx = 0; cx < cols; cx++) {
-      if (!land(cx, cy)) {
-        continue;
-      }
-      const x = cx * TILE;
-      const y = cy * TILE;
-      const gx = edge(land(cx - 1, cy), land(cx + 1, cy)) * TILE;
-      const gy = edge(land(cx, cy - 1), land(cx, cy + 1)) * TILE;
-      grass.push({
-        sheet: 'tileset',
-        sx: gx,
-        sy: gy,
-        x,
-        y,
-        ...vary(gx, gy, cx, cy),
-      });
-      if (top(cx, cy)) {
-        const px = (5 + edge(top(cx - 1, cy), top(cx + 1, cy))) * TILE;
-        const py = edge(top(cx, cy - 1), top(cx, cy + 1)) * TILE;
-        raised.push({
-          sheet: 'tileset',
-          sx: px,
-          sy: py,
-          x,
-          y,
-          ...vary(px, py, cx, cy),
-        });
-      } else if (cliff(cx, cy)) {
-        raised.push({
-          sheet: 'tileset',
-          sx: (5 + edge(cliff(cx - 1, cy), cliff(cx + 1, cy))) * TILE,
-          sy: 5 * TILE,
-          x,
-          y,
-          flipX: false,
-          flipY: false,
-          shade: 1,
-          color: 1,
-          alpha: 1,
-        });
-      }
-    }
-  }
-  // Les biomes, poses sur l'herbe de la meme case.
-  const layers = biomeLayers(world);
-  const tinted = grass.flatMap((tile) => {
-    const i = (tile.y / TILE) * cols + tile.x / TILE;
-    return BIOME_COLORS.slice(1).flatMap((color) => {
-      const alpha = layers[color - 1]?.[i] ?? 0;
-      return alpha > 0 ? [{ ...tile, color, alpha }] : [];
-    });
-  });
-  // Un plateau (dessus et falaise) prend D'UN BLOC la teinte qui domine en son
-  // centre : pas de fondu sur un relief, et jamais une frontiere qui le coupe.
-  const colorAt = plateauColors(world, layers);
-  for (const tile of raised) {
-    tile.color = colorAt.get((tile.y / TILE) * cols + tile.x / TILE) ?? 1;
-  }
-  return [...grass, ...tinted, ...raised];
-}
-
-/** La teinte la plus visible d'une cellule, une fois les calques empiles. */
-function dominantColor(layers: Float32Array[], i: number): number {
-  let best = 1;
-  let bestWeight = -1;
-  let above = 1;
-  for (let k = layers.length - 1; k >= 0; k--) {
-    const a = layers[k]?.[i] ?? 0;
-    if (a * above > bestWeight) {
-      bestWeight = a * above;
-      best = k + 1;
-    }
-    above *= 1 - a;
-  }
-  return best;
-}
-
-/** La teinte de chaque cellule de relief, par plateau (4-connexe, dessus et falaise). */
-function plateauColors(world: WorldMap, layers: Float32Array[]): Map<number, number> {
-  const { cols, rows, terrain } = world;
-  const raised = (i: number): boolean =>
-    terrain[i] === TERRAIN.PLATEAU || terrain[i] === TERRAIN.CLIFF;
-  const out = new Map<number, number>();
-  for (let start = 0; start < cols * rows; start++) {
-    if (!raised(start) || out.has(start)) {
-      continue;
-    }
-    const cells = [start];
-    out.set(start, 1);
-    // `for...of` revisite les cases poussees en cours de route : c'est le parcours en largeur.
-    for (const i of cells) {
-      const cx = i % cols;
-      for (const j of [i - cols, i + cols, cx > 0 ? i - 1 : -1, cx < cols - 1 ? i + 1 : -1]) {
-        if (j >= 0 && j < cols * rows && raised(j) && !out.has(j)) {
-          out.set(j, 1);
-          cells.push(j);
-        }
-      }
-    }
-    const mx = Math.round(cells.reduce((s, i) => s + (i % cols), 0) / cells.length);
-    const my = Math.round(cells.reduce((s, i) => s + Math.floor(i / cols), 0) / cells.length);
-    const color = dominantColor(layers, my * cols + mx);
-    for (const i of cells) {
-      out.set(i, color);
-    }
-  }
-  return out;
-}
-
-/**
- * Les petits details du pack (`Deco/`), semes en PETITES PLAQUES plutot que
- * partout : un bruit a grain fin choisit quelques taches d'herbe, et seules
- * elles recoivent des details, serres. Surtout des touffes et des cailloux
- * (`04` a `11`) ; plus rarement champignons, citrouilles et os ; tres
- * rarement un panneau (`16`, `17`) ou un epouvantail (`18`). Sans effet sur le
- * jeu : rien ne bloque, rien ne voyage, chaque client en seme les memes.
- */
-export interface Detail {
-  x: number;
-  y: number;
-  /** Le numero de `Deco/<nn>.png`, de 1 a 18. */
-  kind: number;
-}
-
-/** Taille des taches, en cellules : petit, pour des bouquets et pas des champs. */
-const DETAIL_LATTICE = 3;
-/** Seuil du bruit au-dela duquel une cellule fait partie d'une tache. */
-const DETAIL_PATCH = 0.78;
-/** Dans une tache, part des cellules qui recoivent un detail. */
-export const DETAIL_DENSITY = 0.6;
-/** Les details courants : touffes, buissons et cailloux. */
-const COMMON = [4, 5, 6, 7, 8, 9, 10, 11];
-/** Les rares : champignons, citrouilles, os. */
-const RARE = [1, 2, 3, 12, 13, 14, 15];
-/** Part des rares parmi les details d'une tache. */
-const RARE_SHARE = 0.12;
-/** Les grands (panneaux, epouvantail) : quelques-uns par ile, hors des taches. */
-const TALL_DENSITY = 0.0012;
-
-export function detailCells(world: WorldMap): Detail[] {
-  const out: Detail[] = [];
-  for (let cy = 0; cy < world.rows; cy++) {
-    for (let cx = 0; cx < world.cols; cx++) {
-      const i = cy * world.cols + cx;
-      if (world.terrain[i] !== TERRAIN.GRASS || world.deco[i] !== DECO.NONE || world.blocked[i]) {
-        continue;
-      }
-      const roll = hash(cx, cy, 11) / 0xffff_ffff;
-      const pick = hash(cx, cy, 12);
-      const ox = ((pick >>> 8) % 33) - 16;
-      const oy = ((pick >>> 16) % 33) - 16;
-      const x = cx * TILE + TILE / 2 + ox;
-      const y = cy * TILE + TILE / 2 + oy;
-      if (roll < TALL_DENSITY) {
-        out.push({ x, y, kind: 16 + (pick % 3) });
-        continue;
-      }
-      if (valueNoise(cx, cy, DETAIL_LATTICE, 13) < DETAIL_PATCH || roll > DETAIL_DENSITY) {
-        continue;
-      }
-      const set = (pick >>> 24) / 255 < RARE_SHARE ? RARE : COMMON;
-      out.push({ x, y, kind: set[pick % set.length] ?? 4 });
-    }
-  }
-  return out;
-}
-
-/** Les cellules de terre qui touchent l'eau : l'ecume y deborde du rivage. */
-export function coastCells(world: WorldMap): { x: number; y: number }[] {
-  const { cols, rows, terrain } = world;
-  const water = (cx: number, cy: number): boolean =>
-    cx < 0 || cy < 0 || cx >= cols || cy >= rows || terrain[cy * cols + cx] === TERRAIN.WATER;
-  const out: { x: number; y: number }[] = [];
-  for (let cy = 0; cy < rows; cy++) {
-    for (let cx = 0; cx < cols; cx++) {
-      if (water(cx, cy)) {
-        continue;
-      }
-      if (water(cx - 1, cy) || water(cx + 1, cy) || water(cx, cy - 1) || water(cx, cy + 1)) {
-        out.push({ x: cx * TILE + TILE / 2, y: cy * TILE + TILE / 2 });
-      }
-    }
-  }
-  return out;
-}
-
-const PATHS = {
-  tilesets: BIOME_COLORS.map((i) => `Terrain/Tileset/Tilemap_color${i}.png`),
-  foam: 'Terrain/Tileset/Water%20Foam.png',
-  trees: [1, 2, 3, 4].map((i) => `Terrain/Resources/Wood/Trees/Tree${i}.png`),
-  rocks: [1, 2, 3, 4].map((i) => `Terrain/Decorations/Rocks/Rock${i}.png`),
-  bushes: [1, 2, 3, 4].map((i) => `Terrain/Decorations/Bushes/Bushe${i}.png`),
-  details: Array.from({ length: 18 }, (_, i) => `Deco/${String(i + 1).padStart(2, '0')}.png`),
-};
+/** Les planches du sol, pour qui le dessine ailleurs (`ui/scenes.ts`). */
+export const TERRAIN_SHEETS = { tilesets: TILESETS, stairs: STAIRS, foam: FOAM, shadow: SHADOW };
 
 /** Toutes les planches du terrain, chemins relatifs a `ASSETS_BASE`. */
 export function terrainSheets(): string[] {
-  return [
-    ...PATHS.tilesets,
-    PATHS.foam,
-    ...PATHS.trees,
-    ...PATHS.rocks,
-    ...PATHS.bushes,
-    ...PATHS.details,
-  ];
+  return [...TILESETS, STAIRS, FOAM, SHADOW, ...Object.values(PROPS).map(([file]) => file)];
 }
 
 /**
@@ -471,199 +72,299 @@ export function preloadSheets(
   ).then(() => undefined);
 }
 
+/**
+ * L'herbe de chaque etage : la planche du pack et un reglage de sa lumiere.
+ * Plus on monte, plus elle est claire et chaude ; le sous-bois est plus sombre.
+ */
+const GRASS: Readonly<Record<number, { sheet: number; tone: readonly [number, number, number] }>> =
+  {
+    0: { sheet: 0, tone: [1, 1, 1] },
+    1: { sheet: 2, tone: [1.1, 1.05, 0.92] },
+    2: { sheet: 1, tone: [1, 1, 1] },
+    3: { sheet: 3, tone: [1.22, 1.14, 1] },
+    [SHADE_BLOCK]: { sheet: 0, tone: [0.84, 0.9, 0.86] },
+  };
+
+/**
+ * Recompose un jeu de tuiles unique : par teinte, l'herbe plate, le dessus
+ * d'un etage, sa paroi, une lisiere sans contour (pour le sous-bois), l'escalier
+ * de face et la rampe de cote. Tuiles de 64 px, cinq rangees par teinte.
+ */
+export function composeTileset(
+  sheets: readonly CanvasImageSource[],
+  stairs: CanvasImageSource,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 14 * 64;
+  canvas.height = 5 * BLOCK_ROWS * 64;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) {
+    throw new Error('canvas 2d indisponible');
+  }
+  for (const [block, { sheet, tone }] of Object.entries(GRASS)) {
+    const src = sheets[sheet];
+    if (!src) {
+      continue;
+    }
+    const y = Number(block) * BLOCK_ROWS * 64;
+    g.drawImage(src, 0, 0, 256, 256, 0, y, 256, 256);
+    g.drawImage(src, 320, 0, 256, 256, 256, y, 256, 256);
+    g.drawImage(src, 320, 256, 256, 64, 0, y + 256, 256, 64);
+    g.drawImage(src, 320, 320, 256, 64, 256, y + 256, 256, 64);
+    g.drawImage(src, 0, 256, 64, 128, 768, y, 64, 128);
+    g.drawImage(src, 192, 256, 64, 128, 832, y, 64, 128);
+    if (tone.some((v) => v !== 1)) {
+      const img = g.getImageData(0, y, 896, 320);
+      toneGrass(img.data, tone);
+      g.putImageData(img, 0, y);
+    }
+    // La lisiere : la meme herbe, sans le trait clair du rivage.
+    const flat = g.getImageData(0, y, 256, 256);
+    dropRim(flat);
+    g.putImageData(flat, 512, y);
+    g.drawImage(stairs, 0, 448, 256, 64, 512, y + 256, 256, 64);
+  }
+  return canvas;
+}
+
+/** Regle la lumiere de l'herbe seule : la pierre et le trait gardent la leur. */
+function toneGrass(px: Uint8ClampedArray, tone: readonly [number, number, number]): void {
+  for (let i = 0; i < px.length; i += 4) {
+    if ((px[i + 1] ?? 0) > (px[i + 2] ?? 0) * 1.15) {
+      for (let k = 0; k < 3; k++) {
+        px[i + k] = (px[i + k] ?? 0) * (tone[k] ?? 1);
+      }
+    }
+  }
+}
+
+/** Ne garde que les pixels aux couleurs de la tuile de milieu. */
+function dropRim(img: ImageData): void {
+  const { data, width } = img;
+  const grass = new Set<number>();
+  for (let y = 64; y < 128; y++) {
+    for (let x = 64; x < 128; x++) {
+      const o = (y * width + x) * 4;
+      grass.add(((data[o] ?? 0) << 16) | ((data[o + 1] ?? 0) << 8) | (data[o + 2] ?? 0));
+    }
+  }
+  const palette = [...grass].map((c) => [c >> 16, (c >> 8) & 255, c & 255] as const);
+  const known = new Map<number, boolean>();
+  for (let o = 0; o < data.length; o += 4) {
+    const r = data[o] ?? 0;
+    const g = data[o + 1] ?? 0;
+    const b = data[o + 2] ?? 0;
+    const key = (r << 16) | (g << 8) | b;
+    let near = known.get(key);
+    if (near === undefined) {
+      near = palette.some(
+        ([pr, pg, pb]) => Math.abs(pr - r) + Math.abs(pg - g) + Math.abs(pb - b) < 40,
+      );
+      known.set(key, near);
+    }
+    data[o + 3] = near && (data[o + 3] ?? 0) > 0 ? 255 : 0;
+  }
+}
+
 /** Coupe une bande horizontale d'animation en images de `w x h`. */
 function frames(sheet: Texture, w: number, h: number): Texture[] {
-  const n = Math.floor(sheet.width / w);
   return Array.from(
-    { length: n },
-    (_, i) =>
-      new Texture({
-        source: sheet.source,
-        frame: new Rectangle(i * w, 0, w, h),
-      }),
+    { length: Math.max(1, Math.floor(sheet.width / w)) },
+    (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, h) }),
   );
 }
 
-/** Une variante stable par cellule : le meme arbre au meme endroit a chaque partie. */
-const variant = (i: number, n: number): number => ((i * 2654435761) >>> 0) % n;
+interface Moving {
+  sprite: Sprite;
+  frames: readonly Texture[];
+  phase: number;
+}
 
-/**
- * Le terrain en deux parts : `ground`, a poser sous tous les calques du monde
- * (eau, ecume, sol, buissons, rochers, petits details), et `tall`, les objets
- * hauts (arbres, panneaux, epouvantail) a trier avec les joueurs par la
- * hauteur de leurs pieds (`zIndex`). Rejette si une planche manque :
- * l'appelant garde alors l'ancien dessin des obstacles.
- */
-export async function buildTerrain(
-  world: WorldMap,
-  assetsBase: string,
-): Promise<{ ground: Container; tall: Container[] }> {
+/** Un morceau de carte : ses calques au sol, ses objets hauts, ce qui y bouge. */
+interface Chunk {
+  x: number;
+  y: number;
+  layers: Container[];
+  tall: Sprite[];
+  moving: Moving[];
+  visible: boolean;
+}
+
+/** Ce que la scene pose et anime. */
+export interface Terrain {
+  /** Sous tous les calques du monde. */
+  ground: Container;
+  /** Les objets hauts, a trier avec les joueurs par la hauteur de leurs pieds (`zIndex`). */
+  tall: Sprite[];
+  /** Montre les morceaux a l'ecran, cache les autres, avance leurs animations. */
+  update(view: { x: number; y: number; width: number; height: number }, timeMs: number): void;
+}
+
+/** Les calques du sol, du fond vers le dessus. Chaque etage a son ombre, puis ses tuiles. */
+const Z = { Foam: 0, Water: 1, Base: 2, Levels: 3 } as const;
+
+/** Rejette si une planche manque : l'appelant garde alors l'ancien dessin des obstacles. */
+export async function buildTerrain(world: WorldMap, assetsBase: string): Promise<Terrain> {
   const load = (p: string): Promise<Texture> => Assets.load<Texture>(`${assetsBase}/${p}`);
-  const [tilesets, foam, trees, rocks, bushes, details] = await Promise.all([
-    Promise.all(PATHS.tilesets.map(load)),
-    load(PATHS.foam),
-    Promise.all(PATHS.trees.map(load)),
-    Promise.all(PATHS.rocks.map(load)),
-    Promise.all(PATHS.bushes.map(load)),
-    Promise.all(PATHS.details.map(load)),
+  const names = Object.keys(PROPS) as PropName[];
+  const [tilesets, stairs, foamSheet, shadow, sheets] = await Promise.all([
+    Promise.all(TILESETS.map(load)),
+    load(STAIRS),
+    load(FOAM),
+    load(SHADOW),
+    Promise.all(names.map((n) => load(PROPS[n][0]))),
   ]);
-  for (const tex of [...tilesets, foam, ...trees, ...rocks, ...bushes, ...details]) {
+  for (const tex of [foamSheet, shadow, ...sheets]) {
     tex.source.scaleMode = 'nearest';
   }
+  const image = (t: Texture): CanvasImageSource => t.source.resource as CanvasImageSource;
+  const tileset = Texture.from(composeTileset(tilesets.map(image), image(stairs)));
+  tileset.source.scaleMode = 'nearest';
 
-  const root = new Container();
-  const tall: Container[] = [];
-  const size = Math.max(world.cols, world.rows) * TILE;
+  const layout = layoutOf(world);
+  const { base, levels, foam } = groundTiles(layout);
+  const depth = Z.Levels + levels.length * 2 + 1;
+  const ground = new Container();
+  const span = layout.size * TILE;
   // L'eau deborde largement : la camera peut montrer au-dela du bord.
-  root.addChild(new Graphics().rect(-size, -size, 3 * size, 3 * size).fill(WATER_COLOR));
+  ground.addChild(new Graphics().rect(-span, -span, 3 * span, 3 * span).fill(WATER_COLOR));
+  const layers = Array.from({ length: depth }, () => {
+    const c = new Container();
+    ground.addChild(c);
+    return c;
+  });
 
-  const foamFrames = frames(foam, 192, 192);
-  for (const [i, c] of coastCells(world).entries()) {
-    const s = new AnimatedSprite(foamFrames);
-    s.anchor.set(0.5);
-    s.position.set(c.x, c.y);
-    s.animationSpeed = 0.12;
-    s.gotoAndPlay(variant(i, foamFrames.length));
-    root.addChild(s);
-  }
-
-  // Les biomes : chaque teinte dans son conteneur, a pleine opacite, sous un
-  // MASQUE lisse — une image d'un pixel par cellule (`biomeLayers`) etiree en
-  // filtrage lineaire. La transition se fait DANS les tuiles, en degrade, la
-  // ou une opacite par tuile ferait des marches.
-  const overlays = new Map<number, Container>();
-  const masks: Sprite[] = [];
-  const layers = biomeLayers(world);
-  for (const color of BIOME_COLORS.slice(1)) {
-    const weights = layers[color - 1];
-    const layer = new Container();
-    const canvas = document.createElement('canvas');
-    canvas.width = world.cols;
-    canvas.height = world.rows;
-    const g = canvas.getContext('2d');
-    if (g) {
-      const img = g.createImageData(world.cols, world.rows);
-      for (let cy = 0; cy < world.rows; cy++) {
-        for (let cx = 0; cx < world.cols; cx++) {
-          const o = (cy * world.cols + cx) * 4;
-          img.data[o] = 255;
-          img.data[o + 1] = 255;
-          img.data[o + 2] = 255;
-          img.data[o + 3] = Math.round(255 * (weights?.[cy * world.cols + cx] ?? 0));
-        }
-      }
-      g.putImageData(img, 0, 0);
+  const chunks = new Map<number, Chunk>();
+  const wide = Math.ceil(layout.size / CHUNK) + 2;
+  const chunkAt = (tx: number, ty: number): Chunk => {
+    const x = Math.floor(tx / CHUNK);
+    const y = Math.floor(ty / CHUNK);
+    const key = (y + 1) * wide + x + 1;
+    let c = chunks.get(key);
+    if (!c) {
+      c = { x, y, layers: [], tall: [], moving: [], visible: false };
+      chunks.set(key, c);
     }
-    const tex = Texture.from(canvas);
-    tex.source.scaleMode = 'linear';
-    const mask = new Sprite(tex);
-    // Un pixel par cellule, son centre au centre de la cellule.
-    mask.scale.set(TILE);
-    layer.mask = mask;
-    masks.push(mask);
-    overlays.set(color, layer);
-  }
-
-  const cut = new Map<string, Texture>();
-  let raisedStart = false;
-  for (const tile of groundTiles(world)) {
-    // Les plateaux passent par-dessus toutes les plaques de l'herbe.
-    if (!raisedStart && tile.sx >= 5 * TILE) {
-      raisedStart = true;
-      for (const layer of overlays.values()) {
-        root.addChild(layer);
-      }
-      for (const m of masks) {
-        root.addChild(m);
-      }
+    return c;
+  };
+  const put = (chunk: Chunk, z: number, sprite: Sprite): void => {
+    let layer = chunk.layers[z];
+    if (!layer) {
+      layer = new Container();
+      layer.visible = false;
+      chunk.layers[z] = layer;
+      layers[z]?.addChild(layer);
     }
-    const key = `${tile.color},${tile.sx},${tile.sy}`;
+    layer.addChild(sprite);
+  };
+
+  const cut = new Map<number, Texture>();
+  const tile = (t: TileRef, z: number): void => {
+    const key = t.sy * 16 + t.sx;
     let tex = cut.get(key);
     if (!tex) {
-      const sheet = tilesets[tile.color - 1] ?? tilesets[0];
-      if (!sheet) {
-        continue;
-      }
       tex = new Texture({
-        source: sheet.source,
-        frame: new Rectangle(tile.sx, tile.sy, TILE, TILE),
+        source: tileset.source,
+        frame: new Rectangle(t.sx * 64, t.sy * 64, 64, 64),
       });
       cut.set(key, tex);
     }
     const s = new Sprite(tex);
-    // Centre de la tuile comme pivot : un miroir reste dans sa case.
+    s.scale.set(TILE / 64);
+    s.position.set(t.tx * TILE, t.ty * TILE);
+    put(chunkAt(t.tx, t.ty), z, s);
+  };
+
+  const foamFrames = frames(foamSheet, 192, 192);
+  for (const [i, c] of foam.entries()) {
+    const s = new Sprite(foamFrames[0]);
     s.anchor.set(0.5);
-    s.position.set(tile.x + TILE / 2, tile.y + TILE / 2);
-    s.scale.set(tile.flipX ? -1 : 1, tile.flipY ? -1 : 1);
-    const v = Math.round(255 * tile.shade);
-    s.tint = (v << 16) | (v << 8) | v;
-    // L'herbe teintee va sous son masque ; le fond et le relief (deja dans
-    // la teinte de son plateau) se posent tels quels.
-    const layer = tile.color !== 1 && tile.sx < 5 * TILE ? overlays.get(tile.color) : undefined;
-    (layer ?? root).addChild(s);
+    s.scale.set(0.5);
+    s.position.set((c.tx + 0.5) * TILE, (c.ty + 0.5) * TILE);
+    const chunk = chunkAt(c.tx, c.ty);
+    put(chunk, Z.Foam, s);
+    chunk.moving.push({ sprite: s, frames: foamFrames, phase: (i * 7) % 16 });
   }
-  if (!raisedStart) {
-    for (const layer of overlays.values()) {
-      root.addChild(layer);
+  for (const t of base) {
+    tile(t, Z.Base);
+  }
+  for (const [k, l] of levels.entries()) {
+    for (const c of l.shadows) {
+      const s = new Sprite(shadow);
+      s.anchor.set(0.5);
+      s.scale.set(0.5);
+      // Elle deborde sous la paroi : c'est elle qui donne sa hauteur a l'etage.
+      s.position.set((c.tx + 0.5) * TILE, (c.ty + 1.5) * TILE + 12);
+      put(chunkAt(c.tx, c.ty), Z.Levels + 2 * k, s);
     }
-    for (const m of masks) {
-      root.addChild(m);
+    for (const t of l.tiles) {
+      tile(t, Z.Levels + 2 * k + 1);
     }
   }
 
-  // Les details : les petits au sol, les grands tries avec les joueurs.
-  for (const d of detailCells(world)) {
-    const tex = details[d.kind - 1];
-    if (!tex) {
+  const cells = new Map(names.map((n, i) => [n, propFrames(sheets[i], PROPS[n][1])]));
+  const tall: Sprite[] = [];
+  for (const p of layout.props) {
+    const set = cells.get(p.name);
+    const first = set?.[0];
+    if (!set || !first) {
       continue;
     }
-    const s = new Sprite(tex);
-    // Le pied du detail sur son point.
-    s.anchor.set(0.5, d.kind >= 16 ? 0.85 : 0.6);
-    s.position.set(d.x, d.y);
-    if (d.kind >= 16) {
-      s.zIndex = d.y;
+    const s = new Sprite(first);
+    s.anchor.set(0.5, PROPS[p.name][2] / first.height);
+    s.scale.set(p.scale);
+    s.position.set(p.x, p.y);
+    const chunk = chunkAt(p.x / TILE, p.y / TILE);
+    if (set.length > 1) {
+      chunk.moving.push({ sprite: s, frames: set, phase: p.phase });
+    }
+    if (p.layer === 'tall') {
+      s.zIndex = p.y;
+      s.visible = false;
+      chunk.tall.push(s);
       tall.push(s);
     } else {
-      root.addChild(s);
+      put(chunk, p.layer === 'water' ? Z.Water : depth - 1, s);
     }
   }
 
-  const treeFrames = trees.map((t) => frames(t, 192, t.height));
-  const bushFrames = bushes.map((t) => frames(t, 128, 128));
-  for (let i = 0; i < world.deco.length; i++) {
-    const d = world.deco[i];
-    if (d === DECO.NONE) {
-      continue;
-    }
-    const cx = i % world.cols;
-    const cy = (i - cx) / world.cols;
-    const x = cx * TILE + TILE / 2;
-    const y = cy * TILE + TILE / 2;
-    if (d === DECO.TREE) {
-      const set = treeFrames[variant(i, treeFrames.length)] ?? [];
-      const s = new AnimatedSprite(set);
-      // Le pied du tronc au bas de la cellule ; trie avec les joueurs.
-      s.anchor.set(0.5, 0.85);
-      s.position.set(x, y + TILE / 2);
-      s.zIndex = y + TILE / 2;
-      s.animationSpeed = 0.1;
-      s.gotoAndPlay(variant(i + 1, set.length));
-      tall.push(s);
-    } else if (d === DECO.ROCK) {
-      const s = new Sprite(rocks[variant(i, rocks.length)]);
-      s.anchor.set(0.5);
-      s.position.set(x, y);
-      root.addChild(s);
-    } else {
-      const set = bushFrames[variant(i, bushFrames.length)] ?? [];
-      const s = new AnimatedSprite(set);
-      s.anchor.set(0.5);
-      s.position.set(x, y);
-      s.animationSpeed = 0.1;
-      s.gotoAndPlay(variant(i + 1, set.length));
-      root.addChild(s);
-    }
-  }
-  return { ground: root, tall };
+  let lastFrame = -1;
+  return {
+    ground,
+    tall,
+    update(view, timeMs) {
+      const frame = Math.floor((timeMs / 1000) * FPS);
+      const px = CHUNK * TILE;
+      for (const c of chunks.values()) {
+        const x = c.x * px;
+        const y = c.y * px;
+        const visible =
+          x + px + CULL_PX > view.x &&
+          y + px + CULL_PX > view.y &&
+          x - CULL_PX < view.x + view.width &&
+          y - CULL_PX < view.y + view.height;
+        if (visible !== c.visible) {
+          c.visible = visible;
+          for (const l of c.layers) {
+            if (l) {
+              l.visible = visible;
+            }
+          }
+          for (const s of c.tall) {
+            s.visible = visible;
+          }
+        }
+        if (visible && frame !== lastFrame) {
+          for (const m of c.moving) {
+            m.sprite.texture = m.frames[(frame + m.phase) % m.frames.length] ?? m.sprite.texture;
+          }
+        }
+      }
+      lastFrame = frame;
+    },
+  };
+}
+
+function propFrames(sheet: Texture | undefined, w: number): Texture[] {
+  return sheet ? frames(sheet, w, sheet.height) : [];
 }

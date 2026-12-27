@@ -27,6 +27,28 @@ const NEIGHBOURS: readonly (readonly [number, number])[] = [
 
 const UNREACHED = -1;
 
+/** Les cotes fermes : `WALL.EAST` et `WALL.SOUTH` de `shared/worldmap.ts`, qui importe ce fichier. */
+const EAST = 1;
+const SOUTH = 2;
+/** `WALL.ACCESS_EAST` et `WALL.ACCESS_SOUTH` : le cote est un escalier ou une rampe. */
+const ACCESS_EAST = 16;
+const ACCESS_SOUTH = 32;
+
+/**
+ * Le peage, sur la route de delestage, d'un acces par lequel TOUTE la carte
+ * passerait, en cellules : a peu pres le detour consenti pour eviter la file.
+ * Mesure sur dix cartes : plus haut, une petite vague marche plus qu'elle
+ * n'attendrait.
+ */
+const ACCESS_TOLL = 8;
+
+/** Un parcours vers la cible. Le champ lui-meme est sa route la plus courte. */
+interface Route {
+  readonly dist: Int32Array;
+  readonly dirX: Float32Array;
+  readonly dirY: Float32Array;
+}
+
 /**
  * Poids (ou norme) en dessous duquel un resultat est traite comme nul plutot
  * que divise par une valeur quasi nulle — bruit flottant apres l'annulation
@@ -46,6 +68,8 @@ export class FlowField {
   readonly dirX: Float32Array;
   readonly dirY: Float32Array;
   readonly blocked: Uint8Array;
+  /** Les cotes fermes de chaque cellule (`WALL`, `shared/worldmap.ts`). Tout a 0 : aucun relief. */
+  readonly walls: Uint8Array;
 
   #revision = 0;
 
@@ -69,6 +93,21 @@ export class FlowField {
    */
   readonly #queue: Int32Array;
 
+  /**
+   * La route de delestage : la moitie de la horde la suit (`Horde`), pour ne pas
+   * faire la queue toute entiere au meme escalier. Elle encherit les acces que la
+   * route la plus courte charge le plus.
+   */
+  readonly #detour: Route;
+  /** L'acces de chaque cote est (`2 * i`) et sud (`2 * i + 1`), de 1 a n, ou 0. */
+  readonly #accessOf: Int32Array;
+  /** Le peage de chaque acces, par numero. Vide ou `[0]` : aucun acces. */
+  #tolls: number[] = [];
+  /** Cellules dont le plus court chemin passe par chacune. */
+  readonly #flow: Int32Array;
+  /** Les passages a peage en attente, a plat : arrivee, origine, distance due. */
+  readonly #tolled: number[] = [];
+
   constructor(mapSize: number, cellSize: number) {
     this.cellSize = cellSize;
     // `ceil` : une carte de 250 px avec des cellules de 100 en demande trois,
@@ -81,11 +120,90 @@ export class FlowField {
     this.dirX = new Float32Array(cells);
     this.dirY = new Float32Array(cells);
     this.blocked = new Uint8Array(cells);
+    this.walls = new Uint8Array(cells);
     this.#queue = new Int32Array(cells);
+    this.#accessOf = new Int32Array(cells * 2);
+    this.#flow = new Int32Array(cells);
+    this.#detour = {
+      dist: new Int32Array(cells),
+      dirX: new Float32Array(cells),
+      dirY: new Float32Array(cells),
+    };
   }
 
   block(cx: number, cy: number): void {
     this.blocked[cy * this.cols + cx] = 1;
+  }
+
+  /**
+   * Vrai si un cote ferme separe `(cx, cy)` de sa voisine `(cx + dx, cy + dy)`.
+   * En diagonale, les quatre cotes du coin doivent etre ouverts.
+   */
+  #walled(cx: number, cy: number, dx: number, dy: number): boolean {
+    const { cols, walls } = this;
+    const mx = dx < 0 ? cx - 1 : cx;
+    const my = dy < 0 ? cy - 1 : cy;
+    const a = walls[my * cols + mx] ?? 0;
+    if (dy === 0) {
+      return (a & EAST) !== 0;
+    }
+    if (dx === 0) {
+      return (a & SOUTH) !== 0;
+    }
+    // Le coin : les deux cotes est (rangees `my` et `my + 1`) et les deux
+    // cotes sud (colonnes `mx` et `mx + 1`).
+    return (
+      (a & (EAST | SOUTH)) !== 0 ||
+      ((walls[(my + 1) * cols + mx] ?? 0) & EAST) !== 0 ||
+      ((walls[my * cols + mx + 1] ?? 0) & SOUTH) !== 0
+    );
+  }
+
+  /** Vrai si la cellule `(cx, cy)`, voisine de `(hx, hy)` ou la meme, s'atteint sans franchir un bord. */
+  #open(hx: number, hy: number, cx: number, cy: number): boolean {
+    return (cx === hx && cy === hy) || !this.#walled(hx, hy, cx - hx, cy - hy);
+  }
+
+  /** L'acces franchi entre `(cx, cy)` et sa voisine, ou 0. Memes cotes que `#walled`. */
+  #accessBetween(cx: number, cy: number, dx: number, dy: number): number {
+    const { cols } = this;
+    const id = this.#accessOf;
+    const m = (dy < 0 ? cy - 1 : cy) * cols + (dx < 0 ? cx - 1 : cx);
+    if (dy === 0) {
+      return id[2 * m] ?? 0;
+    }
+    if (dx === 0) {
+      return id[2 * m + 1] ?? 0;
+    }
+    return (
+      (id[2 * m] ?? 0) ||
+      (id[2 * m + 1] ?? 0) ||
+      (id[2 * (m + cols)] ?? 0) ||
+      (id[2 * (m + 1) + 1] ?? 0)
+    );
+  }
+
+  /** Numerote les acces : les cotes d'un meme escalier, contigus, n'en font qu'un. */
+  #numberAccesses(): number {
+    const { cols, walls } = this;
+    const id = this.#accessOf;
+    let n = 0;
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i] ?? 0;
+      id[2 * i] = w & ACCESS_EAST ? (id[2 * (i - cols)] ?? 0) || ++n : 0;
+      id[2 * i + 1] = w & ACCESS_SOUTH ? (id[2 * (i - 1) + 1] ?? 0) || ++n : 0;
+    }
+    return n;
+  }
+
+  /** Distance a la cible en cellules, peages compris sur la route de delestage, ou -1. */
+  distAt(x: number, y: number, detour = false): number {
+    return this.#route(detour).dist[this.indexAt(x, y)] ?? UNREACHED;
+  }
+
+  /** Sans escalier ni rampe, il n'y a rien a delester : une seule route. */
+  #route(detour: boolean): Route {
+    return detour && this.#tolls.length > 1 ? this.#detour : this;
   }
 
   /** Index de cellule pour une position monde, borne a la carte. */
@@ -118,9 +236,12 @@ export class FlowField {
    * Ecrit dans `out[0]` (x) et `out[1]` (y), sans allocation : appelee a
    * chaque recalcul de trajectoire, une allocation se verrait au banc
    * (`bench:sep`).
+   *
+   * `detour` : lire la route de delestage (`#detour`) plutot que la plus courte.
    */
-  sampleDirection(x: number, y: number, out: Float32Array): void {
-    const { cellSize, cols, rows, blocked, dirX, dirY } = this;
+  sampleDirection(x: number, y: number, out: Float32Array, detour = false): void {
+    const { cellSize, cols, rows, blocked } = this;
+    const { dirX, dirY } = this.#route(detour);
 
     const gx = x / cellSize - 0.5;
     const gy = y / cellSize - 0.5;
@@ -138,13 +259,26 @@ export class FlowField {
     const cy0 = clampInt(floorGy, 0, rows - 1);
     const cy1 = clampInt(floorGy + 1, 0, rows - 1);
 
+    // La cellule qui contient le point. Une voisine de l'autre cote d'un bord
+    // de falaise ne compte pas : elle mene ailleurs, et son avis pousserait
+    // l'entite contre la paroi. `relief` : aucun cote ferme alentour, le cas
+    // courant, ne coute que trois lectures.
+    const hx = clampInt(Math.floor(x / cellSize), 0, cols - 1);
+    const hy = clampInt(Math.floor(y / cellSize), 0, rows - 1);
+    const { walls } = this;
+    const relief =
+      ((walls[cy0 * cols + cx0] ?? 0) |
+        (walls[cy0 * cols + cx1] ?? 0) |
+        (walls[cy1 * cols + cx0] ?? 0)) &
+      (EAST | SOUTH);
+
     let sumX = 0;
     let sumY = 0;
     let weight = 0;
 
     const i00 = cy0 * cols + cx0;
     const w00 = (1 - tx) * (1 - ty);
-    if (blocked[i00] !== 1) {
+    if (blocked[i00] !== 1 && (relief === 0 || this.#open(hx, hy, cx0, cy0))) {
       sumX += w00 * (dirX[i00] ?? 0);
       sumY += w00 * (dirY[i00] ?? 0);
       weight += w00;
@@ -152,7 +286,7 @@ export class FlowField {
 
     const i10 = cy0 * cols + cx1;
     const w10 = tx * (1 - ty);
-    if (blocked[i10] !== 1) {
+    if (blocked[i10] !== 1 && (relief === 0 || this.#open(hx, hy, cx1, cy0))) {
       sumX += w10 * (dirX[i10] ?? 0);
       sumY += w10 * (dirY[i10] ?? 0);
       weight += w10;
@@ -160,7 +294,7 @@ export class FlowField {
 
     const i01 = cy1 * cols + cx0;
     const w01 = (1 - tx) * ty;
-    if (blocked[i01] !== 1) {
+    if (blocked[i01] !== 1 && (relief === 0 || this.#open(hx, hy, cx0, cy1))) {
       sumX += w01 * (dirX[i01] ?? 0);
       sumY += w01 * (dirY[i01] ?? 0);
       weight += w01;
@@ -168,7 +302,7 @@ export class FlowField {
 
     const i11 = cy1 * cols + cx1;
     const w11 = tx * ty;
-    if (blocked[i11] !== 1) {
+    if (blocked[i11] !== 1 && (relief === 0 || this.#open(hx, hy, cx1, cy1))) {
       sumX += w11 * (dirX[i11] ?? 0);
       sumY += w11 * (dirY[i11] ?? 0);
       weight += w11;
@@ -219,12 +353,12 @@ export class FlowField {
   update(targetX: number, targetY: number): void {
     this.#revision++;
 
-    const { cols, rows, dist, dirX, dirY, blocked } = this;
-    const queue = this.#queue;
-
-    dist.fill(UNREACHED);
-    dirX.fill(0);
-    dirY.fill(0);
+    const { cols, rows, blocked } = this;
+    for (const route of [this, this.#detour]) {
+      route.dist.fill(UNREACHED);
+      route.dirX.fill(0);
+      route.dirY.fill(0);
+    }
 
     const targetCell = this.indexAt(targetX, targetY);
     const start =
@@ -237,41 +371,117 @@ export class FlowField {
       return;
     }
 
-    dist[start] = 0;
-    queue[0] = start;
+    this.#tolls = new Array<number>(this.#numberAccesses() + 1).fill(0);
+    const reached = this.#trace(this, start);
+    if (this.#tolls.length > 1) {
+      this.#setTolls(reached);
+      this.#trace(this.#detour, start);
+      this.#carveExitsFromWalls(this.#detour);
+    }
+    this.#carveExitsFromWalls(this);
+  }
+
+  /**
+   * Le parcours en largeur d'une route. Un acces a peage fait attendre
+   * son arrivee dans `#tolled` jusqu'a la distance due, ce qui garde la file
+   * triee sans tas. Rend le nombre de cellules atteintes, laissees dans `#queue`.
+   */
+  #trace({ dist, dirX, dirY }: Route, start: number): number {
+    const { cols, rows, blocked } = this;
+    const queue = this.#queue;
+    const tolled = this.#tolled;
+    const tolls = this.#tolls;
+    tolled.length = 0;
     let head = 0;
-    let tail = 1;
+    let tail = 0;
 
-    while (head < tail) {
-      const current = queue[head++] ?? 0;
-      const cx = current % cols;
-      const cy = (current - cx) / cols;
-      const nextDist = (dist[current] ?? 0) + 1;
+    const reach = (cell: number, from: number, d: number): void => {
+      if (dist[cell] !== UNREACHED) {
+        return;
+      }
+      dist[cell] = d;
+      // On pointe vers la cellule d'ou l'on vient, c'est-a-dire vers la cible.
+      const dx = (from % cols) - (cell % cols);
+      const dy = Math.floor(from / cols) - Math.floor(cell / cols);
+      const inv = dx !== 0 && dy !== 0 ? Math.SQRT1_2 : 1;
+      dirX[cell] = dx * inv;
+      dirY[cell] = dy * inv;
+      queue[tail++] = cell;
+    };
 
-      for (const [dx, dy] of NEIGHBOURS) {
-        const nx = cx + dx;
-        const ny = cy + dy;
-        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) {
-          continue;
+    reach(start, start, 0);
+    for (let d = 0; head < tail || tolled.length > 0; d++) {
+      let waiting = 0;
+      for (let k = 0; k < tolled.length; k += 3) {
+        const cell = tolled[k] ?? 0;
+        const from = tolled[k + 1] ?? 0;
+        const due = tolled[k + 2] ?? 0;
+        if (due === d) {
+          reach(cell, from, d);
+        } else {
+          tolled[waiting++] = cell;
+          tolled[waiting++] = from;
+          tolled[waiting++] = due;
         }
+      }
+      tolled.length = waiting;
 
-        const neighbour = ny * cols + nx;
-        if (blocked[neighbour] === 1 || dist[neighbour] !== UNREACHED) {
-          continue;
+      for (const level = tail; head < level; ) {
+        const current = queue[head++] ?? 0;
+        const cx = current % cols;
+        const cy = (current - cx) / cols;
+        for (const [dx, dy] of NEIGHBOURS) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) {
+            continue;
+          }
+          const neighbour = ny * cols + nx;
+          if (blocked[neighbour] === 1 || dist[neighbour] !== UNREACHED) {
+            continue;
+          }
+          if (this.#walled(cx, cy, dx, dy)) {
+            continue;
+          }
+          const toll = tolls[this.#accessBetween(cx, cy, dx, dy)] ?? 0;
+          if (toll > 0) {
+            tolled.push(neighbour, current, d + 1 + toll);
+          } else {
+            reach(neighbour, current, d + 1);
+          }
         }
-
-        dist[neighbour] = nextDist;
-        // On pointe du voisin vers la cellule courante, c'est-a-dire vers la
-        // cible. `dx` et `dy` sont deja l'oppose de ce qu'il faut.
-        const inv = dx !== 0 && dy !== 0 ? Math.SQRT1_2 : 1;
-        dirX[neighbour] = -dx * inv;
-        dirY[neighbour] = -dy * inv;
-
-        queue[tail++] = neighbour;
       }
     }
+    return tail;
+  }
 
-    this.#carveExitsFromWalls(cols, rows, blocked, dirX, dirY, dist, queue);
+  /**
+   * Le peage de chaque acces : la part des cellules atteintes dont le plus court
+   * chemin y passe. On remonte `#queue` a l'envers, donc chaque cellule apres
+   * toutes celles qui passent par elle.
+   */
+  #setTolls(reached: number): void {
+    const { cols, dirX, dirY } = this;
+    const queue = this.#queue;
+    const flow = this.#flow;
+    const tolls = this.#tolls;
+    flow.fill(1);
+    for (let k = reached - 1; k > 0; k--) {
+      const cell = queue[k] ?? 0;
+      const dx = Math.sign(dirX[cell] ?? 0);
+      const dy = Math.sign(dirY[cell] ?? 0);
+      const cx = cell % cols;
+      const through = flow[cell] ?? 0;
+      const next = cell + dy * cols + dx;
+      flow[next] = (flow[next] ?? 0) + through;
+      const access = this.#accessBetween(cx, (cell - cx) / cols, dx, dy);
+      if (access > 0) {
+        tolls[access] = (tolls[access] ?? 0) + through;
+      }
+    }
+    for (let a = 1; a < tolls.length; a++) {
+      tolls[a] = Math.round((ACCESS_TOLL * (tolls[a] ?? 0)) / reached);
+    }
   }
 
   /**
@@ -347,15 +557,9 @@ export class FlowField {
    *
    * Reutilise `#queue` : aucune allocation, comme le premier parcours.
    */
-  #carveExitsFromWalls(
-    cols: number,
-    rows: number,
-    blocked: Uint8Array,
-    dirX: Float32Array,
-    dirY: Float32Array,
-    dist: Int32Array,
-    queue: Int32Array,
-  ): void {
+  #carveExitsFromWalls({ dist, dirX, dirY }: Route): void {
+    const { cols, rows, blocked } = this;
+    const queue = this.#queue;
     let head = 0;
     let tail = 0;
     const cells = cols * rows;

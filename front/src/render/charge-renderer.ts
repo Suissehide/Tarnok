@@ -1,6 +1,13 @@
-import { type BossCharge, chargeHoldsAt } from '@shared/boss';
+import {
+  ATTACK,
+  type BossCharge,
+  chargeHoldsAt,
+  chargeProgressAt,
+  FROST_TICKS,
+  frozenGroundAt,
+} from '@shared/boss';
 import { MAP_SIZE } from '@shared/constants';
-import { Container, Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
+import { Container, Graphics, Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
 
 /**
  * Le rectangle d'annonce de la charge du boss : **le rectangle avec son
@@ -173,7 +180,7 @@ export function chargeAlphaAt(charge: BossCharge, tick: number): number {
  * qui suivrait le boss ne dirait plus rien de ce qui reste a parcourir.
  */
 export function chargeQuad(charge: BossCharge | null, tick: number): ChargeQuad | null {
-  if (charge === null) {
+  if (charge === null || charge.length <= 0) {
     return null;
   }
   const alpha = chargeAlphaAt(charge, tick);
@@ -188,6 +195,48 @@ export function chargeQuad(charge: BossCharge | null, tick: number): ChargeQuad 
     width: charge.width,
     alpha,
   };
+}
+
+/** Le cercle d'une attaque sur place — le resultat de `attackCircle`. */
+export interface AttackCircle {
+  x: number;
+  y: number;
+  /** Le rayon EXACT qui frappe (ou, sans degats, celui du corps). */
+  radius: number;
+  /** Le remplissage pendant le chargement, de 0 a 1 : a 1, ca frappe. */
+  fill: number;
+  color: number;
+  /** De 0 a 1. Le sol gele s'eteint avec lui. */
+  alpha: number;
+}
+
+const FROST_BLUE = 0x7fd4ff;
+const PACK_AMBER = 0xffb347;
+
+/**
+ * Le cercle d'une attaque de longueur nulle au tick `tick`, ou `null`. PURE,
+ * comme `chargeQuad`, qui rend `null` pour ces attaques-la.
+ */
+export function attackCircle(charge: BossCharge | null, tick: number): AttackCircle | null {
+  if (charge === null || charge.length > 0) {
+    return null;
+  }
+  const gele = frozenGroundAt(charge, tick);
+  if (!gele && !chargeHoldsAt(charge, tick)) {
+    return null;
+  }
+  const windup = Math.max(1, charge.startTick - charge.windupTick);
+  const fill = Math.min(1, (tick - charge.windupTick) / windup);
+  const color =
+    charge.kind === ATTACK.APPEL
+      ? PACK_AMBER
+      : charge.kind === ATTACK.FRAPPE
+        ? CHARGE_TINT
+        : FROST_BLUE;
+  const alpha = gele
+    ? Math.min(1, (charge.endTick + FROST_TICKS - tick) / (FROST_TICKS / 3))
+    : 1 - chargeProgressAt(charge, tick);
+  return { x: charge.x, y: charge.y, radius: charge.width / 2, fill, color, alpha };
 }
 
 /** Une fleche du couloir — le resultat de `chargeArrows`. */
@@ -358,6 +407,8 @@ export class ChargeRenderer {
    * d'affichage, et le monde n'en voit qu'un.
    */
   readonly #root = new Container();
+  /** Le cercle des attaques sur place (`attackCircle`). */
+  readonly #circle = new Graphics();
 
   constructor() {
     const bounds = new Rectangle(
@@ -373,6 +424,7 @@ export class ChargeRenderer {
     // le meme aplat additif, et une fleche sous son propre couloir ne se lirait
     // plus une fois l'opacite pleine.
     this.#root.addChild(this.#arrowLayer);
+    this.#root.addChild(this.#circle);
   }
 
   /** Expose pour le test, comme sur les autres calques. */
@@ -478,6 +530,19 @@ export class ChargeRenderer {
         particle.alpha = a.alpha;
         arrowChildren.push(particle);
       }
+    }
+
+    this.#circle.clear();
+    const c = attackCircle(charge, tick);
+    if (c) {
+      this.#circle
+        .circle(c.x, c.y, c.radius)
+        .fill({ color: c.color, alpha: 0.14 * c.alpha })
+        .stroke({ color: c.color, width: 5, alpha: 0.85 * c.alpha });
+      // Le disque interieur gagne le bord : quand il le touche, ca frappe.
+      this.#circle
+        .circle(c.x, c.y, c.radius * c.fill)
+        .fill({ color: c.color, alpha: 0.2 * c.alpha });
     }
 
     this.#container.update();

@@ -29,7 +29,18 @@ describe('les options gardees dans le navigateur', () => {
 
   it('relit ce qui a ete garde', () => {
     const s = memoire();
-    const gardees = { combosOpen: true, minimap: false, master: 30, music: 0, sfx: 100 };
+    const gardees = {
+      combosOpen: true,
+      minimap: false,
+      shake: false,
+      flashes: false,
+      damage: false,
+      uiScale: 90,
+      margin: 5,
+      master: 30,
+      music: 0,
+      sfx: 100,
+    };
     expect(saveSettings(gardees, s)).toBe(true);
     expect(loadSettings(s)).toEqual(gardees);
   });
@@ -48,6 +59,12 @@ describe('les options gardees dans le navigateur', () => {
     expect(loadSettings(s)).toMatchObject({ master: 100, music: 0, sfx: DEFAULT_SETTINGS.sfx });
   });
 
+  it('borne la taille de l interface et la marge de l ecran', () => {
+    const s = memoire();
+    s.setItem('tarnok.settings', JSON.stringify({ uiScale: 400, margin: -2 }));
+    expect(loadSettings(s)).toMatchObject({ uiScale: 115, margin: 0 });
+  });
+
   it('survit a un stockage qui leve ou qui manque', () => {
     const casse = {
       getItem: () => {
@@ -64,7 +81,7 @@ describe('les options gardees dans le navigateur', () => {
   });
 
   it('liste les touches du jeu', () => {
-    expect(CONTROLS.map((c) => c.keys)).toContain('Espace');
+    expect(CONTROLS.flatMap((c) => c.keys)).toContain('Espace');
   });
 });
 

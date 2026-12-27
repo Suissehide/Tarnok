@@ -41,16 +41,17 @@ const MEASURED_STEPS = 300;
 const WARMUP_STEPS = 900;
 
 /**
- * Les deux geometries de naissance mesurees : `CLUSTER`, reference des lignes
- * de cout du depot et pire cas de densite a la naissance, et `ENCIRCLE`, ce
- * que le directeur emet en jeu.
+ * Les geometries de naissance que le directeur emet en jeu. `CLUSTER` est aussi
+ * la reference des lignes de cout du depot, et le pire cas de densite a la
+ * naissance.
  *
  * ⚠️ Si le directeur change de formation, l'ajouter ici : une formation ecrite
  * en dur rendrait les memes chiffres sans mesurer ce qui tourne en jeu.
  */
 const FORMATIONS = [
   { id: FORMATION.CLUSTER, label: 'CLUSTER (reference historique)' },
-  { id: FORMATION.ENCIRCLE, label: 'ENCIRCLE (ce que le directeur emet)' },
+  { id: FORMATION.ENCIRCLE, label: 'ENCIRCLE' },
+  { id: FORMATION.COLUMN, label: 'COLUMN' },
 ] as const;
 
 function makeHorde(count: number, formation: number): { horde: Horde; fields: FlowField[] } {

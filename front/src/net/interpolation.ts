@@ -114,7 +114,9 @@ export class SnapshotBuffer {
     // melange qui ferait rater ou mentir une capture.
     return to.players.map((target) => {
       const previous = from.players.find((p) => p.id === target.id);
-      if (!previous) {
+      // Un releve reparait sur sa tombe : glisser depuis son fantome lui ferait
+      // ramasser a l'ecran (`DerivedOrbs.capture`) les orbes du trajet.
+      if (!previous || (previous.hp <= 0 && target.hp > 0)) {
         return { ...target };
       }
       return {

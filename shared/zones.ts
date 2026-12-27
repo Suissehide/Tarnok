@@ -65,6 +65,12 @@ export class ZoneField {
   readonly by: Uint8Array;
   /** Tick de la pose, ou de la derniere refection par fusion. Voir `spawn` et `expire`. */
   readonly bornTick: Uint32Array;
+  /**
+   * Le `bornTick` d'avant la derniere refection (le meme, sans refection). Un
+   * rejeu du client repasse par des ticks d'AVANT elle, ou la zone ralentissait
+   * deja : `bornTick` seul la dirait pas encore nee. Voir `slowsAt`.
+   */
+  readonly #prevBorn: Uint32Array;
   #count = 0;
 
   /**
@@ -90,6 +96,7 @@ export class ZoneField {
     this.y = new Float32Array(this.capacity);
     this.by = new Uint8Array(this.capacity);
     this.bornTick = new Uint32Array(this.capacity);
+    this.#prevBorn = new Uint32Array(this.capacity);
   }
 
   get count(): number {
@@ -153,6 +160,7 @@ export class ZoneField {
         // client applique ce meme `spawn` sur le meme etat, donc il n'y a
         // jamais deux dates de peremption pour une seule zone.
         if (tick - (this.bornTick[i] ?? 0) >= ZONE_REFRESH_INTERVAL_TICKS) {
+          this.#prevBorn[i] = this.bornTick[i] ?? 0;
           this.bornTick[i] = tick;
         }
         return i;
@@ -170,6 +178,7 @@ export class ZoneField {
     this.y[slot] = y;
     this.by[slot] = playerId;
     this.bornTick[slot] = tick;
+    this.#prevBorn[slot] = tick;
     return slot;
   }
 
@@ -214,7 +223,10 @@ export class ZoneField {
    * decalage sur le deplacement.
    */
   slowsAt(slot: number, tick: number): boolean {
-    return (this.bornTick[slot] ?? 0) < tick && this.aliveAt(slot, tick);
+    // Avant la derniere refection, c'est la vie precedente de la zone qui compte.
+    const born = this.bornTick[slot] ?? 0;
+    const since = born < tick ? born : (this.#prevBorn[slot] ?? 0);
+    return since < tick && tick - since < zoneLifetimeTicks(this.kind[slot] ?? 0);
   }
 
   /**
@@ -447,6 +459,7 @@ export class ZoneField {
       this.y[slot] = this.y[last] ?? 0;
       this.by[slot] = this.by[last] ?? 0;
       this.bornTick[slot] = this.bornTick[last] ?? 0;
+      this.#prevBorn[slot] = this.#prevBorn[last] ?? 0;
     }
     this.#count = last;
   }

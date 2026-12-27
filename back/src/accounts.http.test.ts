@@ -1,3 +1,4 @@
+import { STATS_ZERO } from '@shared/challenges';
 import { priceOf, SHOP_ITEMS } from '@shared/shop';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -112,6 +113,23 @@ describe('etape 7a tache 4 : les deux routes du compte', () => {
     expect(res.statusCode).toBe(200);
     // En TEXTE : un nombre JSON perdrait la precision au-dela de 2^53.
     expect(res.json<{ gold: string }>().gold).toBe('9007199254740993');
+  });
+});
+
+describe('GET /accounts/me/stats', () => {
+  it('rend les records du porteur, et 401 sans jeton', async () => {
+    const { token } = (await app.inject({ method: 'POST', url: '/accounts' })).json<{
+      token: string;
+    }>();
+    const url = '/accounts/me/stats';
+    const moi = await app.inject({
+      method: 'GET',
+      url,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(moi.statusCode).toBe(200);
+    expect(moi.json()).toEqual(STATS_ZERO);
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(401);
   });
 });
 

@@ -1,3 +1,4 @@
+import type { AccountStats } from '@shared/challenges';
 import { TOKEN_BYTES } from '@shared/protocol';
 
 /** La cle du `localStorage` qui porte le jeton de compte. */
@@ -114,4 +115,22 @@ export async function acheter(
   }
   const body = (await res.json()) as CompteEtat;
   return { ok: true, gold: body.gold, purchases: body.purchases };
+}
+
+/**
+ * Les records du compte. Apres `RUN_OVER`, le serveur attend d'avoir range la
+ * run avant de repondre : ce qui revient la compte deja.
+ *
+ * `null` sur un refus COMME sur une panne : les records sont un plus, jamais
+ * une raison de bloquer le menu ou le bilan.
+ */
+export async function fetchStats(apiUrl: string, token: string): Promise<AccountStats | null> {
+  try {
+    const res = await fetch(`${apiUrl}/accounts/me/stats`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return res.ok ? ((await res.json()) as AccountStats) : null;
+  } catch {
+    return null;
+  }
 }

@@ -1,6 +1,6 @@
 /**
- * Le panneau d'aide des combinaisons d'elements : une ligne par reaction,
- * `[icone A] + [icone B] → Nom : effet`.
+ * Le panneau d'aide des combinaisons d'elements : une ligne par reaction, son
+ * sceau et son nom ; l'effet au survol.
  *
  * ⚠️ **Les textes d'effet sont DERIVES de `REACTION_DEFS`**
  * (`shared/reactions.ts`), et sans chiffre : les reglages bougent, la phrase
@@ -17,7 +17,7 @@ import { ELEMENT } from '@shared/elements';
 import { REACTION, REACTION_DEFS } from '@shared/reactions';
 import { NEUTRE_MARQUE_AMP } from '@shared/weapons';
 
-import { elementBadge } from './element-icons';
+import { iconImg } from './icons';
 
 interface ReactionHelp {
   a: number;
@@ -144,25 +144,18 @@ export function renderCombos(root: HTMLElement, known: ReadonlySet<number>): voi
       // Elle reste lisible ; seules celles ou l'equipe n'a rien s'attenuent.
       const partial = !active && (known.has(a) || known.has(b));
       const row = document.createElement('div');
-      row.className = 'combo flex items-center gap-[4px] text-[18px] leading-[1.25]';
+      row.className = 'combo';
       row.dataset.reaction = String(id);
       row.dataset.active = String(active);
       row.dataset.partial = String(partial);
 
-      const plus = document.createElement('span');
-      plus.className = 'f-jer ol';
-      plus.textContent = '+';
-      const arrow = document.createElement('span');
-      arrow.className = 'f-jer ol';
-      arrow.textContent = '→';
-
       // Le nom seul, l'effet au survol : l'aide ne doit pas manger l'ecran.
       row.title = `${title} : ${effect}`;
       const text = document.createElement('span');
-      text.className = 'f-meta ol';
+      text.className = 'combo__nom';
       text.textContent = title;
 
-      row.append(elementBadge(a, 20), plus, elementBadge(b, 20), arrow, text);
+      row.append(iconImg(`re-${Math.min(a, b)}-${Math.max(a, b)}`, 32), text);
       return row;
     }),
     neutreRow(),
@@ -175,11 +168,10 @@ export const NEUTRE_HELP = `+${Math.round((NEUTRE_MARQUE_AMP - 1) * 100)} % de d
 /** La derniere ligne : le neutre ne combine rien, il amplifie ce que l'equipe marque. */
 function neutreRow(): HTMLElement {
   const row = document.createElement('div');
-  row.className = 'combo-neutre flex items-center gap-[4px] text-[18px] leading-[1.25]';
+  row.className = 'combo-neutre row';
   row.title = `Neutre : ${NEUTRE_HELP}`;
   const name = document.createElement('span');
-  name.className = 'f-meta ol';
-  name.textContent = 'Neutre → amplifie les marques';
-  row.append(elementBadge(ELEMENT.NEUTRE, 20), name);
+  name.textContent = 'Neutre : amplifie les marques';
+  row.append(iconImg(`el-${ELEMENT.NEUTRE}`, 28), name);
   return row;
 }

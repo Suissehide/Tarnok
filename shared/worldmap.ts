@@ -2,9 +2,14 @@ import type { FlowField } from './flowfield';
 import { makeRandom } from './random';
 
 /**
- * La carte : une ile d'herbe dans l'eau, quelques plateaux a falaises, des
- * bosquets, des rochers et des buissons — regeneree a l'identique de chaque
- * cote depuis `mapSeed`.
+ * La carte : une ile en quatre etages, ses falaises, ses escaliers et ses
+ * rampes, des ruines, des bois et des rochers — regeneree a l'identique de
+ * chaque cote depuis `mapSeed`.
+ *
+ * ⚠️ **On marche SUR les hauteurs.** Deux cellules libres de hauteurs
+ * differentes se touchent sans communiquer : le masque `blocked` ne suffit
+ * donc plus, il faut lire aussi `walls` (les cotes fermes). Seuls un escalier
+ * (de face) et une rampe (de cote) relient deux etages.
  *
  * Le client **regenere** la carte depuis la graine, il ne la recoit pas : une
  * carte de 6000 px a 64 px par cellule fait 8836 cellules, et les envoyer
@@ -17,21 +22,78 @@ import { makeRandom } from './random';
  * ⚠️ **L'ordre des tirages EST la carte.** Tout tirage ajoute ou deplace
  * change toutes les cartes ; les deux cotes executent ce meme code, donc
  * rien ne diverge, mais une graine ne designe plus la meme ile.
+ *
+ * ⚠️ **Rien que des operations exactes** (+, -, *, /, comparaisons, hachage
+ * entier) dans le relief : `Math.hypot` et `Math.sin` ne sont pas garantis au
+ * bit pres d'un moteur JS a l'autre, et une seule cellule d'ecart entre Node
+ * et Safari suffirait a separer deux hordes.
  */
 
-/** Le sol d'une cellule. Une cellule de falaise est le pied d'un plateau. */
-export const TERRAIN = { WATER: 0, GRASS: 1, PLATEAU: 2, CLIFF: 3 } as const;
+/** Le sol d'une cellule. `CLIFF` : la paroi au pied d'un etage, jamais praticable. */
+export const TERRAIN = { WATER: 0, GRASS: 1, CLIFF: 2 } as const;
 
 /** Ce qui pousse dessus. Arbres et rochers bloquent, les buissons non. */
-export const DECO = { NONE: 0, TREE: 1, ROCK: 2, BUSH: 3 } as const;
+export const DECO = { NONE: 0, TREE: 1, ROCK: 2, BUSH: 3, PLACE: 4 } as const;
+
+/**
+ * Les cotes fermes d'une cellule. Chaque cote est porte par la cellule de
+ * GAUCHE ou du DESSUS : `EAST` ferme le passage vers `cx + 1`, `SOUTH` vers
+ * `cy + 1`. Les deux derniers ne concernent que les tirs, qui passent au-dessus
+ * des arbres, des rochers et de l'eau mais s'arretent aux falaises.
+ *
+ * `ACCESS_EAST` et `ACCESS_SOUTH` ne ferment rien : ils signalent un cote OUVERT
+ * entre deux etages, escalier ou rampe. `FlowField` y repartit la horde.
+ */
+export const WALL = {
+  EAST: 1,
+  SOUTH: 2,
+  SHOT_EAST: 4,
+  SHOT_SOUTH: 8,
+  ACCESS_EAST: 16,
+  ACCESS_SOUTH: 32,
+} as const;
+
+/** Le plus haut etage de l'ile. La plaine est a 0. */
+export const MAX_HEIGHT = 3;
+
+/** Un escalier de face : deux cellules de large, `(x, y)` et `(x + 1, y)` en haut. */
+export interface Stair {
+  x: number;
+  y: number;
+  /** L'etage du HAUT. */
+  level: number;
+}
+
+/** Une rampe de cote : trois cellules de haut a partir de `(x, y)`, qui descend vers `x + side`. */
+export interface Ramp extends Stair {
+  side: -1 | 1;
+}
+
+/** Les lieux qui servent de repere. Aucun batiment debout, aucun feu. */
+export type PlaceKind = 'chateau' | 'tour' | 'maison' | 'pierres' | 'pre';
+
+/** Un lieu de quatre cellules de large et `depth` de haut ; seule sa derniere rangee bloque. */
+export interface Place {
+  x: number;
+  y: number;
+  kind: PlaceKind;
+  depth: number;
+}
 
 export interface WorldMap {
   cols: number;
   rows: number;
   terrain: Uint8Array;
+  /** L'etage de chaque cellule, de 0 a `MAX_HEIGHT`. */
+  height: Uint8Array;
   deco: Uint8Array;
   /** 1 = infranchissable, pour la horde (champ de flux) comme pour les joueurs. */
   blocked: Uint8Array;
+  /** Les cotes fermes de chaque cellule — voir `WALL`. */
+  walls: Uint8Array;
+  stairs: Stair[];
+  ramps: Ramp[];
+  places: Place[];
 }
 
 /** Rayon, en cellules, de la zone laissee libre au centre. */
@@ -49,27 +111,90 @@ const COAST_NOISE = 0.24;
 /** Pas du bruit du rivage, en cellules : plus grand, des caps plus larges. */
 const COAST_LATTICE = 7;
 
-const PLATEAU_TRIES = 60;
-const PLATEAU_MAX = 6;
-const TREE_CLUSTERS = 14;
-const TREES_PER_CLUSTER = 10;
-const ROCKS = 36;
-const BUSHES = 160;
+/** Aucune hauteur a moins de cette distance du centre, en cellules. */
+const RELIEF_CLEARANCE = 9.5;
+/** Essais de relief : on garde le premier qui n'enferme presque rien, sinon le meilleur. */
+const RELIEF_TRIES = 12;
+const RELIEF_CLOSED_OK = 110;
+/** Seuils du bruit au-dela desquels une cellule monte, par etage. */
+const RAISE_AT = [0, 0.535, 0.555, 0.6] as const;
+/** Taille minimale d'un massif, en cellules, par etage. */
+const MASSIF_MIN = [0, 16, 10, 8] as const;
+/**
+ * Un acces par tranche de `CELLS_PER_ACCESS` cellules, `ACCESS_MAX` au plus :
+ * un massif est un abri, mais aussi un piege.
+ */
+const CELLS_PER_ACCESS = 60;
+const ACCESS_MAX = 4;
+/** Ecart minimal entre deux acces d'un meme massif, en cellules. */
+const ACCESS_SPACING = 7;
+const PONDS = 5;
+
+/** Un nombre de [0, 1[ stable par `(a, b, c)` : hachage entier, exact partout. */
+function hash01(a: number, b: number, c = 0): number {
+  let h = (a * 374761393 + b * 668265263 + c * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Bruit de valeur lisse, a l'echelle de `lattice` cellules. */
+function reliefNoise(x: number, y: number, lattice: number, salt: number): number {
+  const fx = x / lattice;
+  const fy = y / lattice;
+  const i = Math.floor(fx);
+  const j = Math.floor(fy);
+  const u = fx - i;
+  const v = fy - j;
+  const a = u * u * (3 - 2 * u);
+  const b = v * v * (3 - 2 * v);
+  const top = hash01(i, j, salt) * (1 - a) + hash01(i + 1, j, salt) * a;
+  const bottom = hash01(i, j + 1, salt) * (1 - a) + hash01(i + 1, j + 1, salt) * a;
+  return top * (1 - b) + bottom * b;
+}
+
+/**
+ * Les cartes deja generees, la plus recente en dernier. Un salon et ses tests
+ * demandent plusieurs fois la meme graine, et le relief coute quelques dizaines
+ * de millisecondes. ⚠️ Les tableaux sont PARTAGES : personne ne les ecrit.
+ */
+const cache = new Map<string, WorldMap>();
+const CACHE_MAX = 4;
 
 export function generateWorld(mapSeed: number, cols: number, rows: number): WorldMap {
+  const key = `${mapSeed}:${cols}:${rows}`;
+  const known = cache.get(key);
+  if (known) {
+    return known;
+  }
+  const coast = generateCoast(mapSeed, cols, rows);
+  const seed = mapSeed % 1_000_003;
+  let best: { world: WorldMap; closed: number } | null = null;
+  for (let k = 0; k < RELIEF_TRIES; k++) {
+    const tried = raiseRelief(coast, cols, rows, seed + k * 7919);
+    if (!best || tried.closed < best.closed) {
+      best = tried;
+    }
+    if (best.closed < RELIEF_CLOSED_OK) {
+      break;
+    }
+  }
+  const world = (best ?? raiseRelief(coast, cols, rows, seed)).world;
+  cache.set(key, world);
+  if (cache.size > CACHE_MAX) {
+    cache.delete(cache.keys().next().value ?? key);
+  }
+  return world;
+}
+
+/** Le contour de l'ile : 1 la terre, 0 l'eau. */
+function generateCoast(mapSeed: number, cols: number, rows: number): Uint8Array {
   const rng = makeRandom(mapSeed);
-  const n = cols * rows;
-  const terrain = new Uint8Array(n);
-  const deco = new Uint8Array(n);
+  const terrain = new Uint8Array(cols * rows);
   const centreX = Math.floor(cols / 2);
   const centreY = Math.floor(rows / 2);
   const at = (cx: number, cy: number): number => cy * cols + cx;
-  const inside = (cx: number, cy: number): boolean => cx >= 0 && cy >= 0 && cx < cols && cy < rows;
-  const nearSpawn = (cx: number, cy: number, margin: number): boolean =>
-    Math.abs(cx - centreX) <= SPAWN_CLEARANCE + margin &&
-    Math.abs(cy - centreY) <= SPAWN_CLEARANCE + margin;
 
-  // 1. Le rivage : un bruit de valeur grossier (un tirage par noeud du
+  // Le rivage : un bruit de valeur grossier (un tirage par noeud du
   // reseau, TOUS tires, dans l'ordre), interpole, decide de la largeur d'eau.
   const lcols = Math.ceil(cols / COAST_LATTICE) + 1;
   const lrows = Math.ceil(rows / COAST_LATTICE) + 1;
@@ -96,120 +221,742 @@ export function generateWorld(mapSeed: number, cols: number, rows: number): Worl
       terrain[at(cx, cy)] = water ? TERRAIN.WATER : TERRAIN.GRASS;
     }
   }
+  return terrain;
+}
 
-  // 2. Les plateaux : un dessus de `w x h`, et une rangee de falaise dessous.
-  // Entoures de deux cellules d'herbe libre, loin du centre : jamais colles
-  // a l'eau ni entre eux, donc jamais de poche fermee entre deux falaises.
-  let plateaux = 0;
-  for (let t = 0; t < PLATEAU_TRIES; t++) {
-    const w = 3 + Math.floor(rng() * 4);
-    const h = 2 + Math.floor(rng() * 3);
-    const x0 = Math.floor(rng() * cols);
-    const y0 = Math.floor(rng() * rows);
-    if (plateaux >= PLATEAU_MAX) {
-      continue;
-    }
-    let ok = true;
-    for (let cy = y0 - 2; cy <= y0 + h + 2 && ok; cy++) {
-      for (let cx = x0 - 2; cx < x0 + w + 2 && ok; cx++) {
-        ok = inside(cx, cy) && terrain[at(cx, cy)] === TERRAIN.GRASS && !nearSpawn(cx, cy, 4);
+/** Une cellule et le sens d'un acces : 0 de face, -1 ou 1 de cote. */
+type Access = readonly [x: number, y: number, side: -1 | 0 | 1];
+
+/**
+ * Monte l'ile en quatre etages, perce les acces, pose les lieux et la
+ * vegetation. `closed` compte les cellules libres que le centre n'atteint pas
+ * et qu'il a fallu murer : moins il y en a, meilleur est l'essai.
+ */
+function raiseRelief(
+  coast: Uint8Array,
+  cols: number,
+  rows: number,
+  seed: number,
+): { world: WorldMap; closed: number } {
+  const n = cols * rows;
+  const land = Uint8Array.from(coast);
+  const height = new Uint8Array(n);
+  /** Cellules gardees libres autour des acces. */
+  const kept = new Uint8Array(n);
+  const deco = new Uint8Array(n);
+  const stairs: Stair[] = [];
+  const ramps: Ramp[] = [];
+  const places: Place[] = [];
+  const mx = cols / 2;
+  const my = rows / 2;
+  let draws = 0;
+  const rnd = (): number => hash01(++draws, seed, 77);
+  const at = (x: number, y: number): number => y * cols + x;
+  const isLand = (x: number, y: number): boolean =>
+    x >= 0 && y >= 0 && x < cols && y < rows && land[at(x, y)] === 1;
+  /** L'etage, ou -1 dans l'eau. */
+  const h = (x: number, y: number): number => (isLand(x, y) ? (height[at(x, y)] ?? 0) : -1);
+  /** Distance au centre, AU CARRE : une racine n'est pas utile, et pas exacte partout. */
+  const centre2 = (x: number, y: number): number => (x + 0.5 - mx) ** 2 + (y + 0.5 - my) ** 2;
+  /** La paroi : la rangee juste au sud d'un etage plus haut. */
+  const cliff = (x: number, y: number): boolean => isLand(x, y) && h(x, y - 1) > h(x, y);
+  const flatAt = (x: number, y: number, l: number): boolean => h(x, y) === l && !cliff(x, y);
+  const isKept = (x: number, y: number): boolean => kept[at(x, y)] === 1;
+  const keep = (x: number, y: number): void => {
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        if (isLand(x + i, y + j)) {
+          kept[at(x + i, y + j)] = 1;
+        }
       }
     }
-    if (!ok) {
-      continue;
-    }
-    for (let cy = y0; cy < y0 + h; cy++) {
-      for (let cx = x0; cx < x0 + w; cx++) {
-        terrain[at(cx, cy)] = TERRAIN.PLATEAU;
+  };
+
+  // Ou un acces tient-il ? De face : deux cellules de large dans la paroi.
+  const fitsStair = (x: number, y: number, l: number): boolean => {
+    for (const a of [0, 1]) {
+      if (
+        !flatAt(x + a, y, l) ||
+        h(x + a, y + 1) !== l - 1 ||
+        !flatAt(x + a, y + 2, l - 1) ||
+        isKept(x + a, y + 1) ||
+        isKept(x + a, y + 2)
+      ) {
+        return false;
       }
     }
-    for (let cx = x0; cx < x0 + w; cx++) {
-      terrain[at(cx, y0 + h)] = TERRAIN.CLIFF;
+    return (
+      h(x - 1, y) === l &&
+      h(x + 2, y) === l &&
+      h(x - 1, y + 1) === l - 1 &&
+      h(x + 2, y + 1) === l - 1
+    );
+  };
+  // De cote : trois cellules de haut le long du bord.
+  const fitsRamp = (x: number, y: number, s: -1 | 1, l: number): boolean => {
+    for (const b of [0, 1, 2]) {
+      if (
+        !flatAt(x, y + b, l) ||
+        !flatAt(x + s, y + b, l - 1) ||
+        !flatAt(x + 2 * s, y + b, l - 1) ||
+        isKept(x + s, y + b)
+      ) {
+        return false;
+      }
     }
-    plateaux++;
+    return h(x, y - 1) === l && flatAt(x + s, y - 1, l - 1) && h(x + s, y + 3) === l - 1;
+  };
+  const fits = (a: Access, l: number): boolean =>
+    a[2] === 0 ? fitsStair(a[0], a[1], l) : fitsRamp(a[0], a[1], a[2], l);
+  const openAccess = ([x, y, s]: Access, level: number): void => {
+    if (s === 0) {
+      stairs.push({ x, y, level });
+      keep(x, y + 1);
+      keep(x + 1, y + 1);
+      return;
+    }
+    ramps.push({ x, y, side: s, level });
+    for (let b = 0; b < 3; b++) {
+      keep(x + s, y + b);
+      keep(x, y + b);
+    }
+  };
+
+  // 1. Les etages, du plus bas au plus haut.
+  for (let l = 1; l <= MAX_HEIGHT; l++) {
+    const up = growLevel(l);
+    const massifs = groupsOf(up, cols, rows);
+    for (const cells of massifs) {
+      for (const i of cells) {
+        height[i] = l;
+      }
+    }
+    // Massif par massif : il ne reste debout que s'il a au moins un acces.
+    for (const cells of massifs) {
+      if (!pierceMassif(cells, l)) {
+        for (const i of cells) {
+          height[i] = l - 1;
+        }
+      }
+    }
   }
 
-  // Une cellule ou poser un arbre ou un rocher : de l'herbe, nue, sans eau ni
-  // relief autour (le decor ne colle pas aux bords), hors de l'apparition.
-  const freeGround = (cx: number, cy: number): boolean => {
-    if (!inside(cx, cy) || nearSpawn(cx, cy, 1) || deco[at(cx, cy)] !== DECO.NONE) {
+  function growLevel(l: number): Uint8Array {
+    const ok = new Uint8Array(n);
+    const m = new Uint8Array(n);
+    for (let y = 2; y < rows - 2; y++) {
+      for (let x = 2; x < cols - 2; x++) {
+        const i = at(x, y);
+        if (!isLand(x, y) || centre2(x, y) < RELIEF_CLEARANCE ** 2 || kept[i]) {
+          continue;
+        }
+        if (l === 1) {
+          // Au sud, soit la mer tout de suite, soit de quoi poser paroi et passage.
+          if (isLand(x, y + 1) && !(isLand(x, y + 2) && isLand(x, y + 3))) {
+            continue;
+          }
+        } else if (cliff(x, y) || ROOM_AROUND.some(([a, b]) => h(x + a, y + b) < l - 1)) {
+          continue;
+        }
+        ok[i] = 1;
+        const f =
+          reliefNoise(x, y, 15, seed * 3 + 5) * 0.62 +
+          reliefNoise(x, y, 6, seed * 3 + 6 + l) * 0.38;
+        if (f > (RAISE_AT[l] ?? 1)) {
+          m[i] = 1;
+        }
+      }
+    }
+    smoothLevel(m, ok, cols, rows);
+    return m;
+  }
+
+  /** Perce les acces d'un massif. Rend `false` s'il est trop petit ou sans acces possible. */
+  function pierceMassif(cells: readonly number[], l: number): boolean {
+    if (cells.length < (MASSIF_MIN[l] ?? 0)) {
       return false;
     }
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!inside(cx + dx, cy + dy) || terrain[at(cx + dx, cy + dy)] !== TERRAIN.GRASS) {
+    const front: Access[] = [];
+    const sides: Access[] = [];
+    for (const i of cells) {
+      const x = i % cols;
+      const y = (i - x) / cols;
+      if (fitsStair(x, y, l)) {
+        front.push([x, y, 0]);
+      }
+      for (const s of [-1, 1] as const) {
+        if (fitsRamp(x, y, s, l)) {
+          sides.push([x, y, s]);
+        }
+      }
+    }
+    const placed: Access[] = [];
+    const goal = Math.min(ACCESS_MAX, 1 + Math.floor(cells.length / CELLS_PER_ACCESS));
+    // Une face, un cote, une face : `turn` alterne a chaque pose, et toutes les
+    // douze tentatives pour ne pas s'obstiner sur un bord deja plein.
+    let turn = 0;
+    for (let e = 0; e < 160 && placed.length < goal; e++) {
+      const wanted = turn % 2 === 1 ? sides : front;
+      const pool = wanted.length > 0 ? wanted : wanted === front ? sides : front;
+      const k = Math.floor(rnd() * pool.length);
+      const pick = pool[k];
+      if (!pick) {
+        break;
+      }
+      if (
+        placed.some((p) => (p[0] - pick[0]) ** 2 + (p[1] - pick[1]) ** 2 <= ACCESS_SPACING ** 2)
+      ) {
+        if (e % 12 === 11) {
+          turn++;
+        }
+        continue;
+      }
+      if (!fits(pick, l)) {
+        pool.splice(k, 1);
+        continue;
+      }
+      turn++;
+      placed.push(pick);
+      openAccess(pick, l);
+    }
+    return placed.length > 0;
+  }
+
+  // 2. Ce qui bloque, et ce qui communique.
+  const blocked = new Uint8Array(n);
+  const walls = new Uint8Array(n);
+  const cliffs = new Uint8Array(n);
+  const levels = new Uint8Array(n);
+  const stairCells = new Set<number>();
+  const rampEdges = new Set<number>();
+  const paint = (): void => {
+    stairCells.clear();
+    rampEdges.clear();
+    for (const s of stairs) {
+      stairCells.add(at(s.x, s.y + 1));
+      stairCells.add(at(s.x + 1, s.y + 1));
+    }
+    for (const r of ramps) {
+      for (let j = 0; j < 3; j++) {
+        rampEdges.add(at(Math.min(r.x, r.x + r.side), r.y + j));
+      }
+    }
+    // Des tableaux plats plutot que `h` et `cliff` cellule par cellule : cette
+    // passe se rejoue a chaque acces ouvert, et une partie en cours attend.
+    for (let i = 0; i < n; i++) {
+      const wet = land[i] !== 1;
+      const face = !wet && i >= cols && land[i - cols] === 1 && !stairCells.has(i);
+      cliffs[i] = face && (height[i - cols] ?? 0) > (height[i] ?? 0) ? 1 : 0;
+      levels[i] = wet ? 0 : (height[i] ?? 0);
+      blocked[i] = wet || cliffs[i] || deco[i] === DECO.TREE || deco[i] === DECO.ROCK ? 1 : 0;
+    }
+    for (const p of places) {
+      for (const i of PLACE_FOOT[p.kind]) {
+        blocked[at(p.x + i, p.y + p.depth - 1)] = 1;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      let w = 0;
+      if (i % cols < cols - 1) {
+        if (levels[i] !== levels[i + 1] && !rampEdges.has(i)) {
+          w |= WALL.EAST | WALL.SHOT_EAST;
+        } else if (levels[i] !== levels[i + 1]) {
+          w |= WALL.ACCESS_EAST;
+        } else if (cliffs[i] !== cliffs[i + 1]) {
+          // La paroi elle-meme arrete un tir venu d'en bas, de face comme de biais.
+          w |= WALL.SHOT_EAST;
+        }
+      }
+      if (i + cols < n) {
+        if (levels[i] !== levels[i + cols] && !stairCells.has(i + cols)) {
+          w |= WALL.SOUTH | WALL.SHOT_SOUTH;
+        } else if (levels[i] !== levels[i + cols]) {
+          w |= WALL.ACCESS_SOUTH;
+        } else if (cliffs[i] !== cliffs[i + cols]) {
+          w |= WALL.SHOT_SOUTH;
+        }
+      }
+      walls[i] = w;
+    }
+  };
+  const centre = at(Math.floor(mx), Math.floor(my));
+  const reach = (): Uint8Array => reachable(centre, blocked, walls, cols, rows);
+
+  // 3. Reunir : tant qu'un morceau d'ile reste coupe du centre, on ouvre un
+  // acces de plus vers lui.
+  for (let e = 0; e < 30; e++) {
+    paint();
+    const seen = reach();
+    const candidates: Access[] = [];
+    for (let y = 3; y < rows - 4; y++) {
+      for (let x = 3; x < cols - 4; x++) {
+        const l = height[at(x, y)] ?? 0;
+        if (l === 0) {
+          continue;
+        }
+        for (const s of [0, -1, 1] as const) {
+          const other = s === 0 ? at(x, y + 2) : at(x + s, y + 1);
+          if (seen[at(x, y)] !== seen[other] && fits([x, y, s], l)) {
+            candidates.push([x, y, s]);
+          }
+        }
+      }
+    }
+    const pick = candidates[Math.floor(rnd() * candidates.length)];
+    if (!pick) {
+      break;
+    }
+    openAccess(pick, height[at(pick[0], pick[1])] ?? 1);
+  }
+
+  /** Un rectangle d'un seul tenant a l'etage `l`, marge comprise, loin du centre. */
+  const isFlat = (
+    x: number,
+    y: number,
+    w: number,
+    d: number,
+    margin: number,
+    l: number,
+  ): boolean => {
+    for (let j = -margin; j < d + margin; j++) {
+      for (let i = -margin; i < w + margin; i++) {
+        if (!flatAt(x + i, y + j, l) || isKept(x + i, y + j) || deco[at(x + i, y + j)]) {
           return false;
         }
       }
     }
-    return true;
+    return Math.max(Math.abs(x + w / 2 - mx) - w / 2, Math.abs(y + d / 2 - my) - d / 2) > 7;
   };
 
-  // 3. Les bosquets, puis les rochers, puis les buissons. Chaque tentative
-  // tire ses nombres meme quand elle echoue : le flux ne depend pas du sol.
-  for (let c = 0; c < TREE_CLUSTERS; c++) {
-    const ox = Math.floor(rng() * cols);
-    const oy = Math.floor(rng() * rows);
-    for (let k = 0; k < TREES_PER_CLUSTER; k++) {
-      const cx = ox + Math.floor(rng() * 7) - 3;
-      const cy = oy + Math.floor(rng() * 7) - 3;
-      if (freeGround(cx, cy)) {
-        deco[at(cx, cy)] = DECO.TREE;
+  // 4. Les etangs, dans la plaine.
+  for (let e = 0, made = 0; e < 500 && made < PONDS; e++) {
+    const a = 2 + rnd() * 2.2;
+    const b = 1.6 + rnd() * 1.4;
+    const x = Math.floor(rnd() * cols);
+    const y = Math.floor(rnd() * rows);
+    const r = Math.ceil(a) + 1;
+    if (!isFlat(x - r, y - r, r * 2, r * 2, 1, 0)) {
+      continue;
+    }
+    for (let j = -r; j <= r; j++) {
+      for (let i = -r; i <= r; i++) {
+        const d = (i / a) ** 2 + (j / b) ** 2;
+        if (d < 1 + 0.5 * (reliefNoise(x + i, y + j, 2, seed) - 0.5)) {
+          land[at(x + i, y + j)] = 0;
+        }
+      }
+    }
+    made++;
+  }
+
+  // 5. Les lieux : les ruines sur les hauteurs d'abord.
+  for (const [kind, wanted] of PLACE_PLAN) {
+    placeOne(kind, wanted);
+  }
+  function placeOne(kind: PlaceKind, wanted: number): void {
+    for (let l = wanted; l >= 0; l--) {
+      const depth = l > 1 ? 2 : 3;
+      for (let e = 0; e < 420; e++) {
+        const x = Math.floor(rnd() * cols);
+        const y = Math.floor(rnd() * rows);
+        if (
+          !isFlat(x, y, 4, depth, l > 1 ? 0 : 1, l) ||
+          places.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < 81)
+        ) {
+          continue;
+        }
+        places.push({ x, y, kind, depth });
+        for (let j = 0; j < depth; j++) {
+          for (let i = 0; i < 4; i++) {
+            deco[at(x + i, y + j)] = DECO.PLACE;
+          }
+        }
+        return;
       }
     }
   }
-  for (let k = 0; k < ROCKS; k++) {
-    const cx = Math.floor(rng() * cols);
-    const cy = Math.floor(rng() * rows);
-    if (freeGround(cx, cy)) {
-      deco[at(cx, cy)] = DECO.ROCK;
-    }
-  }
-  for (let k = 0; k < BUSHES; k++) {
-    const cx = Math.floor(rng() * cols);
-    const cy = Math.floor(rng() * rows);
-    if (inside(cx, cy) && terrain[at(cx, cy)] === TERRAIN.GRASS && deco[at(cx, cy)] === DECO.NONE) {
-      deco[at(cx, cy)] = DECO.BUSH;
-    }
-  }
 
-  const blocked = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    blocked[i] =
-      terrain[i] !== TERRAIN.GRASS || deco[i] === DECO.TREE || deco[i] === DECO.ROCK ? 1 : 0;
-  }
-
-  // 4. Aucune poche : toute cellule libre que le centre n'atteint pas est
-  // muree. Un bosquet qui enferme trois cellules ne doit pas y faire naitre
-  // une vague que personne ne peut aller chercher.
-  const seen = new Uint8Array(n);
-  const queue = [at(centreX, centreY)];
-  seen[at(centreX, centreY)] = 1;
-  // `for...of` lit la file pendant qu'elle grandit : un parcours en largeur.
-  for (const i of queue) {
-    const cx = i % cols;
-    const cy = (i - cx) / cols;
-    for (const [dx, dy] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ] as const) {
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (inside(nx, ny) && !seen[at(nx, ny)] && !blocked[at(nx, ny)]) {
-        seen[at(nx, ny)] = 1;
-        queue.push(at(nx, ny));
+  // 6. La vegetation change avec l'altitude : bois en bas, bosquets au premier,
+  // roche en haut.
+  for (let y = 2; y < rows - 2; y++) {
+    for (let x = 2; x < cols - 2; x++) {
+      const i = at(x, y);
+      if (!isLand(x, y) || deco[i] || kept[i] || cliff(x, y)) {
+        continue;
+      }
+      const l = height[i] ?? 0;
+      const c = centre2(x, y);
+      const q = hash01(x, y, seed + 40);
+      if (c < 49 || nearSpawn(x, y)) {
+        if (c > 16 && q > 0.95) {
+          deco[i] = DECO.BUSH;
+        }
+        continue;
+      }
+      const f = reliefNoise(x, y, 8, seed + 31);
+      if (f > (WOOD_AT[l] ?? 1) && q < (f - (WOOD_FROM[l] ?? 1)) * 3) {
+        deco[i] = DECO.TREE;
+      } else if (q > (ROCK_AT[l] ?? 1)) {
+        deco[i] = DECO.ROCK;
+      } else if (f > 0.5 && q > 0.86) {
+        deco[i] = DECO.BUSH;
       }
     }
   }
+  function nearSpawn(x: number, y: number): boolean {
+    return (
+      Math.abs(x - Math.floor(mx)) <= SPAWN_CLEARANCE + 1 &&
+      Math.abs(y - Math.floor(my)) <= SPAWN_CLEARANCE + 1
+    );
+  }
+
+  // 7. Un bosquet ne ferme jamais un passage : on abat l'arbre qui coupe la route.
+  let seen: Uint8Array = new Uint8Array(n);
+  paint();
+  for (let e = 0; e < 60; e++) {
+    seen = reach();
+    let felled = false;
+    for (let i = cols; i < n - cols; i++) {
+      if (deco[i] !== DECO.TREE && deco[i] !== DECO.ROCK) {
+        continue;
+      }
+      let inside = false;
+      let outside = false;
+      for (const o of [1, -1, cols, -cols]) {
+        if (height[i + o] !== height[i] || blocked[i + o]) {
+          continue;
+        }
+        if (seen[i + o]) {
+          inside = true;
+        } else {
+          outside = true;
+        }
+      }
+      if (inside && outside) {
+        deco[i] = DECO.NONE;
+        blocked[i] = 0;
+        felled = true;
+      }
+    }
+    if (!felled) {
+      break;
+    }
+  }
+
+  // Un acces que personne n'atteint redevient une falaise : pas d'escalier qui
+  // mene a un bois ferme.
+  const useful = (a: Stair, side: number): boolean =>
+    seen[at(a.x, a.y)] === 1 && seen[side === 0 ? at(a.x, a.y + 1) : at(a.x + side, a.y)] === 1;
+  const keptStairs = stairs.filter((s) => useful(s, 0));
+  const keptRamps = ramps.filter((r) => useful(r, r.side));
+  if (keptStairs.length < stairs.length || keptRamps.length < ramps.length) {
+    stairs.splice(0, stairs.length, ...keptStairs);
+    ramps.splice(0, ramps.length, ...keptRamps);
+    paint();
+    seen = reach();
+  }
+
+  // 8. Aucune poche : toute cellule libre que le centre n'atteint pas est
+  // muree, et un arbre ou un rocher dit pourquoi on n'y entre pas.
+  let closed = 0;
   for (let i = 0; i < n; i++) {
-    if (!seen[i]) {
+    if (!seen[i] && !blocked[i]) {
       blocked[i] = 1;
+      closed++;
+      if (deco[i] !== DECO.PLACE) {
+        deco[i] = hash01(i, seed, 5) > 0.5 ? DECO.TREE : DECO.ROCK;
+      }
     }
   }
 
-  return { cols, rows, terrain, deco, blocked };
+  const terrain = new Uint8Array(n);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = at(x, y);
+      terrain[i] = !isLand(x, y)
+        ? TERRAIN.WATER
+        : cliff(x, y) && !stairCells.has(i)
+          ? TERRAIN.CLIFF
+          : TERRAIN.GRASS;
+      if (!isLand(x, y)) {
+        height[i] = 0;
+      }
+    }
+  }
+  return {
+    world: { cols, rows, terrain, height, deco, blocked, walls, stairs, ramps, places },
+    closed,
+  };
+}
+
+/** Ce qu'un etage laisse autour de lui sur l'etage du dessous, en cellules. */
+const ROOM_AROUND = [
+  [1, 0],
+  [-1, 0],
+  [2, 0],
+  [-2, 0],
+  [0, -1],
+  [0, -2],
+  [0, 1],
+  [0, 2],
+  [0, 3],
+  [1, 1],
+  [-1, 1],
+] as const;
+
+/** Les cellules (de 0 a 3, derniere rangee) qu'un lieu bloque. */
+const PLACE_FOOT: Record<PlaceKind, readonly number[]> = {
+  chateau: [0, 1, 2, 3],
+  tour: [1, 2],
+  maison: [1, 2],
+  pierres: [0, 1, 2, 3],
+  pre: [],
+};
+
+/** Les lieux d'une ile, et l'etage ou chacun se tente d'abord. */
+const PLACE_PLAN: readonly (readonly [PlaceKind, number])[] = [
+  ['chateau', 3],
+  ['pierres', 3],
+  ['chateau', 2],
+  ['tour', 2],
+  ['pre', 1],
+  ['tour', 1],
+  ['pierres', 2],
+  ['maison', 0],
+  ['pre', 0],
+  ['chateau', 1],
+  ['maison', 1],
+  ['pre', 0],
+];
+
+/** Seuils de la vegetation, par etage. */
+const WOOD_AT = [0.585, 0.64, 0.7, 0.8] as const;
+const WOOD_FROM = [0.51, 0.56, 0.61, 0.7] as const;
+const ROCK_AT = [0.994, 0.985, 0.96, 0.93] as const;
+
+/**
+ * Nettoie un etage : pas de langue plus fine que 3 x 2 cellules, pas de creux
+ * trop etroit pour la paroi et un passage.
+ */
+function smoothLevel(m: Uint8Array, ok: Uint8Array, cols: number, rows: number): void {
+  const at = (x: number, y: number): number => y * cols + x;
+  const PASSES = 14;
+  for (let e = 0; e < PASSES; e++) {
+    let changed = false;
+    const old = m.slice();
+    const covered = (x: number, y: number): boolean => {
+      for (let b = -1; b <= 0; b++) {
+        for (let a = -2; a <= 0; a++) {
+          let full = true;
+          for (let j = 0; j < 2 && full; j++) {
+            for (let i = 0; i < 3 && full; i++) {
+              full = old[at(x + a + i, y + b + j)] === 1;
+            }
+          }
+          if (full) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    for (let y = 2; y < rows - 2; y++) {
+      for (let x = 2; x < cols - 2; x++) {
+        if (old[at(x, y)] && !covered(x, y)) {
+          m[at(x, y)] = 0;
+          changed = true;
+        }
+      }
+    }
+    // Un creux se comble tant qu'on peut ; passe la moitie des essais, c'est
+    // l'autre bord qui recule.
+    const fill = e < PASSES / 2;
+    const closeGap = (start: number, step: number, from: number, to: number): void => {
+      for (let q = from; q <= to; q++) {
+        if (!m[start + q * step]) {
+          continue;
+        }
+        let canFill = fill;
+        for (let j = 1; j < q; j++) {
+          canFill = canFill && ok[start + j * step] === 1;
+        }
+        for (let j = canFill ? 1 : q; canFill ? j < q : j <= to; j++) {
+          m[start + j * step] = canFill ? 1 : 0;
+        }
+        changed = true;
+        return;
+      }
+    };
+    for (let x = 2; x < cols - 2; x++) {
+      for (let y = 2; y < rows - 6; y++) {
+        if (m[at(x, y)] && !m[at(x, y + 1)]) {
+          closeGap(at(x, y), cols, 2, 4);
+        }
+      }
+    }
+    for (let y = 2; y < rows - 2; y++) {
+      for (let x = 2; x < cols - 5; x++) {
+        if (m[at(x, y)] && !m[at(x + 1, y)]) {
+          closeGap(at(x, y), 1, 2, 3);
+        }
+      }
+    }
+    if (!changed) {
+      return;
+    }
+  }
+}
+
+/** Les groupes 4-connexes des cellules a 1. */
+function groupsOf(m: Uint8Array, cols: number, rows: number): number[][] {
+  const seen = new Uint8Array(cols * rows);
+  const out: number[][] = [];
+  for (let start = 0; start < m.length; start++) {
+    if (!m[start] || seen[start]) {
+      continue;
+    }
+    const cells = [start];
+    seen[start] = 1;
+    // `for...of` lit la liste pendant qu'elle grandit : un parcours en largeur.
+    for (const i of cells) {
+      for (const o of [1, -1, cols, -cols]) {
+        if (m[i + o] && !seen[i + o]) {
+          seen[i + o] = 1;
+          cells.push(i + o);
+        }
+      }
+    }
+    out.push(cells);
+  }
+  return out;
+}
+
+/** Les cellules libres atteintes depuis `start`, cotes fermes compris. */
+export function reachable(
+  start: number,
+  blocked: Uint8Array,
+  walls: Uint8Array,
+  cols: number,
+  rows: number,
+): Uint8Array {
+  const seen = new Uint8Array(cols * rows);
+  seen[start] = 1;
+  const queue = [start];
+  const visit = (i: number): void => {
+    if (!seen[i] && !blocked[i]) {
+      seen[i] = 1;
+      queue.push(i);
+    }
+  };
+  for (const i of queue) {
+    const x = i % cols;
+    if (x < cols - 1 && !((walls[i] ?? 0) & WALL.EAST)) {
+      visit(i + 1);
+    }
+    if (x > 0 && !((walls[i - 1] ?? 0) & WALL.EAST)) {
+      visit(i - 1);
+    }
+    if (i + cols < seen.length && !((walls[i] ?? 0) & WALL.SOUTH)) {
+      visit(i + cols);
+    }
+    if (i >= cols && !((walls[i - cols] ?? 0) & WALL.SOUTH)) {
+      visit(i - cols);
+    }
+  }
+  return seen;
+}
+
+/** Ce qu'il faut pour savoir si l'on passe d'un point a un autre. `FlowField` le satisfait. */
+export interface Ground {
+  readonly walls: Uint8Array;
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellSize: number;
+}
+
+/**
+ * Vrai si un cote ferme separe les cellules de deux points VOISINS (moins d'une
+ * cellule d'ecart). En diagonale, les quatre cotes du coin doivent etre
+ * ouverts : on ne se faufile pas par l'angle d'une falaise.
+ *
+ * `shot` : la regle des tirs, qui passent au-dessus des arbres et de l'eau.
+ */
+export function wallBetween(
+  g: Ground,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  shot = false,
+): boolean {
+  const { cols, rows, cellSize, walls } = g;
+  const x0 = Math.floor(ax / cellSize);
+  const y0 = Math.floor(ay / cellSize);
+  const x1 = Math.floor(bx / cellSize);
+  const y1 = Math.floor(by / cellSize);
+  if (x0 === x1 && y0 === y1) {
+    return false;
+  }
+  if (
+    x0 < 0 ||
+    y0 < 0 ||
+    x1 < 0 ||
+    y1 < 0 ||
+    x0 >= cols ||
+    x1 >= cols ||
+    y0 >= rows ||
+    y1 >= rows
+  ) {
+    return false;
+  }
+  const east = shot ? WALL.SHOT_EAST : WALL.EAST;
+  const south = shot ? WALL.SHOT_SOUTH : WALL.SOUTH;
+  const mx = Math.min(x0, x1);
+  const my = Math.min(y0, y1);
+  const a = walls[my * cols + mx] ?? 0;
+  if (y0 === y1) {
+    return (a & east) !== 0;
+  }
+  if (x0 === x1) {
+    return (a & south) !== 0;
+  }
+  return (
+    (a & (east | south)) !== 0 ||
+    ((walls[(my + 1) * cols + mx] ?? 0) & east) !== 0 ||
+    ((walls[my * cols + mx + 1] ?? 0) & south) !== 0
+  );
+}
+
+/**
+ * Avance un tir de `a` vers `b` et rend le dernier point libre avant une
+ * falaise, dans `out` ; `false` si rien ne l'arrete. Parcouru par quarts de
+ * cellule : un projectile rapide ne saute pas une paroi.
+ */
+export function shotStop(
+  g: Ground,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  out: { x: number; y: number },
+): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / (g.cellSize / 4)));
+  let px = ax;
+  let py = ay;
+  for (let k = 1; k <= n; k++) {
+    const qx = ax + (dx * k) / n;
+    const qy = ay + (dy * k) / n;
+    if (wallBetween(g, px, py, qx, qy, true)) {
+      out.x = px;
+      out.y = py;
+      return true;
+    }
+    px = qx;
+    py = qy;
+  }
+  return false;
 }
 
 /** Le masque d'obstacles seul — ce que lisent le champ de flux et les vagues. */
@@ -217,10 +964,17 @@ export function generateObstacles(mapSeed: number, cols: number, rows: number): 
   return generateWorld(mapSeed, cols, rows).blocked;
 }
 
-/** Reporte un masque d'obstacles dans un champ, en effacant le precedent. */
-export function applyObstacles(field: FlowField, mask: Uint8Array): void {
+/**
+ * Reporte un masque d'obstacles, et les cotes fermes s'il y en a, dans un
+ * champ, en effacant les precedents.
+ */
+export function applyObstacles(field: FlowField, mask: Uint8Array, walls?: Uint8Array): void {
   field.blocked.fill(0);
   field.blocked.set(mask);
+  field.walls.fill(0);
+  if (walls) {
+    field.walls.set(walls);
+  }
 }
 
 /**
@@ -240,6 +994,9 @@ export const PLAYER_BODY_RADIUS = 20;
  *
  * Un joueur DEJA dans une cellule bloquee (une teleportation, une carte
  * changee) se deplace librement jusqu'a en sortir : jamais d'enfermement.
+ *
+ * `walls` : les cotes fermes (bord d'un etage). Sans eux, seules les cellules
+ * bloquees arretent.
  */
 export function moveOnMap(
   x: number,
@@ -251,12 +1008,17 @@ export function moveOnMap(
   rows: number,
   cellSize: number,
   mapSize: number,
+  walls?: Uint8Array,
 ): { x: number; y: number } {
   const blockedAt = (px: number, py: number): boolean => {
     const cx = Math.floor(px / cellSize);
     const cy = Math.floor(py / cellSize);
     return cx >= 0 && cy >= 0 && cx < cols && cy < rows && mask[cy * cols + cx] === 1;
   };
+  const ground = walls ? { walls, cols, rows, cellSize } : null;
+  // Le corps depasse le centre : c'est son BORD qui ne doit pas franchir la falaise.
+  const stops = (ax: number, ay: number, bx: number, by: number): boolean =>
+    blockedAt(bx, by) || (ground !== null && wallBetween(ground, ax, ay, bx, by));
   const clampMap = (v: number): number => (v < 0 ? 0 : v > mapSize ? mapSize : v);
   if (blockedAt(x, y)) {
     return { x: clampMap(x + dx), y: clampMap(y + dy) };
@@ -265,13 +1027,13 @@ export function moveOnMap(
   let ny = y;
   if (dx !== 0) {
     const tx = clampMap(x + dx);
-    if (!blockedAt(tx + Math.sign(dx) * PLAYER_BODY_RADIUS, ny)) {
+    if (!stops(nx, ny, tx + Math.sign(dx) * PLAYER_BODY_RADIUS, ny)) {
       nx = tx;
     }
   }
   if (dy !== 0) {
     const ty = clampMap(y + dy);
-    if (!blockedAt(nx, ty + Math.sign(dy) * PLAYER_BODY_RADIUS)) {
+    if (!stops(nx, ny, nx, ty + Math.sign(dy) * PLAYER_BODY_RADIUS)) {
       ny = ty;
     }
   }

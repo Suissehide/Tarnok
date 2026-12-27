@@ -55,6 +55,13 @@ const SHEETS: Record<Unit, { idle: string; run: string; frame: number }> = {
 export const UNIT_SCALE = 0.5;
 /** Opacite du fantome : assez pour se voir derriere un arbre, pas assez pour doubler le trait. */
 export const GHOST_ALPHA = 0.35;
+/** Un joueur a terre : la teinte froide et l'opacite de son fantome. */
+export const DEAD_TINT = 0xb8d4ff;
+const DEAD_ALPHA = 0.75;
+/** Le fantome flotte : de combien il est leve au-dessus du sol, en px monde. */
+export function deadLift(playerId: number, nowMs: number): number {
+  return 12 + 5 * Math.sin(nowMs / 320 + playerId);
+}
 /** Rayon du socle, en px monde : un peu plus large que l'unite, jamais autant qu'un monstre. */
 export const BASE_RADIUS_PX = 22;
 
@@ -208,9 +215,10 @@ export class PlayerRenderer {
       b.lastX = p.x;
       b.lastY = p.y;
       const running = nowMs - b.lastMoveMs < RUN_HOLD_MS;
-      // Un mort reste dans le snapshot : on le voit, mais en ombre.
+      // A terre, il est un fantome : il marche encore, translucide et leve du sol.
       const dead = (p.hp ?? 1) <= 0;
-      const alpha = dead ? 0.35 : p.id === localId ? 1 : 0.9;
+      const lift = dead ? deadLift(p.id, nowMs) : 0;
+      const alpha = dead ? DEAD_ALPHA : p.id === localId ? 1 : 0.9;
       // Les arbres sont tries par leur pied (`terrain-renderer`) : le joueur
       // aussi, sinon il passe derriere un tronc 46 px trop tot.
       const depth = p.y + b.feet;
@@ -239,7 +247,8 @@ export class PlayerRenderer {
           s.textures = running ? b.run : b.idle;
           s.play();
         }
-        s.position.set(p.x, p.y);
+        s.position.set(p.x, p.y - lift);
+        s.tint = dead ? DEAD_TINT : 0xffffff;
         s.zIndex = depth;
         s.scale.set(UNIT_SCALE * b.facing, UNIT_SCALE);
         s.alpha = a;
@@ -250,8 +259,8 @@ export class PlayerRenderer {
         if (b.label.text !== label) {
           b.label.text = label;
         }
-        b.label.position.set(p.x, p.y - NAME_LABEL_OFFSET_PX);
-        b.label.alpha = dead ? 0.35 : 0.9;
+        b.label.position.set(p.x, p.y - lift - NAME_LABEL_OFFSET_PX);
+        b.label.alpha = dead ? DEAD_ALPHA : 0.9;
         b.label.visible = true;
       } else if (b.label) {
         b.label.visible = false;

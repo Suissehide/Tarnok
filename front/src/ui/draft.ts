@@ -2,26 +2,38 @@ import { applicationsOf, CARD, type Card } from '@shared/cards';
 import { COLOSSUS_HP_STEP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
 import { elementOf } from '@shared/elements';
 import type { Loadout } from '@shared/loadout';
-import { PASSIVES, type Passive, type PassiveKind, passiveOf } from '@shared/passives';
+import {
+  PASSIVES,
+  type Passive,
+  type PassiveKind,
+  type PassiveRule,
+  passiveOf,
+} from '@shared/passives';
 import { NO_TOKEN, OUTCOME } from '@shared/protocol';
 import { normalizeRarity, RARITY } from '@shared/rarity';
 import {
   CALIBRE_PER_UPGRADE,
+  CHAIN_PER_UPGRADE,
   DAMAGE_PER_UPGRADE,
   EFFECT_RADIUS_PER_STACK,
   FIRE_RATE_PER_UPGRADE,
+  GROWTH_PER_UPGRADE,
   PIERCE_PER_UPGRADE,
   RANGE_PER_UPGRADE,
   RICOCHET_PER_UPGRADE,
+  SHARDS_PER_UPGRADE,
   stackGain,
   UPGRADE,
   VELOCITY_PER_UPGRADE,
   VENOM_PER_UPGRADE,
+  type WeaponKind,
   weaponOf,
 } from '@shared/weapons';
 
-import { elementBadge } from './element-icons';
-import { avatar, bonusIcon, ICON_WEAPON } from './icons';
+import { COMBO_IDS, reactionHelp } from './combos';
+import { elementBadge, elementLabel } from './element-icons';
+import { paintWeapons } from './hud';
+import { avatar, iconImg, PLAYER_COLORS, passiveIcon, playerIndex, weaponIcon } from './icons';
 
 /**
  * L'ecran de draft.
@@ -57,6 +69,8 @@ export interface DraftSource {
   loadoutOf?(playerId: number): Loadout;
   /** La classe d'un joueur, pour son portrait sur le bandeau du gagnant. Optionnel : repli sur la premiere classe. */
   classOf?(playerId: number): number | undefined;
+  /** Les joueurs de la partie : leurs armes disent quelles reactions une carte ouvrirait. Optionnel. */
+  readonly playerIds?: readonly number[];
   /** Le pseudo d'un joueur pour le bandeau du gagnant. Optionnel : repli sur « Joueur N ». */
   nameOf?(playerId: number): string;
   placeToken(cardIndex: number): void;
@@ -93,11 +107,8 @@ export interface DraftOutcomeView {
  */
 export type DraftCardState = 'idle' | 'taken' | 'won' | 'lost';
 
-/** Jaune, bleu, rouge, violet : la couleur des unites du pack (`render/player-renderer.ts`). */
-const PLAYER_COLORS = ['#e0b84e', '#6fa8dc', '#e06666', '#c27ba0'];
-
 export function playerColor(playerId: number): string {
-  return PLAYER_COLORS[(playerId - 1) % PLAYER_COLORS.length] ?? '#ffffff';
+  return PLAYER_COLORS[playerIndex(playerId)] ?? '#ffffff';
 }
 
 /**
@@ -121,6 +132,13 @@ export function stacksLabel(
   }
   return card.nature === CARD.PASSIVE ? `Possédé ×${owned}` : upgradeLabel(card);
 }
+
+/** Ce que SALVO multiplie, hors des tirs. */
+const COUNTED: Partial<Record<WeaponKind, string>> = {
+  frappe: 'éclair',
+  faisceau: 'rayon',
+  onde: 'onde',
+};
 
 /** Ce qu'une carte d'arme ameliore chez qui la possede deja — voir `UPGRADE`. */
 export function upgradeLabel(card: Card): string {
@@ -154,10 +172,16 @@ export function upgradeLabel(card: Card): string {
       return `Ricochet +${RICOCHET_PER_UPGRADE}`;
     case UPGRADE.HOMING:
       return 'Guidage +';
+    case UPGRADE.SHARDS:
+      return `+${SHARDS_PER_UPGRADE} éclats`;
+    case UPGRADE.GROWTH:
+      return `Grossit en vol +${pct(GROWTH_PER_UPGRADE)}`;
+    case UPGRADE.CHAIN:
+      return `+${CHAIN_PER_UPGRADE} rebond de foudre`;
     default: {
       const n = stackGain(weapon);
       // Une frappe ne tire pas de projectile : SALVO lui ajoute un eclair.
-      const unite = weapon.kind === 'frappe' ? 'éclair' : 'projectile';
+      const unite = COUNTED[weapon.kind] ?? 'projectile';
       return `+${n} ${unite}${n > 1 ? 's' : ''}`;
     }
   }
@@ -269,8 +293,17 @@ const UNITES: Record<PassiveKind, (magnitude: number) => string> = {
   // croire que le halo en profite.
   critChance: (m) => `+${pourcent(m)} % critique`,
   critDamage: (m) => `+${pourcent(m)} % dégâts critiques`,
-  salvo: (m) => `+${m} salve, armes de tir`,
-  zone: (m) => `+${m} zone, toutes armes`,
+  salvo: (m) => {
+    const s = m > 1 ? 's' : '';
+    return `+${m} projectile${s}, éclair${s}, rayon${s} ou onde${s}`;
+  },
+  zone: (m) => `+${pourcent(m * EFFECT_RADIUS_PER_STACK)} % zone ou taille des projectiles`,
+  range: (m) => `+${pourcent(m * RANGE_PER_UPGRADE)} % portée et durée`,
+  venom: (m) => `+${pourcent(m * VENOM_PER_UPGRADE)} % des dégâts en poison`,
+  bounce: (m) => `+${m} ricochet`,
+  resist: (m) => `+${pourcent(m)} % résistance`,
+  thorns: (m) => `+${m} dégâts alentour quand on vous touche`,
+  pickupRadius: (m) => `+${m} px de ramassage`,
   echo: (m) => `+${pourcent(m)} % dégâts de vos réactions`,
   colossus: (m) => `+${pourcent(m)} % dégâts par ${COLOSSUS_HP_STEP} PV max`,
   // Seule Hâte funeste porte ce genre, et en MALUS (voir `armorOf`). L'unite
@@ -358,6 +391,51 @@ export function cssColor(tint: number): string {
   return `#${tint.toString(16).padStart(6, '0')}`;
 }
 
+/** L'icone d'une carte : son arme, ou son bonus. */
+export const cardIcon = (card: Card): string =>
+  card.nature === CARD.PASSIVE ? passiveIcon(passiveOf(card.refId)) : weaponIcon(card.refId);
+
+/**
+ * Ce que la carte apporte, dit en une phrase dans le bandeau du bas : c'est la
+ * qu'on lit, les objets de l'etal ne portent que l'essentiel.
+ */
+export function cardPitch(card: Card, loadout: Loadout | null): string {
+  if (card.nature === CARD.PASSIVE) {
+    const passive = passiveOf(card.refId);
+    const owned = loadout?.stacksOf(card.refId) ?? 0;
+    const cumul = owned > 0 ? ` Vous en portez déjà ${owned}.` : '';
+    if (passive.rule) {
+      return `${RULE_TEXT[passive.rule]}${cumul}`;
+    }
+    const cout = malusLabel(passive);
+    return `${magnitudeLabel(passive)}, jusqu’à la fin de la partie${cout ? `, contre ${cout}` : ''}.${cumul}`;
+  }
+  const weapon = weaponOf(card.refId);
+  const owned = loadout?.stacksOfWeapon(card.refId) ?? 0;
+  return owned > 0
+    ? `Vous la portez déjà : ${upgradeLabel(card)}, sans prendre de place.`
+    : `${KIND_HELP[weapon.kind]} ${weapon.damage} dégâts.`;
+}
+
+/** Ce que chaque carte de REGLE fait : `magnitudeLabel` ne dit rien d'elles. */
+export const RULE_TEXT: Readonly<Record<PassiveRule, string>> = {
+  contagion: 'À la mort d’un ennemi marqué, propage sa marque à l’ennemi le plus proche.',
+  transcendance: 'Ramène les PV max à 1 et ouvre à la place une réserve de bouclier.',
+};
+
+/**
+ * Ce que chaque famille d'arme FAIT, en une phrase et sans chiffre : les
+ * reglages bougent, la phrase doit rester vraie.
+ */
+export const KIND_HELP: Readonly<Record<WeaponKind, string>> = {
+  tir: 'Des projectiles partent vers la cible.',
+  halo: 'Un cercle autour de vous, qui frappe à chaque pulsation — rien ne part.',
+  faisceau: 'Un trait tenu, qui fauche tout ce qui se trouve sur sa ligne.',
+  invocation: 'Un corps posé au sol, qui frappe autour de lui jusqu’à sa fin.',
+  onde: 'Un anneau part de vous et s’élargit, frappant tout ce qu’il franchit.',
+  frappe: 'Des éclairs tombent du ciel sur les ennemis visés, après un court avertissement.',
+};
+
 interface CardCell {
   root: HTMLButtonElement;
   tokens: HTMLElement;
@@ -374,6 +452,15 @@ export class DraftScreen {
   readonly #title: HTMLElement | null;
   readonly #list: HTMLElement;
   readonly #source: DraftSource;
+  /** Le bandeau du bas : le detail de l'objet vise, ce qu'on porte, le temps. Absents des tests. */
+  readonly #detail: HTMLElement | null;
+  readonly #owned: HTMLElement | null;
+  readonly #ownedLabel: HTMLElement | null;
+  readonly #time: HTMLElement | null;
+  /** L'objet regarde (survol ou focus), `null` : celui qui porte mon jeton. */
+  #looked: number | null = null;
+  /** Le plus long delai vu pour cet etal, en secondes : la jauge du temps s'y rapporte. */
+  #span = 1;
 
   /** L'etalage actuellement dessine — sert d'identite : `GameClient` en cree un neuf a chaque `DRAFT_OPEN`. */
   #spread: readonly Card[] = [];
@@ -400,6 +487,10 @@ export class DraftScreen {
     this.#status = status;
     this.#list = list;
     this.#source = source;
+    this.#detail = root.querySelector('#draft-detail');
+    this.#owned = root.querySelector('#draft-owned');
+    this.#ownedLabel = root.querySelector('#draft-owned-label');
+    this.#time = root.querySelector('#draft-time');
   }
 
   /** A appeler a chaque image : l'ecran n'a pas d'horloge propre, il lit le client. */
@@ -412,6 +503,8 @@ export class DraftScreen {
       this.#outcomes = [];
       this.#lastOutcomesSeen = source.draftOutcomes;
       this.#settledAt = null;
+      this.#looked = null;
+      this.#span = 1;
       this.#build(spread);
     }
     if (source.draftSettled && this.#settledAt === null) {
@@ -439,85 +532,92 @@ export class DraftScreen {
     this.#paint(spread);
   }
 
+  /** Le rang de l'etal courant : il date le detail affiche. */
+  #serial = 0;
+
   /** Reconstruit les cartes. Une seule fois par etalage : le reste n'est que des attributs. */
   #build(spread: readonly Card[]): void {
+    this.#serial++;
     this.#list.replaceChildren();
     this.#cells = spread.map((card, index) => {
+      const rarity = normalizeRarity(card.rarity);
       const root = document.createElement('button');
       root.type = 'button';
-      root.className = 'k k-banner draft-card';
+      root.className = 'obj draft-card';
       root.dataset.index = `${index}`;
-      // La rarete : la bordure et le reflet se lisent en CSS.
-      root.dataset.rarity = `${normalizeRarity(card.rarity)}`;
+      // La rarete : la gloire derriere l'objet et la bande de l'etiquette, en CSS.
+      root.dataset.rarity = `${rarity}`;
+      if (rarity > RARITY.RARE) {
+        root.append(span('gloire'));
+      }
 
-      // Le cadre d'icone : la cle du passif, ou l'epee pour toute arme —
-      // l'element se lit dans le detail, en couleur.
-      const frame = document.createElement('span');
-      frame.className = 'k k-paperx slot h-[150px] w-[150px]';
+      // L'objet, pose sur le comptoir ; son element en coin.
+      const pose = span('pose');
       const img = document.createElement('img');
-      img.src = card.nature === CARD.PASSIVE ? bonusIcon(passiveOf(card.refId).kind) : ICON_WEAPON;
+      img.src = cardIcon(card);
       img.alt = '';
-      img.className = 'h-[96px] w-[96px]';
-      frame.append(img);
-      // La famille de l'arme, en coin du cadre : l'element se lit avant le nom.
+      img.width = 184;
+      img.height = 184;
+      pose.append(img);
       if (card.nature === CARD.WEAPON) {
-        const badge = elementBadge(weaponOf(card.refId).element, 40);
+        const badge = elementBadge(weaponOf(card.refId).element, 52);
         badge.classList.add('draft-card__element');
-        frame.append(badge);
+        pose.append(badge);
       }
 
-      const rarete = document.createElement('span');
-      rarete.className = 'draft-card__rarity ol';
-      rarete.textContent = rarityLabel(card);
+      const tokens = span('jet draft-card__tokens');
 
-      const nature = document.createElement('span');
-      nature.className = 'draft-card__nature';
+      const label = span('etiq');
+      const bande = span('rar draft-card__rarity');
+      for (let i = 0; i <= rarity; i++) {
+        bande.append(span('pip'));
+      }
+      bande.append(rarityLabel(card) || (RARITY_NAMES[RARITY.COMMUNE] ?? ''));
+      const nature = span('nature draft-card__nature');
       nature.textContent = natureLabel(card.nature);
-
-      const name = document.createElement('span');
-      name.className = 'draft-card__name ol';
+      const name = span('nom draft-card__name');
       name.textContent = cardName(card);
-
-      const detail = document.createElement('span');
-      detail.className = 'draft-card__detail';
-      const { text, color } = cardDetail(card);
-      detail.textContent = text;
-      if (color !== null) {
-        // Une teinte d'element sur parchemin ne se lit qu'avec le contour.
-        detail.classList.add('ol');
-        detail.style.color = color;
-      }
-
-      // Rien ne monte de niveau : ce qu'on possede deja se compte en exemplaires.
-      const stacks = document.createElement('span');
-      stacks.className = 'draft-card__stacks';
+      const stacks = span('pile draft-card__stacks');
       stacks.textContent = stacksLabel(card, this.#source);
-
-      const tokens = document.createElement('span');
-      tokens.className = 'draft-card__tokens';
+      const detail = span('des draft-card__detail');
+      const { text } = cardDetail(card);
+      detail.textContent = text;
+      label.append(bande, name, stacks, detail);
+      // Ce que la carte COUTE, sous sa magnitude.
+      const cout = card.nature === CARD.PASSIVE ? malusLabel(passiveOf(card.refId)) : null;
+      if (cout !== null) {
+        const malus = span('mal draft-card__malus');
+        malus.textContent = cout;
+        label.append(malus);
+      }
+      label.append(nature);
 
       // Rempli a la revelation (`#paint`), pour toute carte prise.
-      const winner = document.createElement('span');
-      winner.className = 'draft-card__winner ol';
+      const winner = span('draft-card__winner ol');
 
-      root.append(tokens, frame, rarete, nature, name, stacks, detail, winner);
+      root.append(pose, tokens, label, winner);
       // Les cendres de la consomption : trois etincelles, animees en CSS seul
       // sous `data-state="lost"`, invisibles sinon.
       for (let i = 0; i < 3; i++) {
-        const cendre = document.createElement('span');
-        cendre.className = 'draft-card__cendre';
+        const cendre = span('draft-card__cendre');
+        cendre.style.setProperty('--c', `${i}`);
         root.append(cendre);
       }
-
-      // Ce que la carte COUTE, sous sa magnitude.
-      if (card.nature === CARD.PASSIVE) {
-        const cout = malusLabel(passiveOf(card.refId));
-        if (cout !== null) {
-          const malus = document.createElement('span');
-          malus.className = 'draft-card__malus';
-          malus.textContent = cout;
-          root.append(malus);
-        }
+      root.setAttribute(
+        'aria-label',
+        `${cardName(card)}, ${RARITY_NAMES[rarity]}, ${natureLabel(card.nature)}`,
+      );
+      for (const type of ['pointerenter', 'focus'] as const) {
+        root.addEventListener(type, () => {
+          this.#looked = index;
+        });
+      }
+      for (const type of ['pointerleave', 'blur'] as const) {
+        root.addEventListener(type, () => {
+          if (this.#looked === index) {
+            this.#looked = null;
+          }
+        });
       }
 
       // Une carte que mon inventaire refuse : GRISEE et inerte, la raison au
@@ -600,14 +700,15 @@ export class DraftScreen {
       // Desactive nativement une fois la resolution fermee, ou si la carte est
       // bloquee : aucun jeton que le serveur refuserait ne part sur le fil.
       cell.root.disabled = settled || cell.blocked;
-      cell.root.dataset.mine =
-        mine !== null && source.draftIntents.get(mine) === index ? 'true' : 'false';
+      const miens = mine !== null && source.draftIntents.get(mine) === index;
+      cell.root.dataset.mine = miens ? 'true' : 'false';
+      cell.root.setAttribute('aria-pressed', `${miens}`);
 
       // ⚠️ Tri par identifiant : l'ordre d'iteration d'une `Map` suit l'ordre
       // d'arrivee des messages, donc la latence. Les jetons sauteraient de
       // place a chaque rafraichissement.
       const holders = (byCard.get(index) ?? []).slice().sort((a, b) => a - b);
-      // Le cadre a la couleur du premier jeton ; contestee des le deuxieme.
+      // L'etiquette se cerne de la couleur du premier jeton ; contestee des le deuxieme.
       const first = holders[0];
       if (first === undefined) {
         cell.root.style.removeProperty('--token-color');
@@ -630,7 +731,7 @@ export class DraftScreen {
           continue;
         }
         cell.tokens.insertBefore(
-          tokenFor(id, id === mine),
+          tokenFor(id, id === mine, source.classOf?.(id) ?? 0),
           present.find((t) => idOf(t) > id) ?? null,
         );
       }
@@ -646,6 +747,10 @@ export class DraftScreen {
       }
     });
 
+    this.#paintDetail(spread, mine);
+    const left = Math.max(0, source.draftDeadlineTick - source.hordeTick) / TICK_HZ;
+    this.#span = Math.max(this.#span, left);
+    this.#time?.style.setProperty('--v', settled ? '0' : `${left / this.#span}`);
     this.#status.textContent = this.#statusLine(spread, mine, settled);
     if (this.#title && source.draftIsChest) {
       this.#title.textContent = 'Coffre';
@@ -654,6 +759,38 @@ export class DraftScreen {
     } else if (this.#title && source.level !== undefined) {
       this.#title.textContent = `Niveau ${source.level}`;
     }
+  }
+
+  /** Le detail d'UN objet a la fois : le regarde, sinon le mien, sinon le premier. */
+  #paintDetail(spread: readonly Card[], mine: number | null): void {
+    const { draftIntents, loadoutOf } = this.#source;
+    const token = mine === null ? undefined : draftIntents.get(mine);
+    const index = this.#looked ?? (token !== undefined && spread[token] ? token : 0);
+    const card = spread[index];
+    const loadout = mine === null || !loadoutOf ? null : loadoutOf.call(this.#source, mine);
+    if (loadout && this.#owned && this.#ownedLabel) {
+      paintWeapons(this.#owned, loadout, 72);
+      this.#ownedLabel.textContent = `Vous portez, ${loadout.weaponSlotsUsed} sur ${WEAPON_SLOTS}`;
+    }
+    if (!card || !this.#detail || this.#detail.dataset.index === `${this.#serial}:${index}`) {
+      return;
+    }
+    this.#detail.dataset.index = `${this.#serial}:${index}`;
+    const texte = document.createElement('div');
+    texte.className = 'grow';
+    const titre = document.createElement('b');
+    titre.className = 'titre ol';
+    titre.textContent = cardName(card);
+    const pitch = document.createElement('p');
+    pitch.textContent = this.#blockedReason(card) ?? cardPitch(card, loadout);
+    texte.append(titre, pitch);
+    const ligne = document.createElement('div');
+    ligne.className = 'row detail';
+    ligne.append(texte);
+    if (card.nature === CARD.WEAPON) {
+      ligne.append(reactionsOf(weaponOf(card.refId).element, teamElements(this.#source)));
+    }
+    this.#detail.replaceChildren(ligne);
   }
 
   #stateOf(card: Card, index: number, mine: number | null): DraftCardState {
@@ -717,17 +854,56 @@ export class DraftScreen {
     if (this.#cells.length > 0 && this.#cells.every((c) => c.blocked)) {
       return `Rien ne rentre dans votre inventaire — vous ne recevrez rien cette fois (${seconds} s)`;
     }
-    return `Posez votre jeton — ${seconds} s`;
+    return `Posez votre jeton devant un objet — ${seconds} s`;
   }
 }
 
-/** Un jeton : l'avatar minimal d'un joueur, a sa couleur d'anneau. */
-function tokenFor(playerId: number, isLocal: boolean): HTMLElement {
+function span(className: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = className;
+  return el;
+}
+
+/** Les elements que l'equipe porte deja, d'apres le miroir d'inventaires. */
+function teamElements(source: DraftSource): ReadonlySet<number> {
+  const known = new Set<number>();
+  for (const id of source.playerIds ?? (source.localId === null ? [] : [source.localId])) {
+    for (const w of source.loadoutOf?.(id).weaponIds ?? []) {
+      known.add(weaponOf(w).element);
+    }
+  }
+  return known;
+}
+
+/** Les cinq reactions d'un element ; celles que l'equipe ouvrirait sont en couleur. */
+export function reactionsOf(element: number, known: ReadonlySet<number>): HTMLElement {
+  const root = span('row reactions');
+  for (const id of COMBO_IDS) {
+    const { a, b, title } = reactionHelp(id);
+    if (a !== element && b !== element) {
+      continue;
+    }
+    const other = a === element ? b : a;
+    const cell = span('col reaction');
+    cell.dataset.active = `${known.has(other)}`;
+    cell.title = `${title}, avec ${elementLabel(other)}`;
+    const img = iconImg(`re-${Math.min(a, b)}-${Math.max(a, b)}`, 72);
+    cell.append(img, title);
+    root.append(cell);
+  }
+  return root;
+}
+
+/** Un jeton : la tete du joueur sur une piece, cerclee de sa couleur. */
+function tokenFor(playerId: number, isLocal: boolean, classId: number): HTMLElement {
   const token = document.createElement('i');
-  token.className = 'draft-token';
+  token.className = 'jeton draft-token';
   token.dataset.player = `${playerId}`;
   token.dataset.local = isLocal ? 'true' : 'false';
-  token.style.background = playerColor(playerId);
-  token.textContent = `${playerId}`;
+  token.style.setProperty('--c', playerColor(playerId));
+  const img = document.createElement('img');
+  img.src = avatar(playerId, classId);
+  img.alt = `Joueur ${playerId}`;
+  token.append(img);
   return token;
 }

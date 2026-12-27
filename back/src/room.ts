@@ -26,12 +26,19 @@ import {
   THIEF_STEAL_SHARE,
 } from '@shared/archetypes';
 import {
+  ATTACK,
+  attackOf,
   BOSS_CHARGE_COOLDOWN_TICKS,
   type BossCharge,
   chargeHoldsAt,
+  frostFactorAt,
   makeBossCharge,
+  nextAttack,
+  PACK_BASE,
+  PACK_PER_PLAYER,
 } from '@shared/boss';
 import { applyCardToLoadout, CARD, type Card, drawSpread } from '@shared/cards';
+import type { RunFacts } from '@shared/challenges';
 import { classOf, DEFAULT_CLASS_ID, type VerbKind } from '@shared/classes';
 import {
   CONTACT_INTERVAL_TICKS,
@@ -45,9 +52,14 @@ import {
   MAX_ENTITIES,
   MAX_PLAYERS,
   ORB_PICKUP_RADIUS,
-  PLAYER_SPEED,
   PORTAL_EVERY_WAVES,
   PROJECTILE_CAPACITY,
+  RETALIATION_RADIUS,
+  REVIVE_DECAY,
+  REVIVE_HP_RATIO,
+  REVIVE_INVULN_TICKS,
+  REVIVE_RADIUS,
+  REVIVE_TICKS,
   SHIELD_CALM_TICKS,
   SHIELD_REGEN_PER_SEC,
   SYNERGY_MAX,
@@ -56,6 +68,7 @@ import {
   XP_PER_ORB,
 } from '@shared/constants';
 import { type Decoy, substituteDecoys } from '@shared/decoys';
+import { ELEMENT } from '@shared/elements';
 import { EnemyShots } from '@shared/enemy-shots';
 import {
   EVENT_DURATION_TICKS,
@@ -63,17 +76,25 @@ import {
   EVENT_OUTCOME,
   EVENT_STATE_PERIOD_TICKS,
 } from '@shared/evenements';
-import { aimPoint, armedWeapon, critOf, fireCooldown, shotDamage } from '@shared/firing';
+import {
+  aimPoint,
+  armedWeapon,
+  critOf,
+  fireCooldown,
+  shotDamage,
+  strikeCrit,
+} from '@shared/firing';
 import { FlowField } from '@shared/flowfield';
 import { dropsCoin, entityIdOf, Horde, pushOutOfGuards } from '@shared/horde';
-import { Loadout, maxHpOf, maxShieldOf } from '@shared/loadout';
+import { Loadout, maxHpOf, maxShieldOf, moveSpeedOf } from '@shared/loadout';
 import {
   type FrappeImpact,
   frappeDueTick,
   frappeIsDue,
   frappeTargets,
+  ONDE_ECHO_TICKS,
   type Onde,
-  ondeIsAlive,
+  ondeIsOver,
 } from '@shared/onde-frappe';
 import { bossHp, extractGold, levelHpScale, monsterHp, palierGold } from '@shared/paliers';
 import { PASSIVES } from '@shared/passives';
@@ -81,7 +102,9 @@ import { PlayerHistory } from '@shared/player-history';
 import { type Anchor, Projectiles } from '@shared/projectiles';
 import {
   type EventMessage,
+  encodeDowned,
   encodeSnapshot,
+  type Grave,
   MSG,
   OUTCOME,
   type PlayerSnapshot,
@@ -97,6 +120,7 @@ import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION, type WaveOrder } from '@shared/waves';
 import {
   BASE_WEAPON_ID,
+  beamAims,
   beamRange,
   type Guard,
   guardCenter,
@@ -106,7 +130,7 @@ import {
   WEAPONS,
   weaponOf,
 } from '@shared/weapons';
-import { applyObstacles, generateObstacles, moveOnMap } from '@shared/worldmap';
+import { applyObstacles, generateWorld, moveOnMap } from '@shared/worldmap';
 import { ZoneField } from '@shared/zones';
 
 import {
@@ -228,6 +252,8 @@ export interface PlayerState extends ContactPlayer {
    * revenir. Pose par `setAbsent`.
    */
   absent: boolean;
+  /** Sa tombe tant qu'il est a terre (`#stepRevive`), `null` debout. */
+  grave: Grave | null;
   /**
    * L'armure EFFECTIVE de ce tick, celle que `resolveContact` lit : le maximum
    * de l'armure du compte et de toute protection de Rempart qui couvre le
@@ -444,6 +470,8 @@ export class Room {
   #chargeHit = new Set<number>();
   /** Premier tick auquel une nouvelle charge peut s'annoncer. Voir `#stepBossCharge`. */
   #nextChargeTick = 0;
+  /** Rang de la prochaine attaque dans l'enchainement du boss (`BOSS_PATTERNS`). */
+  #attackRank = 0;
   #pendingCharges: BossCharge[] = [];
   #pendingOrders: WaveOrder[] = [];
   #pendingDeaths: IdBatch[] = [];
@@ -527,6 +555,14 @@ export class Room {
   #level = 1;
   /** Ennemis tues depuis le debut de la run, cumule pour `RUN_OVER.kills`. */
   #totalKills = 0;
+  /** Pour les defis (`runFacts`) : couples d'elements qui ont reagi, reactions entre deux joueurs, portails refuses. */
+  readonly #reactionPairs = new Set<number>();
+  #sharedReactions = 0;
+  #stays = 0;
+  /** Vrai si la run a fini par le portail, faux par l'effacement. */
+  #extracted = false;
+  /** Le tick de fin : `#tick`, lui, avance encore apres `RUN_OVER`. */
+  #endTick: number | null = null;
 
   /**
    * Le compteur de Synergie de l'EQUIPE.
@@ -600,14 +636,17 @@ export class Room {
     // indefinie (TS2729).
     this.#draftRng = makeRandom((mapSeed ^ 0x7a3c_11e5) >>> 0);
     const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-    const mask = generateObstacles(this.mapSeed, probe.cols, probe.rows);
+    const { blocked, walls } = generateWorld(this.mapSeed, probe.cols, probe.rows);
     this.#fields = Array.from({ length: MAX_PLAYERS }, () => {
       const f = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-      applyObstacles(f, mask);
+      applyObstacles(f, blocked, walls);
       return f;
     });
     this.#convoiField = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-    applyObstacles(this.#convoiField, mask);
+    applyObstacles(this.#convoiField, blocked, walls);
+    // Une falaise arrete les tirs, ceux des joueurs comme ceux des monstres.
+    this.#projectiles.terrain = this.#convoiField;
+    this.shots.terrain = this.#convoiField;
     this.#director = new WaveDirector(this.mapSeed ^ 0x5bf0_3a17);
   }
 
@@ -924,6 +963,28 @@ export class Room {
     return this.#players.get(playerId)?.accountBonuses.gold ?? 0;
   }
 
+  /** La classe de ce joueur, celle par defaut s'il est absent. */
+  classIdOf(playerId: number): number {
+    return this.#players.get(playerId)?.classId ?? DEFAULT_CLASS_ID;
+  }
+
+  /** Le bilan de la run pour les records et les defis. N'a de sens qu'une fois `runOver`. */
+  get runFacts(): RunFacts {
+    return {
+      ticks: this.#endTick ?? this.#tick,
+      level: this.#level,
+      kills: this.#totalKills,
+      // Chaque boss abattu avance le palier d'un, et rien d'autre ne l'avance.
+      bosses: this.palier,
+      gold: this.#extracted ? this.#gold : 0,
+      extracted: this.#extracted,
+      pairs: this.#reactionPairs.size,
+      shared: this.#sharedReactions,
+      stays: this.#stays,
+      players: this.#players.size,
+    };
+  }
+
   /** Le maximum de points de vie de ce joueur, bonus de cartes et de compte compris. */
   maxHpOf(playerId: number): number {
     return this.#players.get(playerId)?.maxHp ?? 0;
@@ -959,10 +1020,12 @@ export class Room {
     if (!p) {
       return 0;
     }
-    return (
+    const armure =
       Math.max(p.accountBonuses.armor, this.#rempartCouvre(p) ? REMPART_ARMOR : 0) +
-      p.loadout.bonus('armor')
-    );
+      p.loadout.bonus('armor');
+    // Acier DIVISE ce qui passe encore : une pile n'atteint jamais l'immunite.
+    const resist = p.loadout.bonus('resist');
+    return resist > 0 ? 1 - (1 - armure) / (1 + resist) : armure;
   }
 
   /**
@@ -1283,6 +1346,7 @@ export class Room {
       classId,
       lastAbilityTick: Number.NEGATIVE_INFINITY,
       absent: false,
+      grave: null,
     });
     // Etape 18 : un joueur qui rejoint un salon lance pendant un etalage ou un
     // vote y participe (sans ca `setToken` le refuse : il n'est pas attendu).
@@ -1422,7 +1486,7 @@ export class Room {
    * ```
    * 1. tick++ — puis, portail ouvert (etape 17) : seul le vote avance, et
    *    `step` rend la main (le monde est gele, comme pendant un etalage)
-   * 2. deplacer les joueurs (les vivants)
+   * 2. deplacer les joueurs (les fantomes aussi)
    * 3. relever les positions des vivants (arrondi !) pour les vagues
    * 4. faire naitre les vagues du directeur, puis les proies d'un evenement
    * 5. rafraichir les champs si du (tick % stepsPerField), et recibler toute
@@ -1438,7 +1502,8 @@ export class Room {
    *    points de vie de leurs cartes « regain »** — dans cet ordre, pour qu'un
    *    joueur acheve par le contact de ce tick-ci ne se releve pas
    * 9. resoudre les ramassages d'orbes
-   * 10. mettre en file morts et ramassages pour diffusion
+   * 10. mettre en file morts et ramassages pour diffusion, **puis avancer
+   *     les releves** (`#stepRevive`), avant la fin de run
    * 11. enregistrer l'historique de positions des vivants, en FIN de pas
    *     (`#recordHistory`) — aussi a chaque tick gele (portail, etalage, gel)
    * ```
@@ -1510,10 +1575,10 @@ export class Room {
     const scaledDt = dt * movementScale;
 
     for (const p of this.#players.values()) {
-      // Un mort ne bouge plus (la prediction du client fait de meme : `#localSpeed`).
-      // Un absent non plus (etape 18) : ses axes sont a zero, et la poussee
-      // des gardiens ne le deplace pas davantage.
-      if (p.hp <= 0 || p.absent) {
+      // Un fantome (0 PV) marche comme un vivant, au client aussi (`#localSpeed`).
+      // Un absent non (etape 18) : ses axes sont a zero, et la poussee des
+      // gardiens ne le deplace pas davantage.
+      if (p.absent) {
         continue;
       }
       // Vitesse propre a ce joueur : les cartes « fougue » empilees s'ajoutent
@@ -1521,8 +1586,10 @@ export class Room {
       // de relique avance a `relicSpeedFactor` de la vitesse ENTIERE ; la
       // poussee des gardiens, plus bas, ne vient pas de l'entree et n'est pas ralentie.
       const speed =
-        (PLAYER_SPEED + p.loadout.bonus('speed') + p.accountBonuses.speed) *
-        (this.#event?.speedFactorOf(p.id) ?? 1);
+        moveSpeedOf(p.loadout, p.accountBonuses.speed) *
+        (this.#event?.speedFactorOf(p.id) ?? 1) *
+        // Le sol gele par un boss (`frostFactorAt`) : meme fonction que la prediction.
+        frostFactorAt(this.#charge, p.x, p.y, this.#tick);
       // Le decor bloque les joueurs comme la horde : meme masque que le champ
       // de flux (`#fields[0]`), meme regle que la prediction (`moveOnMap`).
       const sol = this.#fields[0];
@@ -1537,6 +1604,7 @@ export class Room {
             sol.rows,
             sol.cellSize,
             MAP_SIZE,
+            sol.walls,
           )
         : {
             x: clamp(p.x + p.moveX * speed * scaledDt, 0, MAP_SIZE),
@@ -1558,6 +1626,7 @@ export class Room {
               sol.rows,
               sol.cellSize,
               MAP_SIZE,
+              sol.walls,
             )
           : { x: clamp(pos.x + pousse.dx, 0, MAP_SIZE), y: clamp(pos.y + pousse.dy, 0, MAP_SIZE) };
       p.x = fin.x;
@@ -1579,7 +1648,7 @@ export class Room {
 
     // Une vague est un GROUPE d'ordres (principal, escorte) : chacun nait dans
     // l'ordre, et la vague ne compte qu'UNE fois pour le portail.
-    const vague = this.#director.dueWave(this.#tick, xs, ys, this.#level);
+    const vague = this.#director.dueWave(this.#tick, xs, ys, this.#level, this.#fields[0]);
     for (const order of vague) {
       // ⚠️ **Lu AVANT `spawn`, et avant tout le reste** : `bossWaveId` designe
       // le boss que `due` vient eventuellement de demander.
@@ -1614,6 +1683,7 @@ export class Room {
           if (premier) {
             this.#charge = null;
             this.#chargeHit.clear();
+            this.#attackRank = 0;
             this.#nextChargeTick = this.#tick + BOSS_CHARGE_COOLDOWN_TICKS;
           }
         } else {
@@ -1663,7 +1733,7 @@ export class Room {
         for (let f = 0; f < cible.x.length && f < this.#fields.length; f++) {
           this.#fields[f]?.update(cible.x[f] ?? 0, cible.y[f] ?? 0);
         }
-        this.horde.retarget(cible.x, cible.y);
+        this.horde.retarget(cible.x, cible.y, this.#fields);
       }
     }
 
@@ -1698,7 +1768,7 @@ export class Room {
     // et c'est cet ordre qui fait que le boss n'avance pas deux fois. Voir
     // `Horde#applyCharge`.
     this.horde.step(scaledDt, this.#fields, this.#tick, this.#zones, this.#charge);
-    this.shots.step(this.horde, this.#tick, scaledDt);
+    this.shots.step(this.horde, this.#tick, scaledDt, this.#charge);
 
     // Les comportements du tick. L'aura des chamans protege leurs voisins de TOUTES les passes de degats
     // qui suivent ; les kamikazes sont releves AVANT les degats, pour savoir ou
@@ -1723,6 +1793,7 @@ export class Room {
       this.#tick,
       this.#zones,
       this.#reactions,
+      this.#venins,
     );
     this.#haloPulses.length = 0;
     const beamIds = resolveBeams(
@@ -1732,6 +1803,7 @@ export class Room {
       this.#tick,
       this.#zones,
       this.#reactions,
+      this.#venins,
     );
     this.#beamPulses.length = 0;
     const ondeIds = resolveOndes(
@@ -1741,9 +1813,10 @@ export class Room {
       this.#tick,
       this.#zones,
       this.#reactions,
+      this.#venins,
     );
     if (this.#ondes.length > 0) {
-      this.#ondes = this.#ondes.filter((o) => ondeIsAlive(o, this.#tick + 1));
+      this.#ondes = this.#ondes.filter((o) => !ondeIsOver(o, this.#tick + 1));
     }
     const deadIds = resolveProjectileDamage(
       this.#projectiles,
@@ -1795,7 +1868,10 @@ export class Room {
       const charge = t.markBy !== t.by;
       if (charge) {
         this.#synergy = Math.min(SYNERGY_MAX, this.#synergy + 1);
+        // La barre plafonne, pas ce compte.
+        this.#sharedReactions++;
       }
+      this.#reactionPairs.add(t.pair);
       // Le couple d'elements est deja canonicalise par `packElementPair` :
       // Braise+Givre et Givre+Braise portent le meme octet.
       this.#pendingReactions.push({
@@ -1883,6 +1959,8 @@ export class Room {
         if (this.#charge?.entityId === bossId) {
           this.#charge = null;
         }
+        // Le suivant, s'il attendait son tour, reprend son enchainement au debut.
+        this.#attackRank = 0;
         this.#director.bossDefeated();
       }
       // Le porteur tombe dans CE lot, le seul du tick (meme regle
@@ -1930,7 +2008,8 @@ export class Room {
         p.contactInvulnTicks = CONTACT_INTERVAL_TICKS;
       }
     });
-    resolveContact([...this.#players.values()], this.horde);
+    resolveContact([...this.#players.values()], this.horde, this.#convoiField);
+    this.#retaliate();
     this.#regenerate();
     // `step` retourne plus haut pendant le gel et pendant un etalage ouvert :
     // le bouclier ne se regenere donc pas pendant une montee de niveau.
@@ -1948,10 +2027,10 @@ export class Room {
       spreadMarkOnDeath(this.horde, fallenMarks, this.#tick);
     }
 
-    // Un mort ne ramasse rien, un absent non plus.
+    // Un fantome ramasse, un absent non.
     const pickedIds = this.#orbs.resolvePickups(
       [...this.#players.values()]
-        .filter((p) => p.hp > 0 && !p.absent)
+        .filter((p) => !p.absent)
         .map((p) => ({
           x: p.x,
           y: p.y,
@@ -1984,6 +2063,8 @@ export class Room {
     // Etape 14 : apres le deplacement des joueurs, de la horde et le contact —
     // l'evenement lit les positions de CE tick.
     this.#stepEvent(dt);
+    // Apres toutes les sources de degats : la tombe se pose ou il vient de tomber.
+    this.#stepRevive();
     this.#checkRunOver();
     // Etape 17 : le vote avance en tete de `step`, monde gele — jamais ici. Une
     // equipe ne peut donc plus etre effacee pendant qu'elle negocie.
@@ -2067,6 +2148,16 @@ export class Room {
     this.#metrics.snapshots++;
 
     out.push(buf);
+
+    // Apres le SNAPSHOT, et seulement si quelqu'un est a terre.
+    const graves = [...this.#players.values()].flatMap((p) =>
+      p.hp <= 0 && p.grave ? [p.grave] : [],
+    );
+    if (graves.length > 0) {
+      const downed = encodeDowned(graves);
+      this.#metrics.bytesSent += downed.byteLength;
+      out.push(downed);
+    }
   }
 
   /**
@@ -2292,10 +2383,23 @@ export class Room {
       )) {
         this.#chargeHit.add(id);
       }
+      // L'appel de l'ours : la meute nait autour de lui, par un ordre de vague
+      // ordinaire — les clients la recoivent comme les petits d'un diviseur.
+      if (
+        charge.kind === ATTACK.APPEL &&
+        this.#tick === charge.startTick &&
+        this.horde.slotOf(charge.entityId) >= 0
+      ) {
+        this.#spawnAt(
+          charge,
+          archetypeIdOf(SPLIT_CHILD),
+          PACK_BASE + PACK_PER_PLAYER * this.#players.size,
+        );
+      }
     }
 
     // ⚠️ **UNE SEULE garde decide qu'une nouvelle charge peut partir :
-    // `#nextChargeTick`** (`endTick + BOSS_CHARGE_COOLDOWN_TICKS`), au-dela de
+    // `#nextChargeTick`** (`endTick` plus le `cooldown` de l'attaque), au-dela de
     // la charge en cours tant que ce delai est non nul, ce que
     // `shared/boss.test.ts` garde.
     // La charge est celle du PLUS ANCIEN boss vivant.
@@ -2334,10 +2438,20 @@ export class Room {
       return;
     }
 
-    const next = makeBossCharge(chargeur, bx, by, targetX, targetY, this.#tick);
+    const attaque = nextAttack(
+      this.horde.archetype[slot] ?? 0,
+      this.#attackRank,
+      Math.sqrt(bestDist),
+      this.horde.laneIsFree(bx, by, targetX, targetY),
+    );
+    if (!attaque) {
+      return;
+    }
+    this.#attackRank = attaque.next;
+    const next = makeBossCharge(chargeur, bx, by, targetX, targetY, this.#tick, attaque.kind);
     this.#charge = next;
     this.#chargeHit.clear();
-    this.#nextChargeTick = next.endTick + BOSS_CHARGE_COOLDOWN_TICKS;
+    this.#nextChargeTick = next.endTick + attackOf(next.kind).cooldown;
     this.#pendingCharges.push(next);
   }
 
@@ -2420,6 +2534,7 @@ export class Room {
           damage: f.damage,
           element: f.element,
           by: f.by,
+          venom: f.venom,
         });
       }
     }
@@ -2450,6 +2565,7 @@ export class Room {
         damage: guard.damage,
         element: guard.element,
         by: guard.by,
+        venom: guard.venom,
       });
     }
     this.#guards = this.#guards.filter((g) => guardIsAlive(g, tick));
@@ -2499,7 +2615,9 @@ export class Room {
     if (tick - (p.lastFireTick[weaponId] ?? Number.NEGATIVE_INFINITY) < cooldown) {
       return;
     }
-    const damage = shotDamage(weapon, p.loadout, p.accountBonuses.damage, p.maxHp);
+    const damage =
+      shotDamage(weapon, p.loadout, p.accountBonuses.damage, p.maxHp) *
+      strikeCrit(weapon, p.loadout, tick, p.id);
     if (weapon.kind === 'halo') {
       // ⚠️ **Le halo ne tire rien : il met une PULSATION en file** : `step`
       // reste le seul endroit ou une mort se prononce (un seul `DEATHS`).
@@ -2513,6 +2631,7 @@ export class Room {
         damage,
         element: weapon.element,
         by: p.id,
+        venom: weapon.venom,
       });
       p.lastFireTick[weaponId] = tick;
       return;
@@ -2530,40 +2649,47 @@ export class Room {
         damage,
         element: weapon.element,
         by: p.id,
+        venom: weapon.venom,
       });
       p.lastFireTick[weaponId] = tick;
       return;
     }
     if (weapon.kind === 'faisceau') {
-      // La visee donne la DIRECTION, la portee la longueur ; les deux bouts du
-      // trait sont derives ici. La visee n'est PAS unitaire : voir `aimPoint`.
-      const bout = aimPoint(p.x, p.y, p.aimX, p.aimY, beamRange(weapon));
-      this.#beamPulses.push({
-        x: p.x,
-        y: p.y,
-        toX: bout.x,
-        toY: bout.y,
-        width: weapon.blastRadius,
-        damage,
-        element: weapon.element,
-        by: p.id,
-      });
+      // La visee donne la DIRECTION, la portee la longueur ; les deux bouts de
+      // chaque trait sont derives ici. Elle n'est PAS unitaire : voir `aimPoint`.
+      for (const aim of beamAims(weapon, p.aimX, p.aimY)) {
+        const bout = aimPoint(p.x, p.y, aim.x, aim.y, beamRange(weapon));
+        this.#beamPulses.push({
+          x: p.x,
+          y: p.y,
+          toX: bout.x,
+          toY: bout.y,
+          width: weapon.blastRadius,
+          damage,
+          element: weapon.element,
+          by: p.id,
+          venom: weapon.venom,
+        });
+      }
       p.lastFireTick[weaponId] = tick;
       return;
     }
     if (weapon.kind === 'onde') {
       // Centre fige au point de tir ; `resolveOndes` la fait frapper des ce
-      // tick, bande `[0, 0]`.
-      this.#ondes.push({
-        x: p.x,
-        y: p.y,
-        bornTick: tick,
-        speed: weapon.projectileSpeed,
-        maxRadius: weapon.blastRadius,
-        damage,
-        element: weapon.element,
-        by: p.id,
-      });
+      // tick, bande `[0, 0]`. Les anneaux suivants naissent plus tard.
+      for (let k = 0; k < weapon.projectileCount; k++) {
+        this.#ondes.push({
+          x: p.x,
+          y: p.y,
+          bornTick: tick + k * ONDE_ECHO_TICKS,
+          speed: weapon.projectileSpeed,
+          maxRadius: weapon.blastRadius,
+          damage,
+          element: weapon.element,
+          by: p.id,
+          venom: weapon.venom,
+        });
+      }
       p.lastFireTick[weaponId] = tick;
       return;
     }
@@ -2582,6 +2708,7 @@ export class Room {
           damage,
           element: weapon.element,
           by: p.id,
+          venom: weapon.venom,
           dueTick,
         });
       }
@@ -2981,11 +3108,13 @@ export class Room {
       // ⚠️ **La seule ligne du fichier qui MAJORE l'or**, via `extractGold` :
       // la borne du fil (`GOLD_MAX`) et l'arrondi vivent avec la formule.
       this.#gold = extractGold(this.#gold, this.#extractMultiplier);
+      this.#extracted = true;
       this.#endRun();
     } else {
       // Rester laisse la cagnotte NON SECURISEE, c'est tout le risque ; ce qui
       // monte, c'est ce qu'elle vaudra au bout du palier suivant.
       this.#extractMultiplier += EXTRACT_MULTIPLIER_STEP;
+      this.#stays++;
       // Etape 17 : la reprise d'un etalage, au tick pres — le client la deduit
       // de `effectTick` (`PORTAL_RESULT`).
       this.#freezeUntilTick = this.#tick;
@@ -3036,6 +3165,28 @@ export class Room {
       // ⚠️ **Ouvre la reserve, ne la remplit pas**, contrairement a `hp`
       // ci-dessus : le bouclier se recharge par `#regenerateShield`.
       player.maxShield = maxShieldOf(player.loadout);
+    }
+  }
+
+  /**
+   * Represailles : chaque joueur touche ce tick rend une explosion autour de
+   * lui, versee dans `#haloPulses` — donc resolue au tick suivant, par le seul
+   * chemin ou une mort se prononce. Neutre : elle ne marque rien.
+   */
+  #retaliate(): void {
+    for (const p of this.#players.values()) {
+      const thorns = p.struck ? p.loadout.bonus('thorns') : 0;
+      p.struck = false;
+      if (thorns > 0) {
+        this.#haloPulses.push({
+          x: p.x,
+          y: p.y,
+          radius: RETALIATION_RADIUS,
+          damage: thorns * levelHpScale(this.#level),
+          element: ELEMENT.NEUTRE,
+          by: p.id,
+        });
+      }
     }
   }
 
@@ -3096,11 +3247,11 @@ export class Room {
   }
 
   /**
-   * Rayon de ramassage de CE joueur : `ORB_PICKUP_RADIUS` plus ses achats
-   * d'aimant.
+   * Rayon de ramassage de CE joueur : `ORB_PICKUP_RADIUS` plus ses achats et
+   * ses cartes d'aimant.
    */
   #pickupRadiusOf(p: PlayerState): number {
-    return ORB_PICKUP_RADIUS + p.accountBonuses.pickupRadius;
+    return ORB_PICKUP_RADIUS + p.accountBonuses.pickupRadius + p.loadout.bonus('pickupRadius');
   }
 
   /**
@@ -3144,6 +3295,44 @@ export class Room {
   /** Seuil pour passer du niveau courant au suivant. Voir `LEVEL_XP_BASE`. */
   #xpToNextLevel(): number {
     return LEVEL_XP_BASE * this.#level * Math.max(1, this.#players.size);
+  }
+
+  /**
+   * Un tick de releve : pose la tombe de qui vient de tomber, l'avance tant
+   * qu'un allie VIVANT et present tient son cercle, la laisse redescendre
+   * sinon. Pleine, elle rend le joueur a la partie, SUR sa tombe : son fantome
+   * peut etre a l'autre bout de la carte, l'allie est ici.
+   *
+   * Plusieurs allies ne vont pas plus vite. Un absent (etape 18) garde sa
+   * progression : releve sans personne au clavier, il retomberait aussitot.
+   */
+  #stepRevive(): void {
+    const debout = [...this.#players.values()].filter((p) => p.hp > 0 && !p.absent);
+    for (const p of this.#players.values()) {
+      if (p.hp > 0) {
+        p.grave = null;
+        continue;
+      }
+      p.grave ??= { id: p.id, x: Math.round(p.x), y: Math.round(p.y), progress: 0 };
+      const g = p.grave;
+      if (p.absent) {
+        continue;
+      }
+      const tenu = debout.some((a) => Math.hypot(a.x - g.x, a.y - g.y) <= REVIVE_RADIUS);
+      g.progress = Math.max(0, g.progress + (tenu ? 1 : -REVIVE_DECAY) / REVIVE_TICKS);
+      // La marge absorbe l'arrondi de la somme : `REVIVE_TICKS` pas suffisent.
+      if (g.progress < 1 - 1e-6) {
+        continue;
+      }
+      p.x = g.x;
+      p.y = g.y;
+      // ⚠️ Au moins 1 : `hp` voyage en entier, et Transcendance plafonne a 1 PV.
+      p.hp = Math.max(1, Math.round(p.maxHp * REVIVE_HP_RATIO));
+      p.shield = p.maxShield;
+      p.shieldCalmTicks = 0;
+      p.contactInvulnTicks = REVIVE_INVULN_TICKS;
+      p.grave = null;
+    }
   }
 
   /**
@@ -3191,6 +3380,7 @@ export class Room {
    */
   #endRun(): void {
     this.#runOver = true;
+    this.#endTick = this.#tick;
     this.#pendingRunOver = {
       tick: this.#tick,
       survivedTicks: this.#tick,

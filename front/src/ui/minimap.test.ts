@@ -1,12 +1,41 @@
 // @vitest-environment jsdom
 import { MAP_SIZE } from '@shared/constants';
 import { EVENT_KIND } from '@shared/evenements';
-import { describe, expect, it } from 'vitest';
+import { generateWorld, TERRAIN } from '@shared/worldmap';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { playerColor } from './draft';
-import { Minimap, minimapEnemies, minimapPorteur, toMinimap } from './minimap';
+import {
+  cellColor,
+  Minimap,
+  minimapEnemies,
+  minimapPorteur,
+  toMinimap,
+  VIEW_RADIUS,
+} from './minimap';
 
 describe('mini-carte', () => {
+  // jsdom ne connait pas `Path2D` : la forme n'importe pas ici, sa place si.
+  beforeAll(() => {
+    vi.stubGlobal('Path2D', class {});
+  });
+
+  it('une teinte par etage, et les escaliers ressortent', () => {
+    const world = generateWorld(4242, 94, 94);
+    const map = { cols: world.cols, mask: world.blocked, world };
+    const escalier = world.stairs[0];
+    expect(escalier).toBeDefined();
+    const i = ((escalier?.y ?? 0) + 1) * world.cols + (escalier?.x ?? 0);
+    expect(cellColor(map, i)).toEqual([0xff, 0xf3, 0xc0]);
+    const herbe = world.terrain.findIndex(
+      (t, k) => t === TERRAIN.GRASS && world.blocked[k] === 0 && world.height[k] === 0,
+    );
+    const haut = world.terrain.findIndex(
+      (t, k) => t === TERRAIN.GRASS && world.blocked[k] === 0 && world.height[k] === 2,
+    );
+    expect(cellColor(map, herbe)).not.toEqual(cellColor(map, haut));
+  });
+
   it('convertit le monde en pixels entiers bornes au cadre', () => {
     expect(toMinimap(0, 6000, 150)).toBe(0);
     expect(toMinimap(3000, 6000, 150)).toBe(75);
@@ -16,40 +45,68 @@ describe('mini-carte', () => {
     expect(toMinimap(9000, 6000, 150)).toBe(149);
   });
 
-  it('dessine le joueur local en dernier, plus gros, avec contour blanc', () => {
-    const calls: { style: string; x: number; y: number; w: number; h: number }[] = [];
+  /** Un contexte 2D qui note ses rectangles et ses formes, dans l'ordre. */
+  function toile(): { canvas: HTMLCanvasElement; calls: Trait[] } {
+    const calls: Trait[] = [];
+    let at = { x: 0, y: 0 };
     const ctx = {
       fillStyle: '',
+      save: () => undefined,
+      restore: () => undefined,
+      scale: () => undefined,
+      stroke: () => undefined,
+      translate(x: number, y: number) {
+        at = { x, y };
+      },
+      fill() {
+        calls.push({ style: this.fillStyle, ...at, w: 0, h: 0 });
+      },
       fillRect(x: number, y: number, w: number, h: number) {
         calls.push({ style: this.fillStyle, x, y, w, h });
       },
     };
-    const canvas = {
-      width: 100,
-      height: 100,
-      getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
-    const map = new Minimap(canvas);
+    const canvas = { width: 100, height: 100, getContext: () => ctx };
+    return { canvas: canvas as unknown as HTMLCanvasElement, calls };
+  }
+  type Trait = { style: string; x: number; y: number; w: number; h: number };
+  const milieu = MAP_SIZE / 2;
+  const base = {
+    localId: 1,
+    players: [{ id: 1, x: milieu, y: milieu, hp: 10 }],
+    enemies: { count: 0, x: new Float32Array(0), y: new Float32Array(0) },
+    boss: null,
+    pings: [],
+    blinkOn: true,
+  };
 
-    map.draw({
-      localId: 1,
-      players: [
-        { id: 1, x: MAP_SIZE / 2, y: MAP_SIZE / 2, hp: 10 },
-        { id: 2, x: 0, y: 0, hp: 10 },
-      ],
-      enemies: { count: 2, x: new Float32Array([10, 20]), y: new Float32Array([10, 20]) },
-      boss: null,
-      pings: [],
-      blinkOn: true,
+  it('centre le joueur local, le dessine en dernier, et ne montre que son voisinage', () => {
+    const { canvas, calls } = toile();
+    new Minimap(canvas).draw({
+      ...base,
+      players: [...base.players, { id: 2, x: milieu + 100, y: milieu, hp: 10 }],
+      enemies: {
+        count: 2,
+        x: Float32Array.of(milieu + 50, milieu + VIEW_RADIUS + 10),
+        y: Float32Array.of(milieu, milieu),
+      },
     });
+    // Un ennemi sur deux : l'autre est hors du voisinage.
+    expect(calls.filter((c) => c.w === 2)).toHaveLength(1);
+    const formes = calls.filter((c) => c.w === 0);
+    expect(formes.map((c) => c.style)).toEqual([playerColor(2), playerColor(1)]);
+    // Le mien au centre, a la demi-taille de sa forme pres.
+    expect(formes[1]?.x).toBeCloseTo(50 - 12 * 0.78, 5);
+  });
 
-    // fond + 2 ennemis + 1 allie + contour + local
-    expect(calls).toHaveLength(6);
-    expect(calls.filter((c) => c.w === 1)).toHaveLength(2);
-    const [outline, local] = calls.slice(-2);
-    expect(outline).toEqual({ style: '#ffffff', x: 47, y: 47, w: 7, h: 7 });
-    expect(local).toEqual({ style: playerColor(1), x: 48, y: 48, w: 5, h: 5 });
-    expect(calls[3]?.w).toBe(3); // l allie, plus petit
+  it('un allie hors du voisinage se colle au bord, dans sa direction', () => {
+    const { canvas, calls } = toile();
+    new Minimap(canvas).draw({
+      ...base,
+      players: [...base.players, { id: 3, x: milieu + 5 * VIEW_RADIUS, y: milieu, hp: 10 }],
+    });
+    const allie = calls.find((c) => c.style === playerColor(3));
+    expect(allie?.x).toBeGreaterThan(70);
+    expect(allie?.x).toBeLessThan(100);
   });
 
   it('reste muet sans contexte 2D (jsdom)', () => {
@@ -66,60 +123,23 @@ describe('mini-carte', () => {
     ).not.toThrow();
   });
 
-  it('un ping clignote : un carre de 5 px de la couleur du joueur, seulement sur la phase allumee', () => {
-    const calls: { style: string; x: number; y: number; w: number; h: number }[] = [];
-    const ctx = {
-      fillStyle: '',
-      fillRect(x: number, y: number, w: number, h: number) {
-        calls.push({ style: this.fillStyle, x, y, w, h });
-      },
-    };
-    const canvas = {
-      width: 100,
-      height: 100,
-      getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
+  it('un ping clignote a la couleur du joueur, seulement sur la phase allumee', () => {
+    const { canvas, calls } = toile();
     const map = new Minimap(canvas);
-    const base = {
-      localId: 1,
-      players: [],
-      enemies: { count: 0, x: new Float32Array(0), y: new Float32Array(0) },
-      boss: null,
-      pings: [{ playerId: 3, x: MAP_SIZE / 2, y: MAP_SIZE / 2 }],
-    };
-    map.draw({ ...base, blinkOn: true });
-    expect(calls.filter((c) => c.style === playerColor(3) && c.w === 5)).toHaveLength(1);
+    const ping = { ...base, pings: [{ playerId: 3, x: milieu, y: milieu }] };
+    map.draw({ ...ping, blinkOn: true });
+    expect(calls.filter((c) => c.style === playerColor(3) && c.w === 7)).toHaveLength(1);
     calls.length = 0;
-    map.draw({ ...base, blinkOn: false });
-    expect(calls.filter((c) => c.style === playerColor(3) && c.w === 5)).toHaveLength(0);
+    map.draw({ ...ping, blinkOn: false });
+    expect(calls.filter((c) => c.style === playerColor(3))).toHaveLength(0);
   });
 
-  it('etape 11 : le porteur, un point or de 6 px, sous les joueurs ; rien sans porteur', () => {
-    const calls: { style: string; x: number; y: number; w: number; h: number }[] = [];
-    const ctx = {
-      fillStyle: '',
-      fillRect(x: number, y: number, w: number, h: number) {
-        calls.push({ style: this.fillStyle, x, y, w, h });
-      },
-    };
-    const canvas = {
-      width: 100,
-      height: 100,
-      getContext: () => ctx,
-    } as unknown as HTMLCanvasElement;
+  it('etape 11 : le porteur, un point or, sous les joueurs ; rien sans porteur', () => {
+    const { canvas, calls } = toile();
     const map = new Minimap(canvas);
-    const base = {
-      localId: 1,
-      players: [{ id: 1, x: 0, y: 0, hp: 10 }],
-      enemies: { count: 0, x: new Float32Array(0), y: new Float32Array(0) },
-      boss: null,
-      pings: [],
-      blinkOn: true,
-    };
-    map.draw({ ...base, porteur: { x: MAP_SIZE / 2, y: MAP_SIZE / 2 } });
+    map.draw({ ...base, porteur: { x: milieu, y: milieu } });
     const or = calls.findIndex((c) => c.style === '#f5c542');
-    expect(calls[or]).toEqual({ style: '#f5c542', x: 47, y: 47, w: 6, h: 6 });
-    // Sous les joueurs : le joueur local est dessine APRES.
+    expect(calls[or]).toEqual({ style: '#f5c542', x: 46, y: 46, w: 8, h: 8 });
     expect(calls.findIndex((c) => c.style === playerColor(1))).toBeGreaterThan(or);
     calls.length = 0;
     map.draw({ ...base, porteur: null });

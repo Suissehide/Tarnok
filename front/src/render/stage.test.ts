@@ -369,10 +369,10 @@ describe('Stage.composeWorld — chaque calque attache ET charge', () => {
     const world = new Container();
     new Stage().composeWorld(world);
 
-    // Seize calques (voir le test suivant pour la liste), plus les joueurs et
+    // Douze calques (voir le test suivant pour la liste), plus les joueurs et
     // leurs fantomes inseres au-dessus du noir, plus les ombres du mortier
     // posees au sol sous la horde : un calque oublie est un calque invisible.
-    expect(world.children).toHaveLength(19);
+    expect(world.children).toHaveLength(15);
   });
 
   it('la secousse deplace le monde, jamais le calque ecran des fleches de bord', () => {
@@ -389,9 +389,8 @@ describe('Stage.composeWorld — chaque calque attache ET charge', () => {
     const stage = new Stage();
     stage.composeWorld(new Container());
 
-    // Dans l'ordre d'affichage : zones, couloir de charge, verbes, comportements,
-    // anneaux, orbes, HORDE, ondes et frappes, projectiles, chaine de Foudre,
-    // flashs d'impact, flashs de reaction, barre du boss, obscurite (etape 16),
+    // Dans l'ordre d'affichage : effets au sol, couloir de charge, comportements,
+    // anneaux, orbes, HORDE, projectiles, effets debout, barre du boss, obscurite (etape 16),
     // pings, chiffres.
     // Seule la horde reste `false` — son atlas se fetch, et `init` le charge a
     // part avec son propre rattrapage d'echec.
@@ -401,11 +400,7 @@ describe('Stage.composeWorld — chaque calque attache ET charge', () => {
       true,
       true,
       true,
-      true,
       false,
-      true,
-      true,
-      true,
       true,
       true,
       true,
@@ -419,10 +414,6 @@ describe('Stage.composeWorld — chaque calque attache ET charge', () => {
     // La moitie basse de la mutation : sans elle, un `layersLoaded` qui
     // rendrait `true` partout passerait le test precedent sans rien garder.
     expect(new Stage().layersLoaded).toEqual([
-      false,
-      false,
-      false,
-      false,
       false,
       false,
       false,

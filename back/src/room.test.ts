@@ -1,7 +1,9 @@
 import { ABILITY_COOLDOWN_TICKS, VERB_IDS } from '@shared/abilities';
 import {
   ARCHETYPES,
+  archetypeIdOf,
   BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   BOSS_HP_PER_PLAYER,
   HEAVY_ARMOR,
   HEAVY_HP,
@@ -12,10 +14,16 @@ import {
   PROIE_HP,
 } from '@shared/archetypes';
 import {
+  ATTACK,
+  ATTACKS,
   BOSS_CHARGE_COOLDOWN_TICKS,
   BOSS_CHARGE_DAMAGE,
   type BossCharge,
   chargePointAt,
+  FROST_SPEED_FACTOR,
+  FROST_TICKS,
+  PACK_BASE,
+  PACK_PER_PLAYER,
 } from '@shared/boss';
 import { applicationsOf, CARD, type Card } from '@shared/cards';
 import {
@@ -3419,7 +3427,7 @@ describe('le compteur de Synergie (etape 5a, tache 8)', () => {
       room.step(DT);
       reactions.push(...room.drainReactions());
     }
-    return { synergie: synergyOf(room), reactions };
+    return { synergie: synergyOf(room), reactions, facts: room.runFacts };
   }
 
   /** Une reaction sans son bit de charge : ce qui doit etre identique des deux cotes. */
@@ -3495,12 +3503,15 @@ describe('le compteur de Synergie (etape 5a, tache 8)', () => {
     // un compteur qu'on aurait oublie de remettre a zero.
     // Une reaction par recharge au plus sur la cible unique du decor.
     const assezDeReactions = (SYNERGY_MAX + 3) * REACTION_COOLDOWN_TICKS;
-    const { synergie, reactions } = scene(2, assezDeReactions);
+    const { synergie, reactions, facts } = scene(2, assezDeReactions);
 
     // Le decor a produit STRICTEMENT plus de charges que le plafond : sans ce
     // compte, un plafond jamais atteint se lirait comme un plafond respecte.
     expect(reactions.filter((r) => r.synergyCharge).length).toBeGreaterThan(SYNERGY_MAX);
     expect(synergie).toBe(SYNERGY_MAX);
+    // Le compte des defis, lui, ne plafonne pas.
+    expect(facts.shared).toBe(reactions.filter((r) => r.synergyCharge).length);
+    expect(facts.pairs).toBe(new Set(reactions.map((r) => r.pair)).size);
 
     // ⚠️ Et le bit continue de dire vrai une fois la barre pleine : il annonce
     // la COMPARAISON — deux joueurs differents — pas le mouvement de la jauge.
@@ -3748,12 +3759,15 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     // --- 6. Le boss suit la meme echelle de niveau, par `bossHp`, et pas le
     // palier : un boss de palier 1 au niveau 2 porte `bossHp(2, 1)`.
     let pvBoss1: { poses: number; archetype: number } | null = null;
-    for (let t = 0; t < 60 * TICK_HZ && pvBoss1 === null; t++) {
+    for (let t = 0; t < 4 * 60 * TICK_HZ && pvBoss1 === null; t++) {
+      if (room.portalOpen) {
+        room.setVote(1, VOTE_CHOICE.STAY);
+      }
       room.step(DT);
       for (const o of room.drainWaveOrders()) {
         // Par l'ARCHETYPE, pas par `count === 1` : au niveau 2, une escorte
         // de colosse (`countFactor` 0,15) sort aussi en ordre d'un seul.
-        if (o.archetype === BOSS_ARCHETYPE) {
+        if (BOSS_ARCHETYPES.includes(o.archetype)) {
           pvBoss1 = pvALApparition(room, o);
         }
       }
@@ -3775,9 +3789,12 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     const ancre = positionOf(room, 1);
     const boss = (): number[] =>
       Array.from({ length: room.horde.count }, (_, i) => i)
-        .filter((i) => room.horde.archetype[i] === BOSS_ARCHETYPE)
+        .filter((i) => BOSS_ARCHETYPES.includes(room.horde.archetype[i] ?? -1))
         .map((i) => room.horde.entityIdAt(i));
-    for (let t = 0; t < 3 * 60 * TICK_HZ && boss().length < 2; t++) {
+    for (let t = 0; t < 5 * 60 * TICK_HZ && boss().length < 2; t++) {
+      if (room.portalOpen) {
+        room.setVote(1, VOTE_CHOICE.STAY);
+      }
       // Les boss gardes, loin du joueur ; tout le reste dehors.
       const vivants = boss();
       viderSauf(room, vivants);
@@ -4009,12 +4026,12 @@ describe('le boss vit dans la horde (etape 6a, tache 3)', () => {
 
     expect(ordreBoss).not.toBeNull();
     expect(ordreBoss?.count).toBe(1);
-    expect(ordreBoss?.archetype).toBe(BOSS_ARCHETYPE);
+    expect(BOSS_ARCHETYPES).toContain(ordreBoss?.archetype);
     // Le decor a bien produit les DEUX cas : sans vagues ordinaires avant lui,
     // « le boss a l'archetype de boss » se lirait aussi bien avec un
     // generateur qui ne sait plus produire que des boss.
     expect(ordinaires.length).toBeGreaterThanOrEqual(WAVES_PER_PALIER);
-    expect(ordinaires.every((o) => o.archetype !== BOSS_ARCHETYPE)).toBe(true);
+    expect(ordinaires.every((o) => !BOSS_ARCHETYPES.includes(o.archetype))).toBe(true);
     expect(ordinaires.every((o) => o.count > 1)).toBe(true);
   }, 30_000);
 });
@@ -4297,7 +4314,7 @@ describe('la vie du boss voyage dans le snapshot (etape 6a, tache 4)', () => {
  */
 describe('le boss charge (etape 6a, tache 5 bis)', () => {
   /** Fait tourner le salon jusqu'a ce qu'un boss existe, en balayant la horde. */
-  function jusquAuBoss(room: Room): number {
+  function jusquAuBoss(room: Room, archetype = BOSS_ARCHETYPE): number {
     for (let t = 0; t < 120 * TICK_HZ && room.bossEntityId === null; t++) {
       room.step(DT);
       room.drainWaveOrders();
@@ -4315,6 +4332,8 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     }
     const bossId = room.bossEntityId;
     expect(bossId).not.toBeNull();
+    // Le TROLL, quel que soit le tirage : c'est lui qui charge.
+    room.horde.archetype[room.horde.slotOf(bossId ?? -1)] = archetype;
     return bossId ?? -1;
   }
 
@@ -4495,6 +4514,124 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     expect(seconde.degats).toBe(BOSS_CHARGE_DAMAGE);
     expect(seconde.charge.windupTick).toBeGreaterThan(premiere.charge.endTick);
   }, 60_000);
+
+  /** Tient le boss a `distance` px du joueur, sur une case libre, et joue `ticks` ticks. */
+  function jouer(room: Room, bossId: number, distance: number, ticks: number): BossCharge[] {
+    const ancre = positionOf(room, 1);
+    const annonces: BossCharge[] = [];
+    for (let t = 0; t < ticks; t++) {
+      if (room.bossCharge === null || room.tick > room.bossCharge.endTick) {
+        const slot = room.horde.slotOf(bossId);
+        room.horde.x[slot] = ancre.x + distance;
+        room.horde.y[slot] = ancre.y;
+      }
+      seulLeBoss(room, bossId);
+      room.step(DT);
+      room.drainWaveOrders();
+      annonces.push(...room.drainBossCharges());
+    }
+    return annonces;
+  }
+
+  it('le troll alterne charge et frappe de pres, et ne frappe pas dans le vide de loin', () => {
+    const pres = new Room(0xc0de_5b15);
+    pres.join(1);
+    const genres = jouer(pres, jusquAuBoss(pres), 150, 12 * TICK_HZ).map((c) => c.kind);
+    expect(genres.slice(0, 3)).toEqual([ATTACK.CHARGE, ATTACK.FRAPPE, ATTACK.CHARGE]);
+
+    const loin = new Room(0xc0de_5b15);
+    loin.join(1);
+    const deLoin = jouer(loin, jusquAuBoss(loin), 700, 12 * TICK_HZ).map((c) => c.kind);
+    expect(deLoin.length).toBeGreaterThan(1);
+    expect(new Set(deLoin)).toEqual(new Set([ATTACK.CHARGE]));
+  }, 60_000);
+
+  it('ne charge pas a travers une falaise : il marche, il n annonce rien', () => {
+    const room = new Room(0xc0de_5b15);
+    room.join(1);
+    const bossId = jusquAuBoss(room);
+    const ancre = positionOf(room, 1);
+    // Un point libre, hors de portee de la frappe, dont la ligne au joueur est coupee.
+    const horde = room.horde;
+    let mur: { x: number; y: number } | null = null;
+    for (let r = 400; r < 2000 && !mur; r += 60) {
+      for (let a = 0; a < 6.28 && !mur; a += 0.1) {
+        const p = { x: ancre.x + Math.cos(a) * r, y: ancre.y + Math.sin(a) * r };
+        mur = horde.laneIsFree(p.x, p.y, ancre.x, ancre.y) ? null : p;
+      }
+    }
+    expect(mur).not.toBeNull();
+    for (let t = 0; t < 6 * TICK_HZ; t++) {
+      const slot = horde.slotOf(bossId);
+      horde.x[slot] = mur?.x ?? 0;
+      horde.y[slot] = mur?.y ?? 0;
+      seulLeBoss(room, bossId);
+      room.step(DT);
+      room.drainWaveOrders();
+      expect(room.drainBossCharges()).toEqual([]);
+    }
+  }, 60_000);
+
+  it('la frappe du minotaure blesse une fois, puis le sol gele ralentit le joueur', () => {
+    const room = new Room(0xc0de_5b15);
+    room.join(1);
+    const bossId = jusquAuBoss(room, archetypeIdOf('minotaur'));
+    let charge: BossCharge | null = null;
+    for (let t = 0; t < 5 * TICK_HZ && charge === null; t++) {
+      charge = jouer(room, bossId, 150, 1)[0] ?? null;
+    }
+    expect(charge?.kind).toBe(ATTACK.GIVRE);
+    if (!charge) {
+      return;
+    }
+    const pv = hpOf(room, 1);
+    jouer(room, bossId, 150, ATTACKS[ATTACK.GIVRE]?.windup ?? 0);
+    expect(hpOf(room, 1), 'rien pendant le chargement').toBe(pv);
+    jouer(room, bossId, 150, 5);
+    expect(hpOf(room, 1)).toBe(pv - (ATTACKS[ATTACK.GIVRE]?.damage ?? 0));
+
+    // La meme marche, sur la glace puis une fois qu'elle a fondu.
+    let seq = 0;
+    const pas = (): number => {
+      const a = positionOf(room, 1);
+      room.applyInput(1, ++seq, 0, 127, 0, 0);
+      jouer(room, bossId, 600, 6);
+      const b = positionOf(room, 1);
+      room.debugPlace(1, a.x, a.y);
+      room.applyInput(1, ++seq, 0, 0, 0, 0);
+      return Math.hypot(b.x - a.x, b.y - a.y);
+    };
+    const surGlace = pas();
+    while (room.tick <= charge.endTick + FROST_TICKS) {
+      jouer(room, bossId, 600, 1);
+    }
+    const surSol = pas();
+    expect(surSol).toBeGreaterThan(0);
+    expect(surGlace / surSol).toBeCloseTo(FROST_SPEED_FACTOR, 1);
+  }, 60_000);
+
+  it("l'appel de l'ours fait naitre sa meute, une fois, par un ordre de vague", () => {
+    const room = new Room(0xc0de_5b15);
+    room.join(1);
+    const bossId = jusquAuBoss(room, archetypeIdOf('bear'));
+    // A portee d'appel.
+    const ancre = positionOf(room, 1);
+    room.horde.x[room.horde.slotOf(bossId)] = ancre.x + 150;
+    room.horde.y[room.horde.slotOf(bossId)] = ancre.y;
+    const nes: WaveOrder[] = [];
+    let appel: BossCharge | null = null;
+    for (let t = 0; t < 5 * TICK_HZ; t++) {
+      seulLeBoss(room, bossId);
+      room.step(DT);
+      appel ??= room.drainBossCharges()[0] ?? null;
+      nes.push(
+        ...room.drainWaveOrders().filter((o) => o.spawnTick === (appel?.startTick ?? 0) + 1),
+      );
+    }
+    expect(appel?.kind).toBe(ATTACK.APPEL);
+    expect(nes).toHaveLength(1);
+    expect(nes[0]?.count).toBe(PACK_BASE + PACK_PER_PLAYER);
+  }, 60_000);
 });
 
 /**
@@ -4538,7 +4675,10 @@ describe("l'or non securise (etape 6a, tache 6)", () => {
    */
   function tuerLeBoss(room: Room): number {
     const k = room.palier;
-    for (let t = 0; t < 90 * TICK_HZ && room.bossEntityId === null; t++) {
+    for (let t = 0; t < 4 * 60 * TICK_HZ && room.bossEntityId === null; t++) {
+      if (room.portalOpen) {
+        room.setVote(1, VOTE_CHOICE.STAY);
+      }
       seulLeBoss(room);
       room.step(DT);
       room.drainWaveOrders();
@@ -5098,6 +5238,13 @@ describe("le portail s'ouvre toutes les PORTAL_EVERY_WAVES vagues (etape 6a, tac
     // ci-dessous, une extraction qui viderait la cagnotte passerait.
     expect(WIPE_GOLD_KEPT).toBeLessThan(1);
     expect(room.gold).toBe(cagnotte);
+    expect(room.runFacts).toMatchObject({
+      extracted: true,
+      gold: cagnotte,
+      stays: 0,
+      players: 1,
+      ticks: fin?.survivedTicks,
+    });
 
     // ⚠️ **Une seule fin de run**, et le monde s'arrete pour de bon : c'est le
     // garde de tete de `step`.
@@ -5136,6 +5283,7 @@ describe("le portail s'ouvre toutes les PORTAL_EVERY_WAVES vagues (etape 6a, tac
     ]);
     expect(room.gold).toBe(apresLePremier);
     expect(room.extractMultiplier).toBe(1 + EXTRACT_MULTIPLIER_STEP);
+    expect(room.runFacts).toMatchObject({ stays: 1, extracted: false, gold: 0 });
     // La run continue : aucune fin, et le portail s'est referme.
     expect(room.drainRunOver()).toBeNull();
     expect(room.portalOpen).toBe(false);
@@ -6798,7 +6946,7 @@ describe('etape 16 : les quatre evenements dans le salon', () => {
 });
 
 describe('le mort n est pas un leurre invulnerable', () => {
-  it('un mort ne bouge plus, meme avec une entree de mouvement', () => {
+  it('un fantome marche, a la vitesse d un vivant', () => {
     const room = new Room(0x0d_ea_0001);
     room.join(1);
     room.join(2); // un vivant : la run continue, `step` ne revient pas en tete
@@ -6809,7 +6957,7 @@ describe('le mort n est pas un leurre invulnerable', () => {
     for (let i = 0; i < 10; i++) {
       room.step(DT);
     }
-    expect(positionOf(room, 1)).toEqual(avant);
+    expect(positionOf(room, 1).x - avant.x).toBeCloseTo((PLAYER_SPEED * 10) / TICK_HZ, -1);
   });
 
   it('un mort ne tient pas l etalage ouvert : le vivant seul referme la fenetre', () => {

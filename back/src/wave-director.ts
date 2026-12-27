@@ -1,15 +1,22 @@
 import {
   archetypeOf,
-  BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   PORTEUR_ARCHETYPE,
   ROLES,
   type Role,
   STEP2_ARCHETYPES,
 } from '@shared/archetypes';
-import { MAX_ENTITIES, TICK_HZ, WAVES_PER_PALIER } from '@shared/constants';
+import { MAP_SIZE, MAX_ENTITIES, TICK_HZ, WAVES_PER_PALIER } from '@shared/constants';
 import { waveCountScale } from '@shared/paliers';
 import { makeRandom } from '@shared/random';
-import { FORMATION, type WaveOrder } from '@shared/waves';
+import {
+  columnHeading,
+  FORMATION,
+  type FormationId,
+  formationPositions,
+  type ObstacleField,
+  type WaveOrder,
+} from '@shared/waves';
 
 /**
  * Decide quand une vague sort, et avec quels parametres. Les vagues sont
@@ -80,19 +87,112 @@ export function playerShare(players: number): number {
 }
 
 /**
- * Les formations tirables.
+ * La formation du boss, et celle de repli des vagues ordinaires, dont chaque
+ * monstre a sinon la sienne (`FORMATION_OF`).
  *
- * ⚠️ **L'ENCERCLEMENT EST LA REGLE** : les monstres arrivent autour du joueur,
- * pas en pack d'un seul cote (ce qui reduit aussi les collisions).
- * `FORMATION.RING` ne le fait pas : c'est un PETIT anneau autour de l'ancre.
- * Les autres formations restent definies et decodables ; remettre de la
- * variete ne demande que de rallonger cette liste.
+ * `FORMATION.RING` n'encercle pas : c'est un PETIT anneau autour de l'ancre.
  *
  * ⚠️ **Le tirage reste consomme** meme sur une liste d'un seul element : le
  * flux du generateur ne doit pas se decaler, le test de determinisme du
  * directeur le verrouille.
  */
 const FORMATION_POOL = [FORMATION.ENCIRCLE];
+
+/**
+ * La formation propre a chaque monstre, par nom d'archetype : elle se lit comme
+ * une signature. Absent d'ici : l'encerclement.
+ */
+export const FORMATION_OF: Readonly<Record<string, FormationId>> = {
+  // En colonne : ceux qui marchent au pas, et arrivent en file.
+  skull: FORMATION.COLUMN,
+  'paddle-shark': FORMATION.COLUMN,
+  snake: FORMATION.COLUMN,
+  gnoll: FORMATION.COLUMN,
+  // En grappes : les meutes, et ceux qui valent par leurs voisins (morts a
+  // relever, explosions en chaine, aura).
+  spider: FORMATION.CLUSTER,
+  'giant-bat': FORMATION.CLUSTER,
+  'torch-goblin': FORMATION.CLUSTER,
+  'bomb-fish': FORMATION.CLUSTER,
+  'hex-shaman': FORMATION.CLUSTER,
+  // Tout autour : la maree, les voleurs, les feux croises, les gardiens.
+  gnome: FORMATION.ENCIRCLE,
+  thief: FORMATION.ENCIRCLE,
+  'slingshot-gnome': FORMATION.ENCIRCLE,
+  'harpoon-shark': FORMATION.ENCIRCLE,
+  lizard: FORMATION.ENCIRCLE,
+};
+
+/**
+ * Distance entre le joueur vise et l'ancre d'une colonne ou de grappes.
+ *
+ * ⚠️ **Ces formations s'etalent AUTOUR de leur ancre** : ancrees sur le joueur
+ * comme l'encerclement, elles naitraient dans ses jambes.
+ */
+const APPROACH_DISTANCE = 2100;
+
+/**
+ * Aucun monstre d'une colonne ou d'une grappe ne nait plus pres d'un joueur :
+ * hors de l'ecran, meme en 2560 px de large (le monde s'affiche a l'echelle 1).
+ */
+export const APPROACH_MIN_DISTANCE = 1300;
+
+/**
+ * Part de la vague qui doit naitre sur la terre ferme. En dessous, les noyes
+ * seraient tous ramenes sur les memes cellules de la cote.
+ */
+const APPROACH_MIN_LAND = 0.7;
+
+/** Les cotes essayes, en huitiemes de tour : d'abord dans l'axe de la colonne. */
+const APPROACH_SIDES = [0, 4, 2, 6, 1, 5, 3, 7];
+
+/**
+ * L'ancre d'une colonne ou de grappes, sur un cote du joueur vise, ou `null` si
+ * aucun cote ne convient (mer, bord de carte, coequipier trop pres).
+ *
+ * ⚠️ **Aucun tirage** : le cote se derive de la graine de l'ordre, comme l'axe de
+ * la colonne (`columnHeading`), qui pointe donc vers le joueur.
+ */
+function approachAnchor(
+  order: WaveOrder,
+  playerX: readonly number[],
+  playerY: readonly number[],
+  ground?: ObstacleField,
+): { anchorX: number; anchorY: number } | null {
+  const xs = new Float32Array(order.count);
+  const ys = new Float32Array(order.count);
+  for (const side of APPROACH_SIDES) {
+    const angle = columnHeading(order.seed) + (side * Math.PI) / 4;
+    const anchorX = Math.round(order.anchorX + Math.cos(angle) * APPROACH_DISTANCE);
+    const anchorY = Math.round(order.anchorY + Math.sin(angle) * APPROACH_DISTANCE);
+    if (anchorX < 0 || anchorX > MAP_SIZE || anchorY < 0 || anchorY > MAP_SIZE) {
+      continue;
+    }
+    formationPositions({ ...order, anchorX, anchorY }, xs, ys);
+    let land = 0;
+    let near = false;
+    for (let i = 0; i < order.count && !near; i++) {
+      const x = xs[i] ?? 0;
+      const y = ys[i] ?? 0;
+      near = playerX.some(
+        (px, p) => Math.hypot(px - x, (playerY[p] ?? 0) - y) < APPROACH_MIN_DISTANCE,
+      );
+      if (!ground || ground.blocked[cellOf(ground, x, y)] !== 1) {
+        land++;
+      }
+    }
+    if (!near && land >= order.count * APPROACH_MIN_LAND) {
+      return { anchorX, anchorY };
+    }
+  }
+  return null;
+}
+
+function cellOf(ground: ObstacleField, x: number, y: number): number {
+  const cx = Math.min(ground.cols - 1, Math.floor(x / ground.cellSize));
+  const cy = Math.min(ground.rows - 1, Math.floor(y / ground.cellSize));
+  return cy * ground.cols + cx;
+}
 
 /** Les archetypes tirables, ranges par role (`ROLES`). */
 const POOLS: Readonly<Record<Role, readonly number[]>> = {
@@ -200,6 +300,19 @@ export const WAVE_CYCLE: readonly Slot[] = [
 const BOSS_WAVE_COUNT = 1;
 
 /**
+ * Vagues ordinaires entre deux boss, tirees a chaque boss : 78, 102 ou 126 s
+ * d'un boss au suivant. Le premier vient apres `WAVES_PER_PALIER`.
+ *
+ * ⚠️ **Au-dessus des 65 s qu'une equipe met a tuer un boss** (mediane de
+ * `bench/boss.bench.ts`) : a un boss toutes les 30 s, ils s'empilaient, et seul
+ * le plus ancien attaque.
+ *
+ * ⚠️ **Des multiples de `WAVE_CYCLE.length`** : le repit vient toujours juste
+ * avant le boss.
+ */
+export const BOSS_GAP_WAVES: readonly number[] = [12, 16, 20];
+
+/**
  * Le porteur de coffre : demande a la 2e vague (groupe) de chaque palier, boss
  * compris dans le compte des vagues.
  */
@@ -252,6 +365,11 @@ export class WaveDirector {
    * tick : c'est ce qui rend le rythme elastique.
    */
   #palier = 0;
+
+  /** Vagues ordinaires a passer avant le prochain boss. */
+  #bossGap = WAVES_PER_PALIER;
+  /** Rang du dernier boss dans `BOSS_ARCHETYPES`, `-1` avant le premier. */
+  #lastBoss = -1;
 
   /** Vagues ordinaires emises depuis le dernier boss demande. */
   #wavesInPalier = 0;
@@ -311,7 +429,7 @@ export class WaveDirector {
    * depuis un second chemin de mort : le rejeu client en depend.
    */
   bossDefeated(): void {
-    // Pas de verrou : un boss vient tous les `WAVES_PER_PALIER` vagues, qu'un
+    // Pas de verrou : un boss vient toutes les `#bossGap` vagues, qu'un
     // autre vive ou non, et CHAQUE boss abattu fait monter le palier.
     this.#palier++;
     this.#wavesSincePalier = 0;
@@ -325,7 +443,7 @@ export class WaveDirector {
    * palier.
    */
   bossMissing(): void {
-    this.#wavesInPalier = WAVES_PER_PALIER;
+    this.#wavesInPalier = this.#bossGap;
   }
 
   /**
@@ -401,6 +519,16 @@ export class WaveDirector {
   }
 
   /**
+   * Le prochain boss, jamais deux fois le meme de suite. ⚠️ **DERIVE de la
+   * graine de l'ordre**, comme `#bossGap` : aucun tirage de plus dans `#rng`.
+   */
+  #nextBoss(seed: number): number {
+    const n = BOSS_ARCHETYPES.length;
+    this.#lastBoss = this.#lastBoss < 0 ? seed % n : (this.#lastBoss + 1 + (seed % (n - 1))) % n;
+    return BOSS_ARCHETYPES[this.#lastBoss] ?? 0;
+  }
+
+  /**
    * Un `waveId` neuf, hors du cycle : les petits d'un diviseur, les morts d'un
    * necromancien. Meme compteur que les vagues, donc jamais deux fois le meme.
    */
@@ -429,9 +557,10 @@ export class WaveDirector {
 
   /**
    * Rend la vague due a ce tick — un GROUPE d'ordres, principal puis escorte,
-   * tous au meme tick et a la meme ancre — ou `[]`. `level` : le niveau de
-   * l'equipe, qui fait monter la rampe (`waveCountBounds`) ; le nombre de
-   * joueurs en fixe la part (`playerShare`).
+   * tous au meme tick et autour du meme joueur, chacun dans la formation de son
+   * monstre — ou `[]`. `level` : le niveau de l'equipe, qui fait monter la rampe
+   * (`waveCountBounds`) ; le nombre de joueurs en fixe la part (`playerShare`).
+   * `ground` : le decor, pour ne pas faire venir une colonne de la mer.
    *
    * ⚠️ **Chaque ordre garde son `waveId` et voyage seul** : un groupe, ce sont
    * deux `WAVE_ORDER` emis au meme tick. Le fil ne change pas ; les clients
@@ -442,6 +571,7 @@ export class WaveDirector {
     playerX: readonly number[],
     playerY: readonly number[],
     level = 1,
+    ground?: ObstacleField,
   ): WaveOrder[] {
     if (tick === 0 || tick % PERIOD_TICKS !== 0 || playerX.length === 0) {
       return [];
@@ -465,14 +595,14 @@ export class WaveDirector {
     const formation = (): number =>
       FORMATION_POOL[Math.floor(this.#rng() * FORMATION_POOL.length)] ?? 0;
 
-    if (this.#wavesInPalier >= WAVES_PER_PALIER) {
+    if (this.#wavesInPalier >= this.#bossGap) {
       // Le boss : un ordre, seul.
       const seed = (this.#rng() * 0xffff_ffff) >>> 0;
       const boss: WaveOrder = {
         waveId: this.#nextWaveId++,
         spawnTick: tick,
         seed,
-        archetype: BOSS_ARCHETYPE,
+        archetype: this.#nextBoss(seed),
         formation: formation(),
         anchorX,
         anchorY,
@@ -480,6 +610,7 @@ export class WaveDirector {
       };
       this.#bossWaveId = boss.waveId;
       this.#wavesInPalier = 0;
+      this.#bossGap = BOSS_GAP_WAVES[(seed >>> 8) % BOSS_GAP_WAVES.length] ?? WAVES_PER_PALIER;
       this.#marquerEvenement(boss);
       return this.#avecPorteur([boss], tick, anchorX, anchorY);
     }
@@ -500,7 +631,7 @@ export class WaveDirector {
     const ordre = (role: Role, part: number): WaveOrder => {
       const seed = (this.#rng() * 0xffff_ffff) >>> 0;
       const archetype = pickInRole(this.#rng, role);
-      return {
+      const encerclement: WaveOrder = {
         waveId: this.#nextWaveId++,
         spawnTick: tick,
         seed,
@@ -511,6 +642,13 @@ export class WaveDirector {
         // Le role fait la taille : une nuee deborde, un colosse vient presque seul.
         count: borne(total * part * archetypeOf(archetype).countFactor),
       };
+      const propre = FORMATION_OF[archetypeOf(archetype).name] ?? FORMATION.ENCIRCLE;
+      if (propre === FORMATION.ENCIRCLE) {
+        return encerclement;
+      }
+      const order = { ...encerclement, formation: propre };
+      const ancre = approachAnchor(order, playerX, playerY, ground);
+      return ancre ? { ...order, ...ancre } : encerclement;
     };
 
     const out = [ordre(mainRole, 1 - partEscorte)];

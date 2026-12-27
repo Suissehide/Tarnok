@@ -208,6 +208,11 @@ export class DamageNumberRenderer {
     return this.#container.boundsArea as Rectangle;
   }
 
+  /** Les chiffres se coupent dans les options. */
+  set visible(on: boolean) {
+    this.#container.visible = on;
+  }
+
   attach(parent: Container): void {
     parent.addChild(this.#container);
   }

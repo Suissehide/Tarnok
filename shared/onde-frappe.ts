@@ -27,7 +27,12 @@ export interface Onde {
   readonly element: number;
   /** Le tireur : c'est lui que la marque retient. */
   readonly by: number;
+  /** Part de chaque coup rendue en poison — `Weapon.venom`. */
+  readonly venom?: number;
 }
+
+/** Ticks entre deux anneaux d'une meme cloche — carte SALVO, passif Volee. */
+export const ONDE_ECHO_TICKS = 8;
 
 /**
  * Rayon de l'onde au tick `tick` : nul a sa naissance (et avant), plafonne a
@@ -67,9 +72,14 @@ export function ondeBand(
   return { inner, outer: ondeRadiusAt(onde, tick) };
 }
 
-/** L'onde vit-elle encore a ce tick (a-t-elle une bande a balayer) ? */
+/** L'onde vit-elle a ce tick (a-t-elle une bande a balayer) ? */
 export function ondeIsAlive(onde: Onde, tick: number): boolean {
   return ondeBand(onde, tick) !== null;
+}
+
+/** Peut-on oublier l'onde a ce tick ? Un anneau pas encore ne se garde. */
+export function ondeIsOver(onde: Onde, tick: number): boolean {
+  return tick >= onde.bornTick && !ondeIsAlive(onde, tick);
 }
 
 /** Ce tick de l'onde frappe-t-il un ennemi a la distance `dist` de son centre ? */
@@ -98,6 +108,8 @@ export interface FrappeImpact {
   readonly damage: number;
   readonly element: number;
   readonly by: number;
+  /** Part du coup rendue en poison — `Weapon.venom`. */
+  readonly venom?: number;
   /** Le tick ou il frappe — `frappeDueTick(tick du tir)`. */
   readonly dueTick: number;
 }

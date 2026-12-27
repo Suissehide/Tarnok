@@ -41,6 +41,7 @@ Des chevaliers, une forge, des hordes. Le détail est dans
 | 17b | La synchro exacte : la horde du client rejoint celle du serveur, 0,000 px de la latence 0 à 3 — **aucun format changé** | 📝 — [spec](docs/specs/2026-11-07-etape-17b-synchro-exacte.md) · [plan](docs/plans/2026-11-07-etape-17b-synchro-exacte.md) · [résultats](docs/plans/2026-11-07-etape-17b-resultats.md) |
 | 18 | La reconnexion avec état complet : grâce de 60 s, `RESYNC` hors tick — **zéro octet de plus par tick** | 📝 — [spec](docs/specs/2026-11-06-etape-18-reconnexion.md) · [plan](docs/plans/2026-11-06-etape-18-reconnexion.md) · [résultats](docs/plans/2026-11-07-etape-18-resultats.md) |
 | 19 | Le pseudo sur le fil, et « rejouer ensemble » sur le même code — **zéro octet de plus par tick** | ✅ — [spec et résultats](docs/plans/2026-11-07-etape-19-pseudo-et-rejouer.md) |
+| — | Défis et records : douze défis qui versent de l'or une fois, les records de chaque compte — **zéro octet de plus sur le fil** | 📝 — [règles et résultats](docs/plans/2026-12-26-defis-et-records.md) |
 | — | Passe interfaces, textures, interactions (6 novembre) | ✅ — [résultats](docs/plans/2026-11-06-passe-interfaces-resultats.md) |
 
 L'or gagné en run, qui survit depuis l'étape 7a, se dépense depuis l'étape 7b : une boutique à

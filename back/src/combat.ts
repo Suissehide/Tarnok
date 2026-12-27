@@ -6,7 +6,7 @@ import {
   SHAMAN_AURA_REDUCTION,
   SHIELD_BLOCK,
 } from '@shared/archetypes';
-import { BOSS_CHARGE_DAMAGE, type BossCharge, chargeHurtsAt } from '@shared/boss';
+import { attackOf, type BossCharge, chargeHurtsAt } from '@shared/boss';
 import { chainTargets } from '@shared/chain';
 import {
   CHAIN_JUMPS,
@@ -29,6 +29,7 @@ import { type Anchor, distanceToSegmentSquared, type Projectiles } from '@shared
 import { packElementPair, packZoneKind, zoneElement } from '@shared/protocol';
 import { REACTION, reactionForPair } from '@shared/reactions';
 import { NEUTRE_MARQUE_AMP } from '@shared/weapons';
+import { type Ground, wallBetween } from '@shared/worldmap';
 import type { ZoneField } from '@shared/zones';
 
 /**
@@ -54,6 +55,8 @@ export interface HurtablePlayer {
   shieldCalmTicks: number;
   /** Fraction des degats absorbee. Absente : 0. Negative (malus) : il encaisse plus. */
   readonly armor?: number;
+  /** Un coup vient de porter — pose ici, lu et remis a `false` par `Room#retaliate`. */
+  struck?: boolean;
 }
 
 /**
@@ -78,6 +81,7 @@ export function hurtPlayer(p: HurtablePlayer, degats: number): void {
   // sinon un joueur grignote sa reserve indefiniment sans jamais retarder sa
   // recharge, et le bouclier devient une reduction de degats permanente.
   p.shieldCalmTicks = 0;
+  p.struck = true;
   const absorbe = Math.min(p.shield, recu);
   p.shield -= absorbe;
   p.hp = Math.max(0, p.hp - (recu - absorbe));
@@ -104,6 +108,7 @@ export interface ContactPlayer {
    * Optionnelle : absente, elle vaut 0 — les tests de contact n'ont rien a poser.
    */
   readonly armor?: number;
+  struck?: boolean;
 }
 
 /**
@@ -656,6 +661,7 @@ function damageInRadius(
   tick: number,
   dead: Set<number>,
   markFilter?: number,
+  venom?: Venom,
 ): void {
   const r2 = radius * radius;
   for (let i = 0; i < horde.count; i++) {
@@ -671,6 +677,33 @@ function damageInRadius(
     // `appliquerDegats` lit la position de CHACUN. Deriver le facteur une fois
     // pour le centre serait plus rapide et faux.
     appliquerDegats(horde, i, damage, zones, tick, dead);
+    poison(horde, i, damage, venom, dead);
+  }
+}
+
+/** Ou verser le poison d'un coup, et quelle part du coup y va. */
+interface Venom {
+  readonly venins: Venins | undefined;
+  readonly part: number;
+}
+
+/**
+ * Le venin d'un coup : une part revient en poison sur la duree. Un mort n'en
+ * recoit pas.
+ */
+function poison(
+  horde: Horde,
+  slot: number,
+  damage: number,
+  venom: Venom | undefined,
+  dead: ReadonlySet<number>,
+): void {
+  if (!venom?.venins || venom.part <= 0) {
+    return;
+  }
+  const id = horde.entityIdAt(slot);
+  if (!dead.has(id)) {
+    venom.venins.add(id, damage * venom.part);
   }
 }
 
@@ -1031,6 +1064,8 @@ export function resolveProjectileDamage(
         zones,
         tick,
         dead,
+        undefined,
+        { venins, part: projectiles.venomAt(slot) },
       );
       // ⚠️ **Et il MARQUE le plus proche** (regle du halo) : le Chaudron a
       // poix ne percute rien en vol, sans cette ligne il ne poserait jamais
@@ -1079,6 +1114,7 @@ export function resolveProjectileDamage(
       // l'amplification du neutre et celle des flaques. Son tirage date de
       // l'EMISSION (`Projectiles.critAt`) : le client a deja affiche le meme.
       const coup = damage * ampNeutre * projectiles.critFactorAt(projectileSlot);
+      const venom = { venins, part: projectiles.venomAt(projectileSlot) };
       const blastRadius = projectiles.blastRadiusAt(projectileSlot);
       if (blastRadius > 0) {
         // ⚠️ **Le centre est l'ennemi PERCUTE, pas le projectile** : `collide`
@@ -1096,6 +1132,8 @@ export function resolveProjectileDamage(
           zones,
           tick,
           dead,
+          undefined,
+          venom,
         );
       } else {
         // Tir simple : chemin DIRECT, pour le cout. `damageInRadius` est en
@@ -1108,6 +1146,7 @@ export function resolveProjectileDamage(
           archetypeOf(horde.archetype[slot] ?? 0).behavior === 'bouclier' &&
           Math.cos(cap) * (horde.vx[slot] ?? 0) + Math.sin(cap) * (horde.vy[slot] ?? 0) < 0;
         appliquerDegats(horde, slot, deFace ? coup * (1 - SHIELD_BLOCK) : coup, zones, tick, dead);
+        poison(horde, slot, coup, venom, dead);
       }
       if (dead.has(entityId)) {
         // ⚠️ **Un ennemi qui meurt (de cet impact ou d'une explosion du meme
@@ -1115,12 +1154,6 @@ export function resolveProjectileDamage(
         // declencherait une reaction sur le mourant. Garde par « un ennemi qui
         // MEURT du meme impact ne reagit pas » (`combat.test.ts`).
         return;
-      }
-      // Le venin (carte d'arme) : une part du coup revient en poison sur la
-      // duree. Un mort n'en recoit pas — le `return` ci-dessus l'a deja ecarte.
-      const venom = projectiles.venomAt(projectileSlot);
-      if (venins && venom > 0) {
-        venins.add(entityId, coup * venom);
       }
       if (element !== ELEMENT.NEUTRE) {
         // Marque, ou reaction si l'ennemi porte un AUTRE element.
@@ -1142,7 +1175,7 @@ export function resolveProjectileDamage(
             cx,
             cy,
             CHAIN_RADIUS,
-            CHAIN_JUMPS,
+            CHAIN_JUMPS + projectiles.chainAt(projectileSlot),
             chainExclude,
           )) {
             const chainedSlot = horde.slotOf(chainedId);
@@ -1192,6 +1225,8 @@ export interface HaloPulse {
   readonly element: number;
   /** Le joueur a qui ce halo appartient — c'est LUI que la marque retient. */
   readonly by: number;
+  /** Part de chaque coup rendue en poison — `Weapon.venom`. */
+  readonly venom?: number;
 }
 
 /**
@@ -1251,13 +1286,25 @@ export function resolveHalos(
   tick: number,
   zones: ZoneField,
   reactions?: Reactions,
+  venins?: Venins,
 ): number[] {
   if (pulses.length === 0) {
     return [];
   }
   const dead = new Set<number>();
   for (const pulse of pulses) {
-    damageInRadius(horde, pulse.x, pulse.y, pulse.radius, pulse.damage, zones, tick, dead);
+    damageInRadius(
+      horde,
+      pulse.x,
+      pulse.y,
+      pulse.radius,
+      pulse.damage,
+      zones,
+      tick,
+      dead,
+      undefined,
+      { venins, part: pulse.venom ?? 0 },
+    );
     marquePlusProche(horde, reactions, pulse, tick, dead);
   }
   if (dead.size === 0) {
@@ -1296,6 +1343,7 @@ export function resolveOndes(
   tick: number,
   zones: ZoneField,
   reactions?: Reactions,
+  venins?: Venins,
 ): number[] {
   if (ondes.length === 0) {
     return [];
@@ -1319,6 +1367,7 @@ export function resolveOndes(
         continue;
       }
       appliquerDegats(horde, i, onde.damage, zones, tick, dead);
+      poison(horde, i, onde.damage, { venins, part: onde.venom ?? 0 }, dead);
       if (d2 < bestDist2 && !dead.has(horde.entityIdAt(i))) {
         bestDist2 = d2;
         bestSlot = i;
@@ -1364,6 +1413,8 @@ export interface BeamPulse {
   readonly damage: number;
   readonly element: number;
   readonly by: number;
+  /** Part de chaque coup rendue en poison — `Weapon.venom`. */
+  readonly venom?: number;
 }
 
 /**
@@ -1381,6 +1432,7 @@ export function resolveBeams(
   tick: number,
   zones: ZoneField,
   reactions?: Reactions,
+  venins?: Venins,
 ): number[] {
   if (beams.length === 0) {
     return [];
@@ -1397,6 +1449,7 @@ export function resolveBeams(
         continue;
       }
       appliquerDegats(horde, i, beam.damage, zones, tick, dead);
+      poison(horde, i, beam.damage, { venins, part: beam.venom ?? 0 }, dead);
       const dx = ex - beam.x;
       const dy = ey - beam.y;
       const d2 = dx * dx + dy * dy;
@@ -1441,7 +1494,11 @@ export function resolveBeams(
  *
  * Modifie `players` EN PLACE (hp, contactInvulnTicks).
  */
-export function resolveContact(players: readonly ContactPlayer[], horde: Horde): void {
+export function resolveContact(
+  players: readonly ContactPlayer[],
+  horde: Horde,
+  ground: Ground | null = null,
+): void {
   const r2 = CONTACT_RADIUS * CONTACT_RADIUS;
   for (const player of players) {
     if (player.hp <= 0) {
@@ -1456,7 +1513,11 @@ export function resolveContact(players: readonly ContactPlayer[], horde: Horde):
     for (let i = 0; i < horde.count; i++) {
       const dx = (horde.x[i] ?? 0) - player.x;
       const dy = (horde.y[i] ?? 0) - player.y;
-      if (dx * dx + dy * dy <= r2) {
+      if (
+        dx * dx + dy * dy <= r2 &&
+        // Une falaise separe les corps : du haut, on ne se fait pas mordre par en bas.
+        !(ground && wallBetween(ground, horde.x[i] ?? 0, horde.y[i] ?? 0, player.x, player.y))
+      ) {
         touched = true;
         break;
       }
@@ -1530,7 +1591,7 @@ export interface ChargeTarget extends ContactPlayer {
  * fenetre de reaction du joueur.
  *
  * ⚠️ **Une seule fois par joueur et par charge**, d'ou `alreadyHit`. Sans
- * elle, un joueur immobile dans le couloir encaisserait `BOSS_CHARGE_DAMAGE` a
+ * elle, un joueur immobile dans le couloir encaisserait ces degats a
  * chaque tick de la traversee : une execution, plus une attaque.
  *
  * ⚠️ **Le corps qui blesse est un DISQUE de diametre `charge.width`, pas le
@@ -1569,7 +1630,7 @@ export function resolveChargeHit(
     if (dx * dx + dy * dy > r2) {
       continue;
     }
-    hurtPlayer(player, BOSS_CHARGE_DAMAGE);
+    hurtPlayer(player, attackOf(charge.kind).damage);
     // Le corps du boss reste sur lui le temps de le traverser : sans ce
     // rearmement, `resolveContact` le blesserait encore au tick suivant.
     player.contactInvulnTicks = CONTACT_INTERVAL_TICKS;

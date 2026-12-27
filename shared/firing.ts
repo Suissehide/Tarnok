@@ -1,6 +1,7 @@
 import { COLOSSUS_HP_STEP, CRIT_CHANCE, CRIT_MULTIPLIER } from './constants';
 import type { Loadout } from './loadout';
 import type { Crit } from './projectiles';
+import { hashRoll } from './random';
 import {
   cooldownWithBonus,
   DAMAGE_PER_UPGRADE,
@@ -24,18 +25,32 @@ import {
 
 /**
  * Les crans d'un aspect pour CE joueur : ceux de l'arme (ses cartes), plus
- * ceux que ses passifs ajoutent a toutes ses armes — Volee (`salvo`) aux
- * seules armes de tir et de frappe, Ampleur (`zone`) a toutes.
+ * ceux que ses passifs ajoutent a toutes ses armes : Volee (`salvo`),
+ * Ampleur (`zone`), Allonge (`range`), Pestilence (`venom`), Rebond
+ * (`bounce`).
  */
 export function weaponUpgrades(loadout: Loadout, weapon: Weapon): (upgrade: number) => number {
-  // La frappe compte ses eclairs dans `projectileCount` : Volee
-  // en ajoute, comme a une salve.
-  const volee = weapon.kind === 'tir' || weapon.kind === 'frappe' ? loadout.bonus('salvo') : 0;
-  const ampleur = loadout.bonus('zone');
-  return (u) =>
-    loadout.upgradesOf(weapon.id, u) +
-    (u === UPGRADE.SALVO ? volee : 0) +
-    (u === UPGRADE.ZONE ? ampleur : 0);
+  return (u) => {
+    const cartes = loadout.upgradesOf(weapon.id, u);
+    switch (u) {
+      case UPGRADE.SALVO:
+        // `projectileCount` compte les projectiles, les eclairs, les rayons ou
+        // les anneaux. Un halo et une invocation n'ont rien a multiplier.
+        return weapon.kind === 'halo' || weapon.kind === 'invocation'
+          ? cartes
+          : cartes + loadout.bonus('salvo');
+      case UPGRADE.ZONE:
+        return cartes + loadout.bonus('zone');
+      case UPGRADE.RANGE:
+        return cartes + loadout.bonus('range');
+      case UPGRADE.VENOM:
+        return cartes + loadout.bonus('venom');
+      case UPGRADE.RICOCHET:
+        return cartes + loadout.bonus('bounce');
+      default:
+        return cartes;
+    }
+  };
 }
 
 /** L'arme telle que CE joueur la tire : `upgradedWeapon` sur `weaponUpgrades`. */
@@ -71,8 +86,13 @@ export function shotDamage(
 ): number {
   const colosse = 1 + loadout.bonus('colossus') * Math.floor(maxHp / COLOSSUS_HP_STEP);
   const cartes = (1 + DAMAGE_PER_UPGRADE) ** loadout.upgradesOf(weapon.id, UPGRADE.DAMAGE);
-  return weapon.damage * (1 + loadout.bonus('damage') + accountDamage) * cartes * colosse;
+  // ⚠️ Plancher : Nuee retranche des degats, et une pile de malus soignerait.
+  const bonus = Math.max(MIN_DAMAGE_FACTOR, 1 + loadout.bonus('damage') + accountDamage);
+  return weapon.damage * bonus * cartes * colosse;
 }
+
+/** Ce qu'il reste au moins des degats d'une arme, malus empiles compris. */
+export const MIN_DAMAGE_FACTOR = 0.25;
 
 /**
  * Le point a `distance` du tireur dans la direction visee.
@@ -109,6 +129,21 @@ export function critOf(loadout: Loadout): Crit {
     chance: Math.min(1, CRIT_CHANCE + loadout.bonus('critChance')),
     multiplier: CRIT_MULTIPLIER + loadout.bonus('critDamage'),
   };
+}
+
+/**
+ * Le facteur critique d'un tir SANS projectile (halo, faisceau, onde, frappe,
+ * invocation) : un seul tirage pour tout le tir, `1` s'il ne crite pas. Un
+ * projectile tire le sien a l'emission (`Projectiles`), donc `1` ici.
+ *
+ * Tirage derive du tick, du tireur et de l'arme : le meme des deux cotes.
+ */
+export function strikeCrit(weapon: Weapon, loadout: Loadout, tick: number, by: number): number {
+  if (weapon.kind === 'tir') {
+    return 1;
+  }
+  const crit = critOf(loadout);
+  return hashRoll(tick, by, weapon.id) < crit.chance ? crit.multiplier : 1;
 }
 
 /**

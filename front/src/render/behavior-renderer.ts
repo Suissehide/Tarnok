@@ -1,5 +1,6 @@
 import {
   archetypeOf,
+  BOSS_ARCHETYPES,
   KAMIKAZE_RADIUS,
   NECRO_RADIUS,
   SHAMAN_AURA_RADIUS,
@@ -430,6 +431,13 @@ export class BehaviorRenderer {
         sp.position.set(t.x, t.y);
         sp.scale.set(0.7);
         sp.rotation = sheet.spin ? 0 : Math.atan2(t.uy, t.ux) + Math.PI / 4;
+      } else if (BOSS_ARCHETYPES.includes(t.archetype)) {
+        // L'eclat de glace d'une salve : un losange allonge dans son sens.
+        const [fx, fy] = [t.ux * SHOT_RADIUS * 2, t.uy * SHOT_RADIUS * 2];
+        const [sx, sy] = [-t.uy * SHOT_RADIUS, t.ux * SHOT_RADIUS];
+        g.poly([t.x + fx, t.y + fy, t.x + sx, t.y + sy, t.x - fx, t.y - fy, t.x - sx, t.y - sy])
+          .fill(0xbfeaff)
+          .stroke({ color: 0x1c4a7a, width: 2 });
       } else {
         g.circle(t.x, t.y, SHOT_RADIUS).fill(0xff4a3d).stroke({ color: 0x1a0f0a, width: 2 });
       }

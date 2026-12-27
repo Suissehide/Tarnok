@@ -1,13 +1,23 @@
+import { ABILITY_COOLDOWN_TICKS } from '@shared/abilities';
 import { CLASSES, classOf, DEFAULT_CLASS_ID, type TraitKind, type VerbKind } from '@shared/classes';
-import { MAX_PLAYERS, NAME_MAX_CHARS } from '@shared/constants';
+import { MAX_PLAYERS, NAME_MAX_CHARS, TICK_HZ } from '@shared/constants';
 import { ELEMENT, ELEMENTS } from '@shared/elements';
 import { type LobbyMessage, NO_WEAPON } from '@shared/protocol';
 import { BASE_WEAPON_ID, startingWeapons, weaponOf } from '@shared/weapons';
 
-import { NEUTRE_HELP } from './combos';
-import { playerColor } from './draft';
+import { COMBO_IDS, NEUTRE_HELP } from './combos';
+import { KIND_HELP, reactionsOf } from './draft';
 import { elementBadge, elementLabel } from './element-icons';
-import { avatar } from './icons';
+import {
+  iconImg,
+  PLAYER_RIBBON,
+  playerIndex,
+  shapeSvg,
+  unitSprite,
+  verbIcon,
+  weaponIcon,
+} from './icons';
+import { coveredCombos, type Team, wheelSvg } from './wheel';
 
 /** Les cases de la salle d'attente, cherchees une fois par `main.ts`. */
 export interface RoomElements {
@@ -19,6 +29,10 @@ export interface RoomElements {
   weapons: HTMLElement;
   start: HTMLButtonElement;
   hint: HTMLElement;
+  /** La roue de l'equipe, son compte, ce qui lui manque. Optionnels : les doubles de test s'en passent. */
+  wheel?: HTMLElement;
+  combos?: HTMLElement;
+  missing?: HTMLElement;
 }
 
 /**
@@ -31,7 +45,7 @@ export type RoomStep = 'classe' | 'arme';
 
 /** Ce que fait le verbe de chaque classe, en une phrase. */
 export const VERB_TEXT: Readonly<Record<VerbKind, string>> = {
-  amorce: 'Pose l’élément de votre arme en zone, sans dégâts.',
+  amorce: 'Marque les monstres de votre élément. Un autre élément dessus : réaction.',
   rempart: 'Pose une zone où les alliés encaissent moins.',
   appat: 'Plante un leurre que les monstres ciblent.',
   relais: 'Se téléporte vers un allié, ou l’attire à soi.',
@@ -87,25 +101,43 @@ export function renderClasses(
       ...CLASSES.map((c) => {
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = 'k k-paperx class-card';
+        card.className = 'k k-ardoise class-card';
         card.dataset.classe = `${c.id}`;
         card.dataset.choisie = c.id === chosen ? 'true' : 'false';
+        card.setAttribute('aria-pressed', `${c.id === chosen}`);
 
+        const inner = document.createElement('span');
+        inner.className = 'in';
+        const frame = document.createElement('span');
+        frame.className = 'case';
+        const img = document.createElement('img');
+        img.src = verbIcon(c.verb);
+        img.alt = '';
+        img.width = 68;
+        img.height = 68;
+        frame.append(img);
+
+        const texte = document.createElement('span');
+        texte.className = 'grow';
         const head = document.createElement('span');
-        head.className = 'flex items-center justify-between gap-[8px]';
+        head.className = 'row class-card__head';
         const name = document.createElement('span');
-        name.className = 'class-card__name f-meta ol';
+        name.className = 'class-card__name ol';
         name.textContent = c.label;
-        head.append(name);
-
+        const recharge = document.createElement('span');
+        recharge.className = 'num class-card__recharge';
+        recharge.textContent = `${ABILITY_COOLDOWN_TICKS[c.verb] / TICK_HZ} s`;
+        head.append(name, recharge);
         const verb = document.createElement('span');
         verb.className = 'class-card__verb';
         verb.textContent = VERB_TEXT[c.verb];
         const trait = document.createElement('span');
         trait.className = 'class-card__trait';
-        trait.textContent = `Trait : ${TRAIT_TEXT[c.trait]}`;
+        trait.textContent = TRAIT_TEXT[c.trait];
 
-        card.append(head, verb, trait);
+        texte.append(head, verb, trait);
+        inner.append(frame, texte);
+        card.append(inner);
         card.addEventListener('click', () => onPick(c.id));
         return card;
       }),
@@ -113,63 +145,139 @@ export function renderClasses(
   );
 }
 
+/** Les tablettes du ratelier : les six elements en deux rangs, les armes neutres en bas. */
+const SHELVES: readonly (readonly number[])[] = [
+  [ELEMENT.BRAISE, ELEMENT.GIVRE, ELEMENT.VIF_ARGENT],
+  [ELEMENT.FOUDRE, ELEMENT.POIX, ELEMENT.CHAUX],
+  [ELEMENT.NEUTRE],
+];
+/** Largeur d'une arme sur sa tablette : l'icone deborde, les armes se chevauchent un peu. */
+const SHELF_SLOT = [68, 76, 84] as const;
+
+/** L'etendard d'un element, accroche au bout de sa rangee. */
+export function banner(elementId: number): HTMLElement {
+  const etd = document.createElement('span');
+  etd.className = 'etd';
+  etd.title = elementLabel(elementId);
+  etd.style.backgroundPosition = `${-56 * elementId}px 0`;
+  etd.append(iconImg(`el-${elementId}`, 36, elementLabel(elementId)));
+  return etd;
+}
+
 /**
- * Etape 2 : les armes, **rangees par element**, chaque famille annoncee par
- * son icone et sa couleur. La dague est la premiere arme neutre : la choisir,
- * c'est ne rien choisir (`NO_WEAPON`).
+ * Etape 2 : le ratelier, **range par element**, chaque famille sous son
+ * etendard. La dague est la premiere arme neutre : la choisir, c'est ne rien
+ * choisir (`NO_WEAPON`). Dessous, le detail d'UNE arme : la regardee, sinon la
+ * choisie — avec les reactions qu'elle ouvrirait a l'equipe (`known`).
  */
 export function renderWeapons(
   root: HTMLElement,
   chosen: number,
   onPick: (weaponId: number) => void,
+  known: ReadonlySet<number> = new Set(),
 ): void {
   const ids = [BASE_WEAPON_ID, ...startingWeapons()];
-  keepFocus(root, 'data-weapon-id', () =>
-    root.replaceChildren(
-      ...ELEMENTS.map((element) => {
-        const row = document.createElement('div');
-        row.className = 'weapon-family';
-        row.dataset.element = `${element.id}`;
-        row.style.setProperty('--tint', `#${element.tint.toString(16).padStart(6, '0')}`);
-        // Une teinte sombre (la Poix) se confond avec le contour sombre : elle
-        // prend un contour clair.
-        const r = (element.tint >> 16) & 0xff;
-        const g = (element.tint >> 8) & 0xff;
-        const b = element.tint & 0xff;
-        row.dataset.dark = 0.299 * r + 0.587 * g + 0.114 * b < 96 ? 'true' : 'false';
-
-        const head = document.createElement('span');
-        head.className = 'weapon-family__head';
-        const label = document.createElement('span');
-        label.className = 'f-meta ol';
-        label.textContent = elementLabel(element.id);
-        head.append(elementBadge(element.id, 32), label);
-
-        const list = document.createElement('span');
-        list.className = 'weapon-family__list';
+  const idOf = (value: number): number => (value === NO_WEAPON ? BASE_WEAPON_ID : value);
+  keepFocus(root, 'data-weapon-id', () => {
+    const rack = document.createElement('div');
+    rack.className = 'meuble m2';
+    const detail = document.createElement('div');
+    detail.className = 'k k-ardoise arme-detail';
+    const show = (id: number): void => {
+      detail.replaceChildren(weaponDetail(id, known));
+    };
+    for (const [k, shelf] of SHELVES.entries()) {
+      const tablette = document.createElement('div');
+      tablette.className = 'tablette';
+      tablette.style.top = `${24 + k * 184}px`;
+      for (const element of ELEMENTS.filter((e) => shelf.includes(e.id)).sort(
+        (a, b) => shelf.indexOf(a.id) - shelf.indexOf(b.id),
+      )) {
+        const lot = document.createElement('div');
+        lot.className = 'lot weapon-family';
+        lot.dataset.element = `${element.id}`;
+        lot.append(banner(element.id));
         for (const id of ids.filter((w) => weaponOf(w).element === element.id)) {
           const value = id === BASE_WEAPON_ID ? NO_WEAPON : id;
           const button = document.createElement('button');
           button.type = 'button';
-          button.className = 'btn btn--tab room-weapon ol';
+          button.className = 'arme room-weapon';
+          button.style.width = `${SHELF_SLOT[k]}px`;
           button.dataset.weaponId = `${value}`;
           button.setAttribute('aria-pressed', value === chosen ? 'true' : 'false');
-          button.textContent = weaponOf(id).name;
+          button.setAttribute('aria-label', weaponOf(id).name);
           button.title = `${weaponOf(id).name} — ${elementLabel(element.id)}`;
+          const img = document.createElement('img');
+          img.src = weaponIcon(id);
+          img.alt = '';
+          button.append(img);
           button.addEventListener('click', () => onPick(value));
-          list.append(button);
+          button.addEventListener('pointerenter', () => show(id));
+          button.addEventListener('focus', () => show(id));
+          button.addEventListener('pointerleave', () => show(idOf(chosen)));
+          lot.append(button);
         }
-        row.append(head, list);
-        if (element.id === ELEMENT.NEUTRE) {
-          const note = document.createElement('span');
-          note.className = 'weapon-family__note';
-          note.textContent = `Ne combine rien : ${NEUTRE_HELP}.`;
-          row.append(note);
-        }
-        return row;
-      }),
-    ),
+        tablette.append(lot);
+      }
+      rack.append(tablette);
+    }
+    show(idOf(chosen));
+    root.replaceChildren(rack, detail);
+  });
+}
+
+/** L'arme regardee : son dessin, ce qu'elle fait, ce qu'elle declencherait. */
+function weaponDetail(id: number, known: ReadonlySet<number>): HTMLElement {
+  const weapon = weaponOf(id);
+  const inner = document.createElement('div');
+  inner.className = 'in row';
+  const img = document.createElement('img');
+  img.src = weaponIcon(id);
+  img.alt = '';
+  img.width = 128;
+  img.height = 128;
+  const texte = document.createElement('div');
+  texte.className = 'grow';
+  const nom = document.createElement('b');
+  nom.className = 'titre ol';
+  nom.textContent = weapon.name;
+  const effet = document.createElement('p');
+  effet.textContent = KIND_HELP[weapon.kind];
+  texte.append(nom, effet);
+  if (weapon.element === ELEMENT.NEUTRE) {
+    const note = document.createElement('span');
+    note.className = 'weapon-family__note';
+    note.textContent = `Ne combine rien : ${NEUTRE_HELP}.`;
+    texte.append(note);
+  } else {
+    texte.append(reactionsOf(weapon.element, known));
+  }
+  inner.append(img, texte);
+  return inner;
+}
+
+/** Les elements que chaque joueur du salon apporte, d'apres son arme de depart. */
+export function lobbyTeam(lobby: LobbyMessage): Team {
+  return new Map(
+    lobby.players.map((p) => {
+      const e = weaponOf(p.weaponId === NO_WEAPON ? BASE_WEAPON_ID : p.weaponId).element;
+      return [p.playerId, new Set(e === ELEMENT.NEUTRE ? [] : [e])];
+    }),
   );
+}
+
+/** « la Poix, la Chaux et le Vif-argent » : ce que personne n'apporte encore. */
+export function missingText(team: Team): string {
+  const known = new Set([...team.values()].flatMap((s) => [...s]));
+  const noms = ELEMENTS.filter((e) => e.id !== ELEMENT.NEUTRE && !known.has(e.id)).map(
+    (e) =>
+      `${e.id === ELEMENT.GIVRE || e.id === ELEMENT.VIF_ARGENT ? 'le' : 'la'} ${elementLabel(e.id)}`,
+  );
+  const dernier = noms.pop();
+  if (dernier === undefined) {
+    return 'Aucun élément ne manque.';
+  }
+  return `Il manque ${noms.length > 0 ? `${noms.join(', ')} et ` : ''}${dernier}.`;
 }
 
 /**
@@ -200,21 +308,19 @@ export function renderRoom(
   const typing = document.activeElement === champ;
 
   const cards: HTMLElement[] = lobby.players.map((p) => {
-    const card = document.createElement('li');
-    card.className = 'k k-banner room-player';
+    const card = plaque(p.playerId);
     card.dataset.local = p.playerId === lobby.you ? 'true' : 'false';
     card.dataset.player = `${p.playerId}`;
 
-    const portrait = document.createElement('div');
-    portrait.className = 'k k-paperx room-player__portrait';
-    const img = document.createElement('img');
-    img.src = avatar(p.playerId, p.classId);
-    img.alt = '';
-    img.className = 'h-[96px] w-[96px]';
-    portrait.append(img);
+    const unite = document.createElement('div');
+    unite.className = 'plaque__unite';
+    unite.append(unitSprite(p.playerId, p.classId));
 
-    const body = document.createElement('div');
-    body.className = 'flex flex-col';
+    const ruban = document.createElement('div');
+    ruban.className = `srib ${PLAYER_RIBBON[playerIndex(p.playerId)] ?? ''}`;
+    const titre = document.createElement('span');
+    titre.className = 'ol';
+    titre.innerHTML = shapeSvg(p.playerId, 28);
     let name: HTMLElement;
     if (p.playerId === lobby.you) {
       name = champ;
@@ -224,33 +330,44 @@ export function renderRoom(
       }
     } else {
       name = document.createElement('span');
-      name.className = 'room-player__name ol';
+      name.className = 'room-player__name';
       name.textContent = playerName(p);
     }
-    // Le nom porte la couleur du joueur, comme ses jetons de draft.
-    name.style.color = playerColor(p.playerId);
-    const classe = document.createElement('span');
-    classe.className = 'room-player__class f-meta';
-    classe.textContent = classOf(p.classId)?.label ?? '—';
-    const arme = document.createElement('span');
-    arme.className = 'room-player__weapon flex items-center gap-[6px]';
-    const armeId = p.weaponId === NO_WEAPON ? BASE_WEAPON_ID : p.weaponId;
-    arme.append(elementBadge(weaponOf(armeId).element, 22), weaponLabel(p.weaponId));
-    const hote = p.playerId === hoteId;
-    const tag = document.createElement('span');
-    tag.className = `srib ${hote ? 'srib--yellow' : ''} room-player__tag ol`;
-    tag.textContent = hote ? 'Hôte' : 'Joueur';
-    body.append(name, classe, arme, tag);
+    titre.append(name);
+    ruban.append(titre);
 
-    card.append(portrait, body);
+    const fiche = document.createElement('div');
+    fiche.className = 'rouleau';
+    const classe = document.createElement('b');
+    classe.className = 'room-player__class';
+    classe.textContent = classOf(p.classId)?.label ?? '—';
+    const armeId = p.weaponId === NO_WEAPON ? BASE_WEAPON_ID : p.weaponId;
+    const arme = document.createElement('div');
+    arme.className = 'case room-player__weapon';
+    arme.title = weaponLabel(p.weaponId);
+    arme.append(iconImg(`arme-${armeId}`, 68, weaponLabel(p.weaponId)));
+    const badge = elementBadge(weaponOf(armeId).element, 34);
+    badge.classList.add('el');
+    arme.append(badge);
+    const etat = document.createElement('span');
+    etat.className = 'sur';
+    etat.textContent = p.playerId === hoteId ? 'Hôte' : 'Dans l’équipe';
+    fiche.append(classe, arme, etat);
+
+    card.append(unite, ruban, fiche);
     return card;
   });
-  while (cards.length < MAX_PLAYERS) {
-    const empty = document.createElement('li');
-    empty.className = 'k k-banner room-player';
-    empty.dataset.empty = 'true';
-    empty.textContent = 'Emplacement libre — partagez le code';
-    cards.push(empty);
+  const pris = new Set(lobby.players.map((p) => playerIndex(p.playerId)));
+  for (let i = 0; i < MAX_PLAYERS; i++) {
+    if (!pris.has(i)) {
+      const empty = plaque(i + 1);
+      empty.dataset.empty = 'true';
+      const fiche = document.createElement('div');
+      fiche.className = 'rouleau';
+      fiche.textContent = 'Place libre, partagez le code';
+      empty.append(fiche);
+      cards.push(empty);
+    }
   }
   els.players.replaceChildren(...cards);
   if (typing) {
@@ -260,8 +377,8 @@ export function renderRoom(
   // Les deux etapes : un onglet chacune, l'etape courante seule visible.
   els.stepClass.setAttribute('aria-pressed', step === 'classe' ? 'true' : 'false');
   els.stepWeapon.setAttribute('aria-pressed', step === 'arme' ? 'true' : 'false');
-  els.stepClass.textContent = 'Classes';
-  els.stepWeapon.textContent = 'Armes';
+  els.stepClass.innerHTML = '<span>1. Classe</span>';
+  els.stepWeapon.innerHTML = '<span>2. Arme</span>';
   els.stepClass.onclick = () => onStep('classe');
   els.stepWeapon.onclick = () => onStep('arme');
   els.classes.classList.toggle('hidden', step !== 'classe');
@@ -272,21 +389,42 @@ export function renderRoom(
     // La classe choisie, on passe a l'arme.
     onStep('arme');
   });
-  renderWeapons(els.weapons, monArme, (weaponId) => onPick(weaponId, maClasse));
+  const team = lobbyTeam(lobby);
+  // Ce que les AUTRES apportent : le detail dit ce que mon arme ouvrirait avec eux.
+  const autres = new Set([...team].filter(([id]) => id !== lobby.you).flatMap(([, s]) => [...s]));
+  // Seul au salon, tout reste possible : rien n'est grise.
+  const ouvertes = autres.size > 0 ? autres : new Set(ELEMENTS.map((e) => e.id));
+  renderWeapons(els.weapons, monArme, (weaponId) => onPick(weaponId, maClasse), ouvertes);
+  const n = coveredCombos(team).length;
+  if (els.wheel) {
+    els.wheel.innerHTML = wheelSvg(224, team, { node: 50 });
+  }
+  if (els.combos) {
+    els.combos.textContent = `${n} réaction${n > 1 ? 's' : ''} sur ${COMBO_IDS.length}`;
+  }
+  if (els.missing) {
+    els.missing.textContent = missingText(team);
+  }
 
   const hote = lobby.you === hoteId;
   els.start.disabled = !hote;
-  els.hint.textContent = hote
-    ? 'Choisissez votre classe, puis votre arme, et lancez quand tout le monde est là.'
-    : 'Choisissez votre classe, puis votre arme. L’hôte lance la partie.';
+  els.hint.textContent = hote ? '' : 'L’hôte lance la partie.';
+}
+
+/** La place d'un joueur : toujours au meme endroit du decor, celui de sa couleur. */
+function plaque(playerId: number): HTMLLIElement {
+  const card = document.createElement('li');
+  card.className = 'plaque room-player';
+  card.style.left = `${96 + 248 * playerIndex(playerId)}px`;
+  return card;
 }
 
 /** Le champ du pseudo : `NAME_MAX_CHARS` au plus, envoye au `change` et a Entree. */
 function nameInput(onRename: (name: string) => void): HTMLInputElement {
   const input = document.createElement('input');
-  input.className = 'ui-input room-player__name room-player__name-input';
+  input.className = 'room-player__name room-player__name-input';
   input.maxLength = NAME_MAX_CHARS;
-  input.placeholder = 'Votre pseudo';
+  input.placeholder = 'Pseudo';
   input.autocomplete = 'off';
   input.spellcheck = false;
   input.setAttribute('aria-label', 'Votre pseudo');

@@ -51,6 +51,8 @@ export const MSG = {
   NAME: 34,
   /** Client -> salon, 1 octet : apres `RUN_OVER`, remets le salon en salle d'attente. */
   REPLAY: 35,
+  /** Salon -> clients : les tombes, a chaque snapshot tant qu'un joueur est a terre. */
+  DOWNED: 36,
 } as const;
 
 export type MsgType = (typeof MSG)[keyof typeof MSG];
@@ -331,6 +333,8 @@ export interface ReactionMessage {
  */
 export interface BossChargeMessage {
   type: typeof MSG.BOSS_CHARGE;
+  /** Le genre d'attaque (`ATTACK`, `shared/boss.ts`). */
+  kind: number;
   /** Identite de l'entite qui charge — la meme que celle du boss dans le `SNAPSHOT`. */
   entityId: number;
   /** Origine du couloir, quantifiee a l'entier comme toute position sur le fil. */
@@ -382,6 +386,7 @@ export type Message =
   | EventEndMessage
   | ResyncMessage
   | PresenceMessage
+  | DownedMessage
   | ResyncRequestMessage
   | NameMessage
   | ReplayMessage;
@@ -528,7 +533,7 @@ export const SNAPSHOT_HEADER_BYTES = 22;
 
 /**
  * Plus grande valeur que `gold` peut porter : un u32, largeur calculee comme
- * pour `bossHp`. L'or cumule croit en `100 x 1,12^i` par palier
+ * pour `bossHp`. L'or cumule croit en `200 x 1,25^i` par palier
  * (`shared/paliers.ts`), majore du multiplicateur d'extraction a la sortie : un
  * `u16` deborderait vers le palier 22, atteignable, et replierait la cagnotte
  * en silence au moment ou elle vaut le plus cher ; un `u32` tient au-dela du
@@ -713,14 +718,14 @@ export const REACTION_BYTES = 11;
 
 /**
  * `type u8 · entityId u32 · x i16 · y i16 · dirX i16 · dirY i16 · longueur u16
- * · largeur u16 · windupTick u32 · startTick u32 · endTick u32` = **29
- * octets**.
+ * · largeur u16 · windupTick u32 · startTick u32 · endTick u32
+ * · kind u8` = **30 octets**.
  *
  * ⚠️ **Trois ticks, bien que derivables de `BOSS_CHARGE_WINDUP_TICKS` et
  * `BOSS_CHARGE_TICKS`** : ce sont des reglages, et les envoyer rend une charge
  * en vol insensible a leur retouche comme a un client d'une autre version.
  */
-export const BOSS_CHARGE_BYTES = 29;
+export const BOSS_CHARGE_BYTES = 30;
 
 /**
  * Facteur de quantification des composantes de direction d'une charge.
@@ -965,7 +970,7 @@ export function encodeZone(
 }
 
 /**
- * S -> C : le boss charge, 29 octets, un seul message par charge.
+ * S -> C : le boss charge, 30 octets, un seul message par charge.
  *
  * ⚠️ **Prend la `BossCharge` DEJA construite** : `makeBossCharge` a arrondi
  * l'origine et quantifie la direction, et le serveur derive sa position depuis
@@ -986,6 +991,7 @@ export function encodeBossCharge(charge: Omit<BossChargeMessage, 'type'>): Array
   v.setUint32(17, charge.windupTick >>> 0, true);
   v.setUint32(21, charge.startTick >>> 0, true);
   v.setUint32(25, charge.endTick >>> 0, true);
+  v.setUint8(29, charge.kind);
   return buf;
 }
 
@@ -1003,6 +1009,7 @@ export function decodeBossCharge(buf: ArrayBuffer): BossChargeMessage {
     windupTick: v.getUint32(17, true),
     startTick: v.getUint32(21, true),
     endTick: v.getUint32(25, true),
+    kind: v.getUint8(29),
   };
 }
 
@@ -1303,6 +1310,8 @@ export function decode(buf: ArrayBuffer): Message {
       return decodeResync(buf);
     case MSG.PRESENCE:
       return decodePresence(buf);
+    case MSG.DOWNED:
+      return decodeDowned(buf);
     default:
       throw new Error(`type de message inconnu : ${type}`);
   }
@@ -2741,4 +2750,58 @@ export function encodePresence(playerId: number, present: boolean): ArrayBuffer 
 export function decodePresence(buf: ArrayBuffer): PresenceMessage {
   const v = viewOf(buf, PRESENCE_BYTES);
   return { type: MSG.PRESENCE, playerId: v.getUint8(1), present: v.getUint8(2) !== 0 };
+}
+
+/** La tombe d'un joueur a terre : ou il est tombe, et ou en est sa releve (`0..1`). */
+export interface Grave {
+  id: number;
+  x: number;
+  y: number;
+  progress: number;
+}
+
+export interface DownedMessage {
+  type: typeof MSG.DOWNED;
+  graves: Grave[];
+}
+
+/** `type u8 · count u8`, puis `id u8 · x i16 · y i16 · progress u8` par tombe. */
+const DOWNED_HEADER_BYTES = 2;
+const DOWNED_GRAVE_BYTES = 6;
+
+/**
+ * S -> C : TOUTES les tombes, un etat et jamais un evenement — un client qui
+ * arrive ou en rate un se recale au suivant. Le releve, lui, se lit dans le
+ * `SNAPSHOT` (`hp > 0`) : aucun message vide n'est envoye.
+ *
+ * ⚠️ Hors du `SNAPSHOT` : personne a terre, pas un octet de plus.
+ */
+export function encodeDowned(graves: readonly Grave[]): ArrayBuffer {
+  const buf = new ArrayBuffer(DOWNED_HEADER_BYTES + graves.length * DOWNED_GRAVE_BYTES);
+  const v = new DataView(buf);
+  v.setUint8(0, MSG.DOWNED);
+  v.setUint8(1, graves.length);
+  graves.forEach((g, i) => {
+    const o = DOWNED_HEADER_BYTES + i * DOWNED_GRAVE_BYTES;
+    v.setUint8(o, g.id);
+    v.setInt16(o + 1, i16(g.x), true);
+    v.setInt16(o + 3, i16(g.y), true);
+    v.setUint8(o + 5, Math.min(255, Math.max(0, Math.round(g.progress * 255))));
+  });
+  return buf;
+}
+
+export function decodeDowned(buf: ArrayBuffer): DownedMessage {
+  const count = viewOf(buf, DOWNED_HEADER_BYTES).getUint8(1);
+  const v = viewOf(buf, DOWNED_HEADER_BYTES + count * DOWNED_GRAVE_BYTES);
+  const graves = Array.from({ length: count }, (_, i) => {
+    const o = DOWNED_HEADER_BYTES + i * DOWNED_GRAVE_BYTES;
+    return {
+      id: v.getUint8(o),
+      x: v.getInt16(o + 1, true),
+      y: v.getInt16(o + 3, true),
+      progress: v.getUint8(o + 5) / 255,
+    };
+  });
+  return { type: MSG.DOWNED, graves };
 }

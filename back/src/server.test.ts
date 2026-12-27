@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net';
+import { attackOf } from '@shared/boss';
 import { CARD } from '@shared/cards';
 import {
   EXTRACT_MULTIPLIER_STEP,
@@ -432,7 +433,8 @@ describe('la charge du boss sur le fil (etape 6a, tache 5 bis)', () => {
       balayer();
     }
     expect(room.bossEntityId).not.toBeNull();
-    for (let t = 0; t < 4 * TICK_HZ && room.bossCharge === null; t++) {
+    // Une falaise peut le separer du joueur : il marche alors avant d'attaquer.
+    for (let t = 0; t < 90 * TICK_HZ && room.bossCharge === null; t++) {
       balayer();
       room.step(1 / TICK_HZ);
     }
@@ -447,7 +449,7 @@ describe('la charge du boss sur le fil (etape 6a, tache 5 bis)', () => {
     // derive la progression du boss le long du couloir.
     expect(msg.windupTick).toBeLessThan(msg.startTick);
     expect(msg.startTick).toBeLessThan(msg.endTick);
-    expect(msg.length).toBeGreaterThan(0);
+    expect(msg.length).toBe(attackOf(msg.kind).length);
     expect(msg.width).toBeGreaterThan(0);
   }, 20_000);
 });

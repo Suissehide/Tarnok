@@ -4,9 +4,10 @@ import { DECO, TERRAIN } from '@shared/worldmap';
 
 import type { ObstacleMap } from '../net/client';
 import { playerColor } from './draft';
+import { PLAYER_SHAPES, playerIndex } from './icons';
 
 /**
- * La mini-carte du HUD, coin bas droit.
+ * La mini-carte du HUD, ronde, coin bas droit : le voisinage du joueur.
  *
  * En `<canvas>` 2D et pas en Pixi, comme tout le reste du HUD : c'est de
  * l'interface, pas du monde (voir l'en-tete de `hud.ts`).
@@ -18,18 +19,26 @@ import { playerColor } from './draft';
  * l'appel (ex. 10 Hz), ce module ne s'en occupe pas.
  */
 
-const BG = '#2f3a2a';
-const OBSTACLE_RGB = [0x55, 0x64, 0x4b] as const;
-/** Les couleurs du sol par `TERRAIN` ; l'herbe (absente) garde le fond. */
-const TERRAIN_RGB: Partial<Record<number, readonly [number, number, number]>> = {
-  [TERRAIN.WATER]: [0x47, 0xab, 0xa9],
-  [TERRAIN.PLATEAU]: [0x6f, 0x86, 0x4a],
-  [TERRAIN.CLIFF]: [0x5d, 0x73, 0x7e],
-};
+const WATER_RGB = [0x3f, 0x9c, 0x9b] as const;
+/** Une teinte par etage, la meme que dans le monde : plus claire en montant. */
+const LEVEL_RGB = [
+  [0x75, 0xad, 0x63],
+  [0x93, 0xbb, 0x55],
+  [0xb9, 0xc4, 0x65],
+  [0xd8, 0xc7, 0x78],
+] as const;
+const CLIFF_RGB = [0x3f, 0x5a, 0x68] as const;
+const WOOD_RGB = [0x2f, 0x6a, 0x4f] as const;
+const RUIN_RGB = [0x4a, 0x45, 0x50] as const;
+/** Les acces : ce que l'on cherche quand on est poursuivi. */
+const ACCESS_RGB = [0xff, 0xf3, 0xc0] as const;
+const BG = '#3f9c9b';
 const ENEMY = '#e04040';
 const BOSS = '#ff2020';
 const PORTEUR = '#f5c542';
-const OUTLINE = '#ffffff';
+const OUTLINE = '#1b1a2e';
+/** Demi-cote du monde montre, en px : un peu plus d'un ecran autour du joueur. */
+export const VIEW_RADIUS = 1150;
 
 export interface MinimapView {
   localId: number | null;
@@ -38,6 +47,8 @@ export interface MinimapView {
   boss: { x: number; y: number } | null;
   /** Le porteur de coffre, un point or. Absent ou `null` : rien. */
   porteur?: { x: number; y: number } | null;
+  /** Les tombes a relever, une croix a la couleur du joueur. Absent : rien. */
+  graves?: Iterable<{ id: number; x: number; y: number }>;
   /** Les pings vivants. */
   pings: readonly { playerId: number; x: number; y: number }[];
   /** Phase du clignotement, calculee par l'appelant : `draw` ne lit pas l'horloge. */
@@ -81,6 +92,31 @@ export function minimapPorteur(
   return event?.kind === EVENT_KIND.NOIR ? null : (porteur ?? null);
 }
 
+type Rgb = readonly [number, number, number];
+
+/** La couleur d'une cellule : l'eau, un acces, une paroi, ce qui bloque, puis l'etage. */
+export function cellColor(map: Pick<ObstacleMap, 'cols' | 'mask' | 'world'>, i: number): Rgb {
+  const { world } = map;
+  const x = i % map.cols;
+  const y = (i - x) / map.cols;
+  if (world.terrain[i] === TERRAIN.WATER) {
+    return WATER_RGB;
+  }
+  if (
+    world.stairs.some((s) => y === s.y + 1 && (x === s.x || x === s.x + 1)) ||
+    world.ramps.some((r) => x === r.x + r.side && y >= r.y && y < r.y + 3)
+  ) {
+    return ACCESS_RGB;
+  }
+  if (world.terrain[i] === TERRAIN.CLIFF) {
+    return CLIFF_RGB;
+  }
+  if (map.mask[i] === 1) {
+    return world.deco[i] === DECO.PLACE ? RUIN_RGB : WOOD_RGB;
+  }
+  return LEVEL_RGB[world.height[i] ?? 0] ?? LEVEL_RGB[0];
+}
+
 export class Minimap {
   private readonly ctx: CanvasRenderingContext2D | null;
   private obstacles: HTMLCanvasElement | null = null;
@@ -105,15 +141,7 @@ export class Minimap {
     }
     const img = octx.createImageData(map.cols, map.rows);
     for (let i = 0; i < map.mask.length; i++) {
-      // Le sol d'abord (eau, herbe, plateau, falaise), puis ce qui bloque
-      // dessus. Une cellule libre d'herbe garde le fond (`BG`).
-      const rgb =
-        TERRAIN_RGB[map.world.terrain[i] ?? 0] ?? (map.mask[i] === 1 ? OBSTACLE_RGB : null);
-      const deco = map.world.deco[i] === DECO.TREE || map.world.deco[i] === DECO.ROCK;
-      const color = deco ? OBSTACLE_RGB : rgb;
-      if (!color) {
-        continue;
-      }
+      const color = cellColor(map, i);
       const o = i * 4;
       img.data[o] = color[0];
       img.data[o + 1] = color[1];
@@ -131,66 +159,104 @@ export class Minimap {
     }
     const w = this.canvas.width;
     const h = this.canvas.height;
+    // Le voisinage du joueur, pas l'ile entiere : a cette taille, une ile
+    // complete ne montre ni un escalier, ni un allie a deux ecrans.
+    const local = view.players.find((p) => p.id === view.localId) ?? null;
+    const cx = local?.x ?? MAP_SIZE / 2;
+    const cy = local?.y ?? MAP_SIZE / 2;
+    const k = w / (2 * VIEW_RADIUS);
+    const px = (x: number): number => toMinimap(x - cx + VIEW_RADIUS, 2 * VIEW_RADIUS, w);
+    const py = (y: number): number => toMinimap(y - cy + VIEW_RADIUS, 2 * VIEW_RADIUS, h);
 
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, w, h);
 
     if (this.obstacles) {
       ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(this.obstacles, 0, 0, w, h);
+      const side = MAP_SIZE * k;
+      ctx.drawImage(this.obstacles, (VIEW_RADIUS - cx) * k, (VIEW_RADIUS - cy) * k, side, side);
     }
 
-    // Ennemis : 1 px, la masse compte plus que l'individu.
+    // Ennemis : 2 px, la masse compte plus que l'individu. Hors du cadre, rien.
     ctx.fillStyle = ENEMY;
     const { count, x, y } = view.enemies;
     for (let i = 0; i < count; i++) {
-      ctx.fillRect(toMinimap(x[i] ?? 0, MAP_SIZE, w), toMinimap(y[i] ?? 0, MAP_SIZE, h), 1, 1);
+      const ex = x[i] ?? 0;
+      const ey = y[i] ?? 0;
+      if (Math.abs(ex - cx) < VIEW_RADIUS && Math.abs(ey - cy) < VIEW_RADIUS) {
+        ctx.fillRect(px(ex), py(ey), 2, 2);
+      }
     }
 
+    // Ce que l'equipe cherche se colle au BORD du disque quand il en sort.
+    const pin = (x: number, y: number): [number, number] => {
+      const dx = (x - cx) * k;
+      const dy = (y - cy) * k;
+      const d = Math.hypot(dx, dy);
+      const max = w / 2 - 9;
+      const f = d > max ? max / d : 1;
+      return [Math.round(w / 2 + dx * f), Math.round(h / 2 + dy * f)];
+    };
+    const square = (x: number, y: number, size: number, color: string): void => {
+      const [sx, sy] = pin(x, y);
+      ctx.fillStyle = color;
+      ctx.fillRect(sx - (size >> 1), sy - (size >> 1), size, size);
+    };
     if (view.boss) {
-      const bx = toMinimap(view.boss.x, MAP_SIZE, w);
-      const by = toMinimap(view.boss.y, MAP_SIZE, h);
-      ctx.fillStyle = BOSS;
-      ctx.fillRect(bx - 2, by - 2, 5, 5);
+      square(view.boss.x, view.boss.y, 9, BOSS);
     }
-
-    // Le porteur, au-dessus des ennemis et sous les joueurs.
     if (view.porteur) {
-      ctx.fillStyle = PORTEUR;
-      ctx.fillRect(
-        toMinimap(view.porteur.x, MAP_SIZE, w) - 3,
-        toMinimap(view.porteur.y, MAP_SIZE, h) - 3,
-        6,
-        6,
-      );
+      square(view.porteur.x, view.porteur.y, 8, PORTEUR);
     }
-
-    // Les pings : un carre de 5 px qui clignote, sous les joueurs.
+    // La tombe, pas le fantome : c'est la qu'on releve.
+    for (const g of view.graves ?? []) {
+      const [sx, sy] = pin(g.x, g.y);
+      for (const [color, w2, t] of [
+        [OUTLINE, 9, 4],
+        [playerColor(g.id), 7, 2],
+      ] as const) {
+        ctx.fillStyle = color;
+        ctx.fillRect(sx - (t >> 1), sy - w2, t, w2 * 2);
+        ctx.fillRect(sx - w2 + 2, sy - 4 - (t >> 1), (w2 - 2) * 2, t);
+      }
+    }
+    // Les pings clignotent, sous les joueurs.
     if (view.blinkOn) {
       for (const p of view.pings) {
-        ctx.fillStyle = playerColor(p.playerId);
-        ctx.fillRect(toMinimap(p.x, MAP_SIZE, w) - 2, toMinimap(p.y, MAP_SIZE, h) - 2, 5, 5);
+        square(p.x, p.y, 7, playerColor(p.playerId));
       }
     }
 
-    // Allies d'abord, joueur local en DERNIER : il ne doit jamais etre
-    // masque par un allie au meme endroit.
-    let local: MinimapView['players'][number] | null = null;
+    // Allies d'abord, joueur local en DERNIER : il ne doit jamais etre masque.
+    // Chacun a sa forme en plus de sa couleur.
     for (const p of view.players) {
-      if (p.id === view.localId) {
-        local = p;
-        continue;
+      if (p !== local) {
+        const [sx, sy] = pin(p.x, p.y);
+        this.#mark(ctx, p.id, sx, sy, 0.62);
       }
-      ctx.fillStyle = playerColor(p.id);
-      ctx.fillRect(toMinimap(p.x, MAP_SIZE, w) - 1, toMinimap(p.y, MAP_SIZE, h) - 1, 3, 3);
     }
     if (local) {
-      const lx = toMinimap(local.x, MAP_SIZE, w);
-      const ly = toMinimap(local.y, MAP_SIZE, h);
-      ctx.fillStyle = OUTLINE;
-      ctx.fillRect(lx - 3, ly - 3, 7, 7);
-      ctx.fillStyle = playerColor(local.id);
-      ctx.fillRect(lx - 2, ly - 2, 5, 5);
+      this.#mark(ctx, local.id, w >> 1, h >> 1, 0.78);
     }
+  }
+
+  readonly #shapes = new Map<number, Path2D>();
+  #mark(ctx: CanvasRenderingContext2D, id: number, x: number, y: number, scale: number): void {
+    const i = playerIndex(id);
+    let shape = this.#shapes.get(i);
+    if (!shape) {
+      shape = new Path2D(PLAYER_SHAPES[i]);
+      this.#shapes.set(i, shape);
+    }
+    ctx.save();
+    ctx.translate(x - 12 * scale, y - 12 * scale);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = OUTLINE;
+    ctx.stroke(shape);
+    ctx.fillStyle = playerColor(id);
+    ctx.fill(shape);
+    ctx.restore();
   }
 }

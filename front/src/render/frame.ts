@@ -3,6 +3,7 @@ import { type BossCharge, chargeWindsUpAt } from '@shared/boss';
 import type { EnemyShot } from '@shared/enemy-shots';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
+import type { Grave } from '@shared/protocol';
 import type { ZoneField } from '@shared/zones';
 
 import type {
@@ -22,7 +23,7 @@ import type {
   ReactionFlashes,
   RenderState,
 } from '../net/client';
-import type { BeamAnchor } from './chain-renderer';
+import type { EffectsFrame } from './fx/effects-renderer';
 
 /**
  * Une image complete du jeu : ce qui est dessine, et dans quel ordre.
@@ -121,6 +122,15 @@ export interface FrameClient {
    * Optionnel : les doubles qui n'en ont pas passent `null`.
    */
   readonly event?: EventView | null;
+  /** Les joueurs a terre et leur tombe — voir `GameClient.downed`. */
+  readonly downed?: ReadonlyMap<number, Grave>;
+  /** Le niveau de l'equipe : ce qui le fait monter se voit sur chaque joueur. */
+  readonly level?: number;
+  /** Le vote d'extraction est ouvert — voir `GameClient.portalOpen`. */
+  readonly portalOpen?: boolean;
+  readonly isFrozen?: boolean;
+  /** L'etal ouvert est celui d'un coffre. */
+  readonly draftIsChest?: boolean;
 }
 
 /**
@@ -129,15 +139,14 @@ export interface FrameClient {
  * rougir la suite au lieu de deplacer le probleme dans un cablage a part.
  */
 export interface FrameStage {
-  /** `tick` decide qui vit ; `timeMs`, l'horloge murale, n'anime que la silhouette. */
-  drawZones(zones: ZoneField, tick: number, timeMs: number): void;
+  /** Zones, reactions, verbes et moments — voir `EffectsRenderer`. */
+  drawEffects(frame: EffectsFrame, nowMs: number): void;
   /**
    * Le couloir de la charge du boss. Comme les zones,
    * il prend le TICK de simulation : c'est lui qui fait monter son opacite et
    * qui le fait disparaitre, au meme instant que le deplacement qu'il annonce.
    */
   drawBossCharge(charge: BossCharge | null, tick: number): void;
-  drawAbilities(events: readonly AbilityUsed[], tick: number, timeMs: number): void;
   /** Les cercles des kamikazes et des chamans, et les explosions (horloge murale). */
   drawBehaviors(
     horde: Horde,
@@ -170,26 +179,7 @@ export interface FrameStage {
     players: readonly PickupTarget[],
     timeMs: number,
   ): void;
-  /**
-   * Les ondes et les frappes, a l'horloge MURALE comme la chaine :
-   * les degats sont deja arbitres, ce calque n'amortit qu'un dessin.
-   */
-  drawOndesFrappes(
-    ondes: readonly OndeTrace[],
-    frappes: readonly FrappeTrace[],
-    nowMs: number,
-    guards: readonly GuardTrace[],
-    players: readonly BeamAnchor[],
-  ): void;
   drawProjectiles(projectiles: Projectiles): void;
-  /**
-   * La polyligne de la chaine de Foudre. Prend l'HORLOGE MURALE, comme
-   * `drawImpactFlashes` : le chemin est deja fige au moment de l'impact, ce
-   * calque ne fait qu'amortir un flash — voir `ChainRenderer.draw`.
-   */
-  drawChain(flashes: ChainFlashes, nowMs: number, players: readonly BeamAnchor[]): void;
-  drawImpactFlashes(flashes: HitFlashes, nowMs: number): void;
-  drawReactionFlashes(flashes: ReactionFlashes, nowMs: number): void;
   /**
    * La secousse de camera, DERIVEE des memes flashs que les deux
    * calques ci-dessus — voir `Stage.shakeCamera`. Elle ne dessine rien : elle
@@ -294,11 +284,32 @@ export function composeFrame(
   dt: number,
 ): RenderState {
   const state = client.update(now, dt);
-  stage.drawZones(client.zones, client.hordeTick, now);
+  stage.drawEffects(
+    {
+      zones: client.zones,
+      tick: client.hordeTick,
+      abilities: client.abilityEvents,
+      reactions: client.reactionFlashes,
+      hits: client.hitFlashes,
+      chains: client.chainFlashes,
+      ondes: client.ondes,
+      frappes: client.frappes,
+      guards: client.guards,
+      projectiles: client.projectiles,
+      players: state.players,
+      ...(client.downed ? { downed: client.downed } : {}),
+      localId: state.localId,
+      level: client.level ?? 0,
+      horde: client.horde,
+      boss: client.boss,
+      portalOpen: client.portalOpen ?? false,
+      chestOpen: (client.isFrozen ?? false) && (client.draftIsChest ?? false),
+    },
+    now,
+  );
   // Juste au-dessus des zones et SOUS tout le reste : c'est un aplat au sol, et
   // le boss doit passer par-dessus le couloir qu'il traverse.
   stage.drawBossCharge(client.bossCharge, client.hordeTick);
-  stage.drawAbilities(client.abilityEvents, client.hordeTick, now);
   // Etape 14 : l'evenement au sol, avec les joueurs DESSINES (occupation des sceaux).
   stage.drawBehaviors(
     client.horde,
@@ -317,17 +328,7 @@ export function composeFrame(
     charge !== null && chargeWindsUpAt(charge, client.hordeTick) ? charge.entityId : null;
   stage.drawHorde(client.horde, hordeClock(client, now), armant);
   stage.drawOrbs(client.orbs, client.orbFlights, state.players, now);
-  // Sous les projectiles : une onde et un avertissement sont des nappes
-  // au sol ; un tir qui les traverse doit rester lisible par-dessus.
-  stage.drawOndesFrappes(client.ondes, client.frappes, now, client.guards, state.players);
   stage.drawProjectiles(client.projectiles);
-  // Juste au-dessus des projectiles : une chaine relie des ennemis, elle doit
-  // rester lisible par-dessus leurs sprites, comme un tir. `now`, pas
-  // `hordeTick` : c'est un flash cosmetique. Les joueurs DESSINES : un
-  // faisceau reste accroche a son tireur.
-  stage.drawChain(client.chainFlashes, now, state.players);
-  stage.drawImpactFlashes(client.hitFlashes, now);
-  stage.drawReactionFlashes(client.reactionFlashes, now);
   // Au-dessus de tous les effets de monde : c'est une LECTURE, et une lecture
   // qu'un flash ne doit pas masquer au moment ou elle compte le plus.
   stage.drawBossBar(client.horde, client.boss);

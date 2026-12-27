@@ -1,5 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import {
+  type AccountStats,
+  foldRun,
+  newlyDone,
+  type RunFacts,
+  STATS_ZERO,
+} from '@shared/challenges';
 import { TOKEN_BYTES } from '@shared/protocol';
 import { priceOf, shopItemOf } from '@shared/shop';
 
@@ -87,6 +94,94 @@ export async function creditAccounts(accountIds: readonly string[], amount: bigi
     where: { id: { in: [...accountIds] } },
     data: { gold: { increment: amount } },
   });
+}
+
+/**
+ * Trois tentatives, puis un journal : le plafond assume de toute ecriture de
+ * fin de run. `write` doit etre tout ou rien, sinon la rejouer double.
+ */
+export async function withRetry(
+  tag: string,
+  detail: string,
+  write: () => Promise<void>,
+): Promise<void> {
+  for (let essai = 1; essai <= 3; essai++) {
+    try {
+      await write();
+      return;
+    } catch (err) {
+      if (essai === 3) {
+        console.error(`[${tag}] ECHEC definitif ${detail}`, err);
+        return;
+      }
+      // Sans delai, les trois tentatives tapent le MEME pool mort en moins de
+      // 10 ms (ex. Postgres qui redemarre) et n'en valent qu'une.
+      await new Promise((resolve) => setTimeout(resolve, 200 + Math.random() * 300));
+    }
+  }
+}
+
+async function readStats(
+  db: Pick<PrismaClient, 'accountStats'>,
+  accountId: string,
+): Promise<AccountStats> {
+  const row = await db.accountStats.findUnique({ where: { accountId }, omit: { accountId: true } });
+  return row ? { ...row, bestGold: Number(row.bestGold) } : { ...STATS_ZERO };
+}
+
+/**
+ * Range une run finie dans les records du compte, et verse la prime des defis
+ * qu'elle franchit — dans la MEME transaction : jamais l'un sans l'autre.
+ *
+ * ⚠️ **`FOR UPDATE` sur la ligne du compte** : c'est un lire-modifier-ecrire, et
+ * le meme compte peut finir deux runs a la fois (deux onglets). Sans verrou,
+ * les deux liraient le meme etat : une run perdue, et la prime payee deux fois.
+ */
+export async function recordRun(accountId: string, run: RunFacts, classId: number): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM "Account" WHERE "id" = ${accountId} FOR UPDATE`;
+    const before = await readStats(tx, accountId);
+    const after = foldRun(before, run, classId);
+    const data = { ...after, bestGold: BigInt(after.bestGold) };
+    await tx.accountStats.upsert({
+      where: { accountId },
+      create: { accountId, ...data },
+      update: data,
+    });
+    const prime = newlyDone(before, after).reduce((n, c) => n + c.gold, 0);
+    if (prime > 0) {
+      await tx.account.update({
+        where: { id: accountId },
+        data: { gold: { increment: BigInt(prime) } },
+      });
+    }
+  });
+}
+
+/** Les ecritures de `settleRun` en vol, par compte. */
+const settling = new Map<string, Promise<void>>();
+
+/** `recordRun` avec reprises, sans attendre : `statsOf` attendra a sa place. */
+export function settleRun(accountId: string, run: RunFacts, classId: number): void {
+  const done = withRetry('records', `compte=${accountId}`, () =>
+    recordRun(accountId, run, classId),
+  ).finally(() => {
+    if (settling.get(accountId) === done) {
+      settling.delete(accountId);
+    }
+  });
+  settling.set(accountId, done);
+}
+
+/**
+ * Les records d'un compte, a zero s'il n'a fini aucune run.
+ *
+ * ⚠️ **Attend l'ecriture en vol** : le bilan les demande des `RUN_OVER`, souvent
+ * avant que la base n'ait fini d'ecrire la run qu'il affiche.
+ */
+export async function statsOf(accountId: string): Promise<AccountStats> {
+  await settling.get(accountId);
+  return readStats(prisma, accountId);
 }
 
 /** Les achats d'un compte : itemId -> palier atteint. */

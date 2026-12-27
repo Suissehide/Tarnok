@@ -5,6 +5,7 @@ import {
   archetypeIdOf,
   archetypeOf,
   BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   BOSS_ARMOR,
   BOSS_BODY_SCALE,
   BOSS_HP_MULTIPLE,
@@ -109,14 +110,13 @@ describe('la reserve de points de vie (etape 5a)', () => {
     for (const a of ARCHETYPES) {
       // ⚠️ **Trois exceptions, et elles sont nommees** : comparer a
       // l'identifiant dit qu'il n'y en a pas d'autre.
-      const attendu =
-        a.id === BOSS_ARCHETYPE
-          ? BOSS_HP_PER_PLAYER
-          : a.id === PORTEUR_ARCHETYPE
-            ? PORTEUR_HP
-            : a.id === PROIE_ARCHETYPE
-              ? PROIE_HP
-              : ROLES[a.role].hp;
+      const attendu = BOSS_ARCHETYPES.includes(a.id)
+        ? BOSS_HP_PER_PLAYER
+        : a.id === PORTEUR_ARCHETYPE
+          ? PORTEUR_HP
+          : a.id === PROIE_ARCHETYPE
+            ? PROIE_HP
+            : ROLES[a.role].hp;
       expect(a.hp, a.name).toBe(attendu);
     }
   });
@@ -178,12 +178,15 @@ describe('archetypeOf', () => {
 describe("l'archetype de boss (etape 6a)", () => {
   /**
    * ⚠️ La vie du boss n'a le droit de voyager dans le snapshot QUE parce qu'il
-   * est un : dix boss, ce serait de la pietaille d'elite, dont la vie reste
-   * serveur seul. Ce compte rougit le jour ou quelqu'un ajoute un second boss
-   * au bestiaire.
+   * est un a la fois : dix boss, ce serait de la pietaille d'elite, dont la vie
+   * reste serveur seul. Trois archetypes portent ces PV, et eux seuls.
    */
-  it("n'existe qu'en UN exemplaire dans tout le bestiaire", () => {
-    expect(ARCHETYPES.filter((a) => a.hp === BOSS_HP_PER_PLAYER)).toHaveLength(1);
+  it('est porte par les boss, et par eux seuls', () => {
+    expect(
+      ARCHETYPES.filter((a) => a.hp === BOSS_HP_PER_PLAYER)
+        .map((a) => a.name)
+        .sort(),
+    ).toEqual(['bear', 'minotaur', 'troll']);
     expect(archetypeOf(BOSS_ARCHETYPE).hp).toBe(BOSS_HP_PER_PLAYER);
   });
 
@@ -210,7 +213,9 @@ describe("l'archetype de boss (etape 6a)", () => {
    * vagues entieres de boss tomberaient sans qu'un seul test du salon ne bouge.
    */
   it("n'est jamais tirable comme une vague ordinaire", () => {
-    expect(STEP2_ARCHETYPES).not.toContain(BOSS_ARCHETYPE);
+    for (const id of BOSS_ARCHETYPES) {
+      expect(STEP2_ARCHETYPES).not.toContain(id);
+    }
     expect(BOSS_ARCHETYPE).toBeGreaterThanOrEqual(FOOTSOLDIER_COUNT);
   });
 
@@ -225,7 +230,7 @@ describe("l'archetype de boss (etape 6a)", () => {
     expect(archetypeOf(BOSS_ARCHETYPE).bodyScale).toBe(BOSS_BODY_SCALE);
     expect(BOSS_BODY_SCALE).toBeGreaterThan(1);
     for (const a of ARCHETYPES) {
-      if (a.id === BOSS_ARCHETYPE) {
+      if (BOSS_ARCHETYPES.includes(a.id)) {
         continue;
       }
       // Le porteur a SON facteur, lui aussi, sous celui du boss.
@@ -261,9 +266,10 @@ describe("l'armure (etape 5b, tache 1)", () => {
     // Le compte, pas seulement la presence : une armure posee sur tout le
     // bestiaire passerait sinon.
     expect(armures.length).toBe(
-      ARCHETYPES.filter((a) => a.id !== BOSS_ARCHETYPE && ROLES[a.role].armor > 0).length + 1,
+      ARCHETYPES.filter((a) => !BOSS_ARCHETYPES.includes(a.id) && ROLES[a.role].armor > 0).length +
+        BOSS_ARCHETYPES.length,
     );
-    for (const a of ARCHETYPES.filter((x) => x.id !== BOSS_ARCHETYPE)) {
+    for (const a of ARCHETYPES.filter((x) => !BOSS_ARCHETYPES.includes(x.id))) {
       expect(a.armor, a.name).toBe(ROLES[a.role].armor);
     }
     expect(ROLES.brute.armor).toBe(HEAVY_ARMOR);

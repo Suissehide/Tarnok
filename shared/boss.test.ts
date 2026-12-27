@@ -1,21 +1,34 @@
 import { describe, expect, it } from 'vitest';
 
-import { BOSS_BODY_SCALE } from './archetypes';
+import { BOSS_ARCHETYPES, BOSS_BODY_SCALE } from './archetypes';
 import {
+  ATTACK,
+  ATTACKS,
+  attackOf,
   BOSS_CHARGE_COOLDOWN_TICKS,
   BOSS_CHARGE_LENGTH_PX,
   BOSS_CHARGE_TICKS,
   BOSS_CHARGE_WIDTH_PX,
   BOSS_CHARGE_WINDUP_TICKS,
+  BOSS_PATTERNS,
   type BossCharge,
   chargeHoldsAt,
   chargeHurtsAt,
   chargePointAt,
   chargeProgressAt,
   chargeWindsUpAt,
+  FROST_SPEED_FACTOR,
+  FROST_TICKS,
+  frostFactorAt,
   makeBossCharge,
+  nextAttack,
+  SALVE_RINGS,
+  SALVE_SHOTS,
 } from './boss';
-import { PROJECTILE_HIT_RADIUS } from './constants';
+import { PLAYER_SPEED, PROJECTILE_HIT_RADIUS, TICK_HZ } from './constants';
+import { EnemyShots } from './enemy-shots';
+import { Horde } from './horde';
+import { FORMATION } from './waves';
 
 const BOSS_ID = 8193;
 const ANNOUNCE = 500;
@@ -45,6 +58,7 @@ describe('la charge du boss : une valeur, et des fonctions du tick', () => {
       'dirY',
       'endTick',
       'entityId',
+      'kind',
       'length',
       'startTick',
       'width',
@@ -215,5 +229,85 @@ describe('la charge du boss : une valeur, et des fonctions du tick', () => {
   it('couvre la meme largeur que le corps qui la traverse', () => {
     expect(BOSS_CHARGE_WIDTH_PX).toBeGreaterThan(0);
     expect(charge().width).toBe(BOSS_CHARGE_WIDTH_PX);
+  });
+});
+
+describe('les attaques des boss', () => {
+  it("s'esquivent toutes en marchant : le chargement suffit pour sortir de la zone", () => {
+    for (const [kind, def] of Object.entries(ATTACKS)) {
+      if (def.damage > 0) {
+        expect((PLAYER_SPEED * def.windup) / TICK_HZ, `attaque ${kind}`).toBeGreaterThan(
+          def.width / 2,
+        );
+      }
+      // `Room` n'a que ce delai pour ne pas annoncer deux charges a la fois.
+      expect(def.cooldown).toBeGreaterThan(0);
+    }
+    // L'attaque suivante remplace la charge, donc le sol gele : il doit avoir fondu.
+    expect(attackOf(ATTACK.GIVRE).cooldown).toBeGreaterThanOrEqual(FROST_TICKS);
+  });
+
+  it('chaque boss enchaine au moins deux attaques, et de loin il avance', () => {
+    for (const id of BOSS_ARCHETYPES) {
+      const pattern = BOSS_PATTERNS[id] ?? [];
+      expect(new Set(pattern).size).toBeGreaterThanOrEqual(2);
+      const deLoin = nextAttack(id, 0, 1e6);
+      expect(attackOf(deLoin?.kind ?? -1).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('un mur entre le boss et sa cible interdit les charges, pas les attaques sur place', () => {
+    for (const id of BOSS_ARCHETYPES) {
+      expect(nextAttack(id, 0, 1e6, false)).toBeNull();
+      expect(attackOf(nextAttack(id, 0, 200, false)?.kind ?? -1).length).toBe(0);
+    }
+  });
+
+  it('une attaque sur place tient le boss a son origine et ne blesse qu un instant', () => {
+    const c = makeBossCharge(BOSS_ID, 1000, 2000, 1100, 2000, ANNOUNCE, ATTACK.FRAPPE);
+    const out = new Float32Array(2);
+    chargePointAt(c, c.endTick, out);
+    expect([out[0], out[1]]).toEqual([1000, 2000]);
+    expect(chargeHurtsAt(c, c.startTick)).toBe(false);
+    expect(chargeHurtsAt(c, c.startTick + 1)).toBe(true);
+    expect(chargeHurtsAt(c, c.endTick)).toBe(false);
+  });
+
+  it('le sol gele ralentit dedans, pas dehors, ni avant la frappe, ni apres la fonte', () => {
+    const c = makeBossCharge(BOSS_ID, 1000, 2000, 1100, 2000, ANNOUNCE, ATTACK.GIVRE);
+    const r = c.width / 2;
+    expect(frostFactorAt(c, 1000 + r, 2000, c.startTick + 1)).toBe(FROST_SPEED_FACTOR);
+    expect(frostFactorAt(c, 1001 + r, 2000, c.startTick + 1)).toBe(1);
+    expect(frostFactorAt(c, 1000, 2000, c.startTick)).toBe(1);
+    expect(frostFactorAt(c, 1000, 2000, c.endTick + FROST_TICKS)).toBe(FROST_SPEED_FACTOR);
+    expect(frostFactorAt(c, 1000, 2000, c.endTick + FROST_TICKS + 1)).toBe(1);
+    expect(frostFactorAt(charge(), 1000, 2000, c.startTick + 1)).toBe(1);
+    expect(frostFactorAt(null, 1000, 2000, c.startTick + 1)).toBe(1);
+  });
+
+  it('la salve tire toutes ses couronnes, seulement si le boss vit et si le monde avance', () => {
+    const horde = new Horde(4);
+    horde.spawn({
+      waveId: 1,
+      spawnTick: 0,
+      seed: 1,
+      archetype: BOSS_ARCHETYPES[1] ?? 0,
+      formation: FORMATION.POINT,
+      anchorX: 1000,
+      anchorY: 2000,
+      count: 1,
+    });
+    const tirs = (entityId: number, dt: number): number => {
+      const c = makeBossCharge(entityId, 1000, 2000, 1100, 2000, 0, ATTACK.SALVE);
+      const shots = new EnemyShots();
+      for (let t = 0; t <= c.endTick; t++) {
+        shots.step(horde, t, dt, c);
+      }
+      return shots.shots.length;
+    };
+    const boss = horde.entityIdAt(0);
+    expect(tirs(boss, 1 / TICK_HZ)).toBe(SALVE_RINGS * SALVE_SHOTS);
+    expect(tirs(boss + 1, 1 / TICK_HZ)).toBe(0);
+    expect(tirs(boss, 0)).toBe(0);
   });
 });

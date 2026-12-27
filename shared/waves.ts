@@ -151,6 +151,15 @@ export function nudgeOutOfObstacle(
 }
 
 /**
+ * L'axe d'une colonne, en radians. Il vient de la graine : deux vagues
+ * successives au meme endroit ne se superposent pas, et le directeur peut placer
+ * l'ancre dans cet axe sans rien ajouter au fil.
+ */
+export function columnHeading(seed: number): number {
+  return makeRandom(seed ^ 0x5f37_1d2b)() * Math.PI * 2;
+}
+
+/**
  * Remplit `outX` / `outY` avec les positions d'apparition de la vague.
  *
  * Fonction pure de `(seed, count, formation, ancre)` : c'est elle qui garantit
@@ -172,9 +181,7 @@ export function formationPositions(
   const clusterCentres: Array<{ cx: number; cy: number }> = [];
 
   if (order.formation === FORMATION.COLUMN) {
-    // L'orientation vient de la graine : deux vagues successives au meme
-    // endroit ne se superposent pas.
-    heading = makeRandom(order.seed ^ 0x5f37_1d2b)() * Math.PI * 2;
+    heading = columnHeading(order.seed);
   } else if (order.formation === FORMATION.CLUSTER) {
     // Grappes denses : c'est ce qui fabrique la sensation de masse, pas le
     // compteur.

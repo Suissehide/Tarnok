@@ -27,8 +27,8 @@ type Rect = readonly [number, number, number, number];
 interface Nine {
   file: string;
   cells: readonly Rect[];
-  /** Indices de cellules a recoudre par rampe (voir `ramp`). */
-  ramp?: readonly number[];
+  /** Cellules par ligne ; sinon la racine du compte. */
+  perRow?: number;
 }
 
 /** Une grille 3 x 3 a partir de colonnes `[x, w]` et de lignes `[y, h]`. */
@@ -38,20 +38,6 @@ function grid(
 ): Rect[] {
   return rows.flatMap(([y, h]) => cols.map(([x, w]) => [x, y, w, h] as const));
 }
-
-/** Les planches `UI/` : deja jointives, trois tuiles de 64. */
-const JOINTIVE = grid(
-  [
-    [0, 64],
-    [64, 64],
-    [128, 64],
-  ],
-  [
-    [0, 64],
-    [64, 64],
-    [128, 64],
-  ],
-);
 
 /**
  * Colonnes d'une planche « UI Elements » de 320 px (cellules a 0, 128, 256) :
@@ -69,52 +55,45 @@ const cols448 = (l: number, r: number): [number, number][] => [
   [320, r],
 ];
 
-const bigButton = (file: string, t: number, r: number, b: number, l: number): Nine => ({
-  file: UIE + file,
-  cells: grid(cols320(l, r), cols320(t, b)),
-});
+/** Une planche d'un seul tenant, recadree a son encre : un rectangle source. */
+const whole = (file: string, cell: Rect): Nine => ({ file, cells: [cell] });
 
-const pb = (file: string): Nine => ({
-  file: `UI/Buttons/${file}.png`,
-  cells: JOINTIVE,
-  // Bande basse centrale : marche de 2,6 a 3,5 entre ses deux bords (README).
-  ramp: [7],
-});
+/** Le grand parchemin de la page du pack : `[x, y]` de sa tuile, decalee du bord vide de gauche. */
+const STORE = 'UI%20Elements/UI%20Banners%20from%20the%20store%20page/Banner/Banner.png';
 
 const NINES: Record<string, Nine> = {
-  pbblue: pb('Button_Blue_9Slides'),
-  pbblueP: pb('Button_Blue_9Slides_Pressed'),
-  pbred: pb('Button_Red_9Slides'),
-  pbredP: pb('Button_Red_9Slides_Pressed'),
-  pbhov: pb('Button_Hover_9Slides'),
-  pboff: pb('Button_Disable_9Slides'),
-  carved: { file: 'UI/Banners/Carved_9Slides.png', cells: JOINTIVE },
+  // Papier ardoise : ce qui informe pendant le jeu.
   paperx: { file: `${UIE}Papers/SpecialPaper.png`, cells: grid(cols320(55, 55), cols320(44, 43)) },
-  banner: { file: `${UIE}Banners/Banner.png`, cells: grid(cols448(100, 84), cols448(68, 111)) },
-  // Le parchemin de la boutique du pack : neuf tuiles de 64, pavees dans les
-  // deux sens a l'echelle 1. Les cellules ne sont pas sur une grille reguliere.
-  scroll: {
-    file: 'UI%20Elements/UI%20Banners%20from%20the%20store%20page/Banner/Banner.png',
+  // Parchemin : ce qui se lit a l'arret. Marges 64 / 168 / 98 / 188, bords
+  // dechires compris — quatre lignes de tuiles suffisent.
+  parch: {
+    file: STORE,
+    perRow: 7,
     cells: [
-      [0, 0, 64, 64],
+      [4, 0, 60, 64],
+      ...Array.from({ length: 3 }, (): Rect => [256, 0, 64, 64]),
+      [384, 0, 64, 64],
       [256, 0, 64, 64],
-      [640, 0, 64, 64],
-      [0, 128, 64, 64],
-      [320, 128, 64, 64],
-      [640, 128, 64, 64],
-      [0, 256, 64, 64],
-      [256, 256, 64, 64],
-      [640, 256, 64, 64],
+      [640, 0, 44, 64],
+      [4, 128, 60, 64],
+      ...Array.from({ length: 5 }, (): Rect => [320, 128, 64, 64]),
+      [640, 128, 44, 64],
+      [4, 256, 60, 98],
+      [64, 256, 64, 98],
+      [128, 256, 64, 98],
+      [256, 256, 64, 98],
+      [512, 256, 64, 98],
+      [576, 256, 64, 98],
+      [640, 256, 44, 98],
     ],
   },
-  // Le bois de la mini-carte. Sa bande basse a une marche de 5,2
-  // entre ses bords (README de la maquette) : recousue par rampe.
-  wood: {
-    file: `${UIE}Wood%20Table/WoodTable.png`,
-    cells: grid(cols448(84, 84), cols448(85, 103)),
-    ramp: [7],
-  },
-  // La case d'objet du HUD : les quatre coins EXTERIEURS du papier ardoise,
+  // La fente : l'incrustation plus sombre du parchemin.
+  fente: whole(`${UIE}Banners/Banner_Slots.png`, [5, 5, 185, 183]),
+  // Le rouleau : une fiche de joueur.
+  rouleau: whole('UI/Banners/Banner_Vertical.png', [36, 31, 120, 131]),
+  // Le viseur du pack, autour de l'arme choisie.
+  vise: whole(`${UIE}Cursors/Cursor_04.png`, [3, 3, 122, 122]),
+  // La case d'objet : les quatre coins EXTERIEURS du papier ardoise,
   // recadres (44 px de large au lieu de 55), jamais reduits — une case de
   // 88 x 87 a l'echelle 1, ornements compris.
   paperxs: {
@@ -126,10 +105,6 @@ const NINES: Record<string, Nine> = {
       [267, 256, 44, 43],
     ],
   },
-  bbblue: bigButton('Buttons/BigBlueButton_Regular.png', 47, 45, 47, 45),
-  bbblueP: bigButton('Buttons/BigBlueButton_Pressed.png', 36, 50, 49, 50),
-  bbred: bigButton('Buttons/BigRedButton_Regular.png', 47, 45, 47, 45),
-  bbredP: bigButton('Buttons/BigRedButton_Pressed.png', 36, 50, 49, 50),
 };
 
 /** Trois tranches horizontales : bouts mesures, centre de 64. */
@@ -137,14 +112,13 @@ interface Three {
   file: string;
   cols: readonly (readonly [number, number])[];
   row: readonly [number, number];
+  /** Indices de tranches a recoudre par rampe (voir `ramp`). */
+  ramp?: readonly number[];
 }
 
 const THREES: Record<string, Three> = {
   barbig: { file: `${UIE}Bars/BigBar_Base.png`, cols: cols320(24, 24), row: [9, 51] },
   barsml: { file: `${UIE}Bars/SmallBar_Base.png`, cols: cols320(15, 15), row: [22, 19] },
-  // Le remplissage n'a qu'une tranche, pavee au pas de 64.
-  fillbig: { file: `${UIE}Bars/BigBar_Fill.png`, cols: [[0, 64]], row: [20, 24] },
-  fillsml: { file: `${UIE}Bars/SmallBar_Fill.png`, cols: [[0, 64]], row: [29, 5] },
 };
 for (let i = 0; i < 5; i++) {
   // Ligne i : 0 bleu, 1 rouge, 2 jaune, 3 violet, 4 ardoise.
@@ -159,6 +133,13 @@ for (let i = 0; i < 5; i++) {
     file: `${UIE}Ribbons/SmallRibbons.png`,
     cols: cols320(62, 62),
     row: [i * 128 + 68, 54],
+  };
+  // L'epee : l'action qui engage. Sa lame a une marche, recousue.
+  THREES[`sword${i}`] = {
+    file: `${UIE}Swords/Swords.png`,
+    cols: cols448(105, 92),
+    row: [i * 128, 128],
+    ramp: [1],
   };
 }
 
@@ -237,7 +218,7 @@ function makeAll(): [string, Promise<string>][] {
   return [
     ...Object.entries(NINES).map(
       ([k, n]) =>
-        [k, paste(n.file, n.cells, Math.round(Math.sqrt(n.cells.length)), n.ramp)] as [
+        [k, paste(n.file, n.cells, n.perRow ?? Math.round(Math.sqrt(n.cells.length)))] as [
           string,
           Promise<string>,
         ],
@@ -250,6 +231,7 @@ function makeAll(): [string, Promise<string>][] {
             t.file,
             t.cols.map(([x, w]) => [x, t.row[0], w, t.row[1]] as const),
             t.cols.length,
+            t.ramp,
           ),
         ] as [string, Promise<string>],
     ),

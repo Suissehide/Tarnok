@@ -30,12 +30,9 @@ echelle non entiere perd des rangees et rampe. `bodyScale` et
 source de verite. `BODY_SCALE` (1,25) est recopie de `horde-renderer.ts` ;
 le renderer verifie l'accord et avertit en console s'il derive.
 
-⚠️ **Parmi les elites, seul le boss (troll) est range, et c'est une MESURE.**
-Les six elites ont des cellules de 256 a 384 px et de longs clips d'attaque :
-avec la pietaille, elles saturent l'atlas de 4096. Les cinq autres
-n'apparaissent jamais en jeu (le generateur ne tire que dans la pietaille). Le
-jour ou elles sortiront, c'est `ATLAS_SIZE` — ou un second atlas — qu'il faudra
-rouvrir.
+⚠️ **Parmi les elites, seuls les boss (troll, minotaure, ours) sont ranges.**
+Les trois autres n'apparaissent jamais en jeu. Depuis que l'echelle est cuite,
+l'atlas a de la place : l'outil imprime ce qu'il en reste.
 
     python3 tools/build_monster_atlas.py
 
@@ -104,12 +101,12 @@ SOURCES = [
         "Harpoon Shark/Harpoon Shark_Run.png",
         "Harpoon Shark/Harpoon Shark_Throw.png",
     ),
-    # --- Elites (ARCHETYPES 14 a 19) : seul le boss est range. Voir ci-dessus.
+    # --- Elites (ARCHETYPES 14 a 19) : seuls les boss sont ranges. Voir ci-dessus.
     None,  # 14 spear-goblin
-    None,  # 15 bear
+    ("bear", "Bear/Bear_Run.png", "Bear/Bear_Attack.png"),  # 15 — boss
     None,  # 16 panda
     None,  # 17 turtle
-    None,  # 18 minotaur
+    ("minotaur", "Minotaur/Minotaur_Walk.png", "Minotaur/Minotaur_Attack.png"),  # 18 — boss
     ("troll", "Troll/Troll_Walk.png", "Troll/Troll_Attack.png"),  # 19 — BOSS_NAME
 ]
 

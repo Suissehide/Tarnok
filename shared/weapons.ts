@@ -289,6 +289,8 @@ export interface Weapon {
   fragments?: number;
   /** Croissance de l'echelle (`projectileScale`) par seconde de vol — `0` par defaut. */
   growth?: number;
+  /** Sauts de Foudre EN PLUS de `CHAIN_JUMPS` — `0` par defaut, sans effet hors Foudre. */
+  chain?: number;
 }
 
 /**
@@ -366,8 +368,14 @@ export const UPGRADE = {
   RICOCHET: 10,
   /** Le projectile se guide vers l'ennemi le plus proche — `Weapon.homing`. */
   HOMING: 11,
+  /** Le projectile se brise en eclats quand il s'eteint — `Weapon.fragments`. */
+  SHARDS: 12,
+  /** Le projectile grossit en vol, dessin et touche — `Weapon.growth`. */
+  GROWTH: 13,
+  /** Un saut de plus a la chaine de Foudre — `Weapon.chain`. */
+  CHAIN: 14,
 } as const;
-export const UPGRADE_KINDS = 12;
+export const UPGRADE_KINDS = 15;
 
 /**
  * Degats gagnes par carte « degats », en fraction des degats COURANTS de
@@ -405,6 +413,16 @@ export const VENOM_PER_UPGRADE = 0.4;
 export const RICOCHET_PER_UPGRADE = 1;
 /** Guidage gagne par carte « guidage », en radians par seconde. */
 export const HOMING_PER_UPGRADE = 3;
+/** Eclats gagnes par carte « eclats ». */
+export const SHARDS_PER_UPGRADE = 3;
+/**
+ * Taille gagnee EN FIN DE COURSE par carte « croissance », en fraction : la
+ * croissance par seconde s'en deduit avec la vie du projectile, pour que la
+ * carte vaille autant sur une flamme de 11 ticks que sur un trait de 50.
+ */
+export const GROWTH_PER_UPGRADE = 0.6;
+/** Sauts de Foudre gagnes par carte « arc ». */
+export const CHAIN_PER_UPGRADE = 1;
 /** Jusqu'ou un ricochet cherche sa cible suivante, en pixels monde. */
 export const RICOCHET_RANGE = 260;
 /**
@@ -476,7 +494,7 @@ const WEAPON_DEFS: readonly (Omit<
     // Portee et cadence assez hautes pour engager la horde tot et suivre le
     // rythme de la premiere vague : trop basses, la premiere montee de niveau
     // devient inatteignable avant que le joueur ne meure encercle.
-    name: 'Dague',
+    name: 'Dague du guet',
     perks: [UPGRADE.SALVO, UPGRADE.PIERCE, UPGRADE.RICOCHET, UPGRADE.VENOM],
     // Lame d'acier, etroite et sobre : l'arme que tout le monde porte ne doit
     // jamais voler la vedette aux autres, d'ou le blanc bleute et le halo
@@ -505,8 +523,8 @@ const WEAPON_DEFS: readonly (Omit<
     // Neutre, et c'est son interet : ses lames tournent tout autour sans
     // viser, donc elle repond a l'ENCERCLEMENT quand les autres demandent de
     // choisir un cote.
-    name: 'Roue de lames',
-    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.CALIBRE, UPGRADE.VENOM],
+    name: 'Moulin à lames',
+    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.GROWTH, UPGRADE.VENOM],
     // Lame cramoisie, et la deuxieme plus tournante du catalogue apres le
     // chakram : ce qui part dans toutes les directions doit se lire comme un
     // tourbillon. Le plus petit calibre du catalogue : 3
@@ -542,7 +560,7 @@ const WEAPON_DEFS: readonly (Omit<
     //
     // Elle GROSSIT en vol (`growth`, dessin ET touche) : elle se reconnait a
     // ce qu'elle enfle.
-    name: 'Arc lourd',
+    name: 'Arbalète de siège',
     perks: [UPGRADE.PIERCE, UPGRADE.SALVO, UPGRADE.DETONATION, UPGRADE.VELOCITY],
     // Le trait le plus gros et le plus long du catalogue — et il ne s'eteint
     // JAMAIS en vol : sa vie (50 ticks) depasse
@@ -582,8 +600,8 @@ const WEAPON_DEFS: readonly (Omit<
     // continu, et la ralentir ferait de la dague l'arme la plus rapide du
     // catalogue, ce qu'un test interdit (l'arme gratuite serait meilleure que
     // la carte).
-    name: 'Lance-flammes',
-    perks: [UPGRADE.RANGE, UPGRADE.SALVO, UPGRADE.CALIBRE],
+    name: 'Gueule de dragon',
+    perks: [UPGRADE.RANGE, UPGRADE.SALVO, UPGRADE.GROWTH],
     // ⚠️ 12 ticks de vie, donc l'usure la plus precoce du catalogue
     // (`projectileWear`) : la langue de feu se consume en vol au lieu de
     // disparaitre d'un coup a bout de portee. Halo le plus
@@ -624,8 +642,8 @@ const WEAPON_DEFS: readonly (Omit<
     // degats chacun, ~120 px de vol) : elle se reconnait au shrapnel, plus
     // seulement a sa teinte. Elle reste la plus forte et la plus lente des
     // armes lancees.
-    name: 'Grenade',
-    perks: [UPGRADE.ZONE, UPGRADE.SALVO, UPGRADE.VELOCITY],
+    name: 'Œuf de salamandre',
+    perks: [UPGRADE.ZONE, UPGRADE.SALVO, UPGRADE.SHARDS],
     // Sphere verte, la plus grosse du catalogue : l'arme la plus forte et la
     // plus lente doit se voir partir.
     look: {
@@ -660,7 +678,7 @@ const WEAPON_DEFS: readonly (Omit<
     // Atouts : une lame de plus (SALVO), CALIBRE, VENOM, RANGE (duree). Plus
     // de PIERCE ni de RICOCHET : elle traverse tout, et ne quitte pas son
     // cercle.
-    name: 'Chakram',
+    name: 'Couronne d’épines',
     perks: [UPGRADE.SALVO, UPGRADE.CALIBRE, UPGRADE.VENOM, UPGRADE.RANGE],
     // Anneau magenta : la seule forme creuse du catalogue, pour une arme dont
     // le nom EST un disque perce. Trainee courte : en orbite, une longue
@@ -687,8 +705,8 @@ const WEAPON_DEFS: readonly (Omit<
     //
     // Le givre « rapide » : de quoi entretenir des marques de Givre sur un
     // front que la Braise d'un allie viendra faire reagir.
-    name: 'Flèches jumelles',
-    perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.VENOM, UPGRADE.VELOCITY],
+    name: 'Crocs de givre',
+    perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.SHARDS, UPGRADE.VELOCITY],
     // Aiguille outremer, la plus fine du catalogue : deux traits paralleles
     // doivent se lire comme deux traits, pas comme une tache. Outremer face au
     // turquoise du sceptre — les deux armes de Givre ne se ressemblent pas, et
@@ -712,8 +730,8 @@ const WEAPON_DEFS: readonly (Omit<
   },
   {
     // Salve tres large a courte portee : l'extreme de la dispersion.
-    name: 'Canon à mitraille',
-    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.CALIBRE],
+    name: 'Tromblon',
+    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.CALIBRE, UPGRADE.PIERCE],
     // Grain citron, le plus petit du catalogue et la plus courte trainee (un
     // demi-tick) : huit projectiles a la fois, chacun doit rester un grain.
     look: {
@@ -745,8 +763,8 @@ const WEAPON_DEFS: readonly (Omit<
     // contrairement au halo : leur produit donne la LONGUEUR du trait (voir
     // `beamRange`). Seul `blastRadius` change de sens — il devient la
     // demi-largeur.
-    name: 'Rayon arcanique',
-    perks: [UPGRADE.ZONE, UPGRADE.RANGE],
+    name: 'Sceptre du glacier',
+    perks: [UPGRADE.ZONE, UPGRADE.RANGE, UPGRADE.SALVO],
     kind: 'faisceau',
     /** La demi-largeur du trait : ce qui est a moins de 26 px du rayon est fauche. */
     blastRadius: 26,
@@ -777,8 +795,8 @@ const WEAPON_DEFS: readonly (Omit<
     // back/src/combat.ts) — une arme qui touche souvent seme donc des chaines
     // souvent, la ou une arme lente laisserait l'effet signature de l'element
     // se voir a peine.
-    name: 'Bobine Tesla',
-    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.HOMING],
+    name: 'Marteau d’orage',
+    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.HOMING, UPGRADE.CHAIN],
     // Zigzag lavande a fort halo, trainee courte criblee d'etincelles, et il
     // scintille a contresens des autres (rotation NEGATIVE) : un arc qui
     // crepite plutot qu'un trait qui file. Distincte de la teinte de
@@ -810,7 +828,7 @@ const WEAPON_DEFS: readonly (Omit<
     // un eclair `FRAPPE_DELAY_TICKS` plus tard, une pulsation de rayon
     // `blastRadius`. `projectileCount` compte les eclairs (SALVO en ajoute
     // un), `projectileSpeed x projectileLifeTicks` donne la portee (RANGE).
-    name: 'Canon à arc',
+    name: 'Cor des tempêtes',
     perks: [UPGRADE.SALVO, UPGRADE.ZONE, UPGRADE.RANGE],
     kind: 'frappe',
     // Javelot cyan electrique : la teinte est celle de l'eclair qui tombe.
@@ -842,8 +860,8 @@ const WEAPON_DEFS: readonly (Omit<
     // ⚠️ **Le balayage est celui de la GRENADE**, `damageInRadius`, deja
     // partage avec la reaction elementaire : un halo est une explosion qui se
     // repete sur le joueur, pas un systeme de plus.
-    name: 'Encensoir de poix',
-    perks: [UPGRADE.ZONE],
+    name: 'Encensoir noir',
+    perks: [UPGRADE.ZONE, UPGRADE.VENOM],
     kind: 'halo',
     // ⚠️ **`blastRadius` EST sa portee** : le rayon qui decide de ce qui meurt,
     // exactement comme pour la grenade — et le client en derive le disque
@@ -887,7 +905,7 @@ const WEAPON_DEFS: readonly (Omit<
     // par le souffle de fin de course : on ne vise pas une cible, on vise un
     // POINT. Le rendu le monte en cloche (`MORTAR_APEX_PX`) au-dessus de son
     // ombre.
-    name: 'Chaudron à poix',
+    name: 'Marmite de sorcière',
     perks: [UPGRADE.ZONE, UPGRADE.SALVO, UPGRADE.VENOM],
     // Masse brun fonce, la plus terne du catalogue : une motte informe qui
     // roule sur elle-meme en fumant, sans halo marque, conforme a une arme
@@ -926,7 +944,7 @@ const WEAPON_DEFS: readonly (Omit<
     // ponytail: empiler cette arme pose N mines AU MEME POINT, donc les
     // exemplaires concentrent les degats au lieu de couvrir plus de terrain.
     // Un semis demanderait un deport a l'emission, pas une regle ici.
-    name: 'Semoir de chaux',
+    name: 'Crâne de chaux',
     perks: [UPGRADE.ZONE, UPGRADE.RANGE, UPGRADE.VENOM],
     // ⚠️ **`blastRadius` est ce que la mine emporte en sautant** — le sens
     // ordinaire du champ, pas le sens detourne du halo et du faisceau.
@@ -966,10 +984,10 @@ const WEAPON_DEFS: readonly (Omit<
     //
     // ⚠️ **Une ONDE** (`kind: 'onde'`, `shared/onde-frappe.ts`). Un anneau de
     // chaux part du joueur a `projectileSpeed` jusqu'a `blastRadius` (que ZONE
-    // agrandit) et frappe une fois chaque ennemi qu'il franchit. Pas de SALVO
-    // ni de CALIBRE : il n'y a pas de projectile a multiplier ou grossir.
-    name: 'Canon à chaux',
-    perks: [UPGRADE.ZONE],
+    // agrandit) et frappe une fois chaque ennemi qu'il franchit. SALVO ajoute
+    // un anneau qui suit le premier (`ONDE_ECHO_TICKS`).
+    name: 'Cloche d’albâtre',
+    perks: [UPGRADE.ZONE, UPGRADE.SALVO],
     kind: 'onde',
     // Os-et-ocre, sourde sans etre sombre (un olive fonce se perdait dans
     // l'herbe) : c'est la teinte de l'anneau, distincte de celle de l'element.
@@ -1012,8 +1030,8 @@ const WEAPON_DEFS: readonly (Omit<
     // la position COURANTE du joueur (`guardCenter`), et sa vie est un
     // multiple de `GUARD_PULSE_TICKS`, si bien que l'aura ne s'interrompt
     // jamais.
-    name: 'Homoncule de mercure',
-    perks: [UPGRADE.ZONE, UPGRADE.RANGE],
+    name: 'Homoncule en bocal',
+    perks: [UPGRADE.ZONE, UPGRADE.RANGE, UPGRADE.VENOM],
     kind: 'invocation',
     // Le rayon de chaque pulsation — `blastRadius` au sens du halo : ce qui
     // decide de ce qui meurt.
@@ -1049,8 +1067,8 @@ const WEAPON_DEFS: readonly (Omit<
     // ralentissant jusqu'a l'arret a mi-vie, puis revient vers son tireur a
     // pleine vitesse ; jamais consomme, il touche a l'aller ET au retour
     // (`REHIT_TICKS`). Pas de souffle ni de PIERCE : il traverse tout.
-    name: 'Glaive de mercure',
-    perks: [UPGRADE.SALVO, UPGRADE.CALIBRE, UPGRADE.RANGE],
+    name: 'Croissant de lune',
+    perks: [UPGRADE.SALVO, UPGRADE.CALIBRE, UPGRADE.RANGE, UPGRADE.SHARDS],
     // Lame a garde lilas argente qui tourne sur elle-meme, fort halo : le
     // mercure se voit partir, contrairement a la poix qui n'illumine rien.
     // Assez claire pour ne pas disparaitre sur l'herbe.
@@ -1079,7 +1097,7 @@ const WEAPON_DEFS: readonly (Omit<
     //
     // ⚠️ **Il ONDULE** (`motion: 'sinus'`, `SINUS_AMPLITUDE` px de part et
     // d'autre de sa ligne). La ligne repart de chaque impact.
-    name: 'Fronde à ricochets',
+    name: 'Pierre runique',
     perks: [UPGRADE.RICOCHET, UPGRADE.SALVO, UPGRADE.VELOCITY, UPGRADE.VENOM],
     look: {
       shape: 'grain',
@@ -1106,8 +1124,8 @@ const WEAPON_DEFS: readonly (Omit<
     // ⚠️ **Un ESSAIM** de mini-missiles en eventail qui se rabattent. Pas de
     // souffle — il reste aux armes a projectile unique, voir
     // `HEAVY_BLAST_RADIUS` — ni de ZONE.
-    name: 'Missile guidé',
-    perks: [UPGRADE.HOMING, UPGRADE.SALVO, UPGRADE.VELOCITY],
+    name: 'Plumes de phénix',
+    perks: [UPGRADE.HOMING, UPGRADE.SALVO, UPGRADE.RICOCHET],
     // Dard, et petit : la taille suit les degats d'UN missile.
     look: {
       shape: 'dard',
@@ -1144,6 +1162,7 @@ export const WEAPONS: readonly Weapon[] = WEAPON_DEFS.map((w, id) => ({
   emission: w.emission ?? 'visee',
   fragments: w.fragments ?? 0,
   growth: w.growth ?? 0,
+  chain: w.chain ?? 0,
 }));
 
 /**
@@ -1291,6 +1310,8 @@ export interface Guard {
   readonly element: number;
   /** Le joueur qui l'a posee : c'est LUI que la marque retient, donc lui que la Synergie compare. */
   readonly by: number;
+  /** Part de chaque coup rendue en poison — `Weapon.venom`. */
+  readonly venom?: number;
 }
 
 /**
@@ -1503,24 +1524,70 @@ export function upgradedWeapon(weapon: Weapon, upgrades: (upgrade: number) => nu
   const venom = upgrades(UPGRADE.VENOM);
   const ricochet = upgrades(UPGRADE.RICOCHET);
   const homing = upgrades(UPGRADE.HOMING);
+  const shards = upgrades(UPGRADE.SHARDS);
+  const growth = upgrades(UPGRADE.GROWTH);
+  const chain = upgrades(UPGRADE.CHAIN);
   if (
-    salvo + zone + pierce + range + calibre + velocity + detonation + venom + ricochet + homing ===
+    salvo +
+      zone +
+      pierce +
+      range +
+      calibre +
+      velocity +
+      detonation +
+      venom +
+      ricochet +
+      homing +
+      shards +
+      growth +
+      chain ===
     0
   ) {
     return weapon;
   }
+  const zoneScale = 1 + EFFECT_RADIUS_PER_STACK * zone;
+  const lifeTicks = Math.round(weapon.projectileLifeTicks * (1 + RANGE_PER_UPGRADE * range));
   return {
     ...weapon,
     projectileCount: salvoCount(weapon, 1 + salvo),
-    blastRadius: effectRadius(weapon, 1 + zone) + DETONATION_RADIUS * detonation,
+    blastRadius: effectRadius(weapon, 1 + zone) + DETONATION_RADIUS * detonation * zoneScale,
     pierce: weapon.pierce + PIERCE_PER_UPGRADE * pierce,
-    projectileLifeTicks: Math.round(weapon.projectileLifeTicks * (1 + RANGE_PER_UPGRADE * range)),
-    projectileScale: weapon.projectileScale * (1 + CALIBRE_PER_UPGRADE * calibre),
+    projectileLifeTicks: lifeTicks,
+    // ⚠️ **Sans rayon a agrandir, la zone grossit le PROJECTILE** : Ampleur
+    // s'adresse a toutes les armes, et serait inerte sur la moitie d'entre elles.
+    projectileScale:
+      weapon.projectileScale *
+      (1 + CALIBRE_PER_UPGRADE * calibre) *
+      (weapon.blastRadius === 0 ? zoneScale : 1),
     projectileSpeed: weapon.projectileSpeed * (1 + VELOCITY_PER_UPGRADE * velocity),
     venom: weapon.venom + VENOM_PER_UPGRADE * venom,
     bounces: weapon.bounces + RICOCHET_PER_UPGRADE * ricochet,
     homing: weapon.homing + HOMING_PER_UPGRADE * homing,
+    fragments: (weapon.fragments ?? 0) + SHARDS_PER_UPGRADE * shards,
+    growth: (weapon.growth ?? 0) + (GROWTH_PER_UPGRADE * growth * TICK_HZ) / lifeTicks,
+    chain: (weapon.chain ?? 0) + CHAIN_PER_UPGRADE * chain,
   };
+}
+
+/** Ecart entre deux rayons voisins d'un faisceau multiple, en radians. */
+export const BEAM_FAN_STEP = 0.35;
+
+/**
+ * Les directions des rayons d'un faisceau : le premier TOUJOURS dans la visee,
+ * les suivants de part et d'autre. Un eventail symetrique laisserait un trou
+ * au centre des le deuxieme rayon.
+ */
+export function beamAims(
+  weapon: Weapon,
+  aimX: number,
+  aimY: number,
+): readonly { readonly x: number; readonly y: number }[] {
+  return Array.from({ length: weapon.projectileCount }, (_, i) => {
+    const a = Math.ceil(i / 2) * (i % 2 === 1 ? 1 : -1) * BEAM_FAN_STEP;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return { x: aimX * c - aimY * s, y: aimX * s + aimY * c };
+  });
 }
 
 /** Les aspects que les cartes de cette arme peuvent porter : degats, cadence, puis ses bonus propres. */

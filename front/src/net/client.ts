@@ -11,7 +11,7 @@ import {
   PORTEUR_ARCHETYPE,
   PROIE_ARCHETYPE,
 } from '@shared/archetypes';
-import type { BossCharge } from '@shared/boss';
+import { type BossCharge, frostFactorAt } from '@shared/boss';
 import { applyCardToLoadout, type Card } from '@shared/cards';
 import { chainTargets } from '@shared/chain';
 import { classOf } from '@shared/classes';
@@ -31,6 +31,7 @@ import {
   PORTAL_WINDOW_TICKS,
   PROJECTILE_CAPACITY,
   RESYNC_AFTER_HIDDEN_MS,
+  RETALIATION_RADIUS,
   ROLLBACK_DEPTH_TICKS,
   TICK_HZ,
   ZONE_RADIUS,
@@ -52,19 +53,22 @@ import {
   fireCooldown,
   lastFireAfterCarry,
   shotDamage,
+  strikeCrit,
 } from '@shared/firing';
 import { FlowField } from '@shared/flowfield';
 import { entityIdOf, Horde, type HordeState, leavesDrop, pushOutOfGuards } from '@shared/horde';
 import { HordeHistory } from '@shared/horde-history';
-import { Loadout, maxHpOf } from '@shared/loadout';
+import { Loadout, maxHpOf, moveSpeedOf } from '@shared/loadout';
 import {
   FRAPPE_DELAY_TICKS,
   type FrappeImpact,
   frappeDueTick,
   frappeIsDue,
   frappeTargets,
+  ONDE_ECHO_TICKS,
   type Onde,
   ondeBand,
+  ondeIsOver,
 } from '@shared/onde-frappe';
 import { PlayerHistory } from '@shared/player-history';
 import { type Anchor, distanceToSegmentSquared, Projectiles } from '@shared/projectiles';
@@ -85,6 +89,7 @@ import {
   encodeResyncRequest,
   encodeStart,
   encodeVote,
+  type Grave,
   type LobbyMessage,
   MSG,
   NO_SHOT_BONUS,
@@ -104,6 +109,7 @@ import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION } from '@shared/waves';
 import {
   BASE_WEAPON_ID,
+  beamAims,
   beamRange,
   type Guard,
   guardCenter,
@@ -239,6 +245,11 @@ const FIXED_DT = 1 / TICK_HZ;
 
 /** Etape 17b : « aucun tick a restaurer » pour le rejeu unique (`GameClient#replayLate`). */
 const NO_REPLAY = Number.MAX_SAFE_INTEGER;
+
+/** Attente minimale entre un `RESYNC` recu et la demande suivante (`#resyncIfDiverged`). */
+const RESYNC_RETRY_MS = 2000;
+/** Attente en multiples du temps de reponse : un `RESYNC` occupe au plus 1/11 de la ligne. */
+const RESYNC_REST = 10;
 
 /** Cadence de rafraichissement du champ, en pas : meme calcul que `Room.step` et `Horde.replication.test.ts`. */
 const STEPS_PER_FIELD = Math.max(1, Math.round(TICK_HZ / FLOWFIELD_HZ));
@@ -978,7 +989,8 @@ export class ReactionFlashes {
  * Nombre maximal de points d'une polyligne de chaine : le point d'impact, puis
  * au plus `CHAIN_JUMPS` sauts — voir `shared/chain.ts` (`chainTargets`).
  */
-const CHAIN_FLASH_MAX_POINTS = 1 + CHAIN_JUMPS;
+// Cinq cartes « arc » de marge : au-dela, la chaine frappe sans etre dessinee.
+const CHAIN_FLASH_MAX_POINTS = 1 + CHAIN_JUMPS + 5;
 
 /**
  * Capacite du reservoir de flashs de chaine. Bien plus petite que
@@ -1009,6 +1021,7 @@ export const BEAM_FLASH_LIFETIME_MS = 380;
 
 /** Une onde telle que le client la dessine : celle du serveur, plus sa teinte et sa naissance murale. */
 export interface OndeTrace extends Onde {
+  readonly crit?: boolean;
   readonly tint: number;
   /** Horloge murale du tir : le calque en interpole le rayon entre deux ticks. */
   readonly bornMs: number;
@@ -1016,6 +1029,7 @@ export interface OndeTrace extends Onde {
 
 /** Un impact de frappe tel que le client le dessine — voir `GameClient.frappes`. */
 export interface FrappeTrace extends FrappeImpact {
+  readonly crit?: boolean;
   readonly tint: number;
   /** Horloge murale du tir : l'avertissement se resserre sur `FRAPPE_DELAY_MS`. */
   readonly bornMs: number;
@@ -1158,6 +1172,7 @@ export class ChainFlashes {
  * que seul le dessin lit — sa teinte et son heure murale de naissance.
  */
 export interface GuardTrace extends Guard {
+  readonly crit?: boolean;
   readonly tint: number;
   readonly bornMs: number;
 }
@@ -1180,6 +1195,9 @@ export interface ActivePing {
 const POISON_VISUAL_TICKS = 75;
 const POISON_BUBBLE_EVERY = 8;
 const POISON_TINT = 0x7ccf3a;
+/** Perte d'un pas a partir de laquelle on lit un coup, en PV. */
+const RETALIATION_MIN_LOSS = 2;
+const RETALIATION_TINT = 0xff6a4d;
 
 /** Un `HordeState` a la capacite `capacity` : la meme fabrique que `HordeHistory`. */
 function makeHordeState(capacity: number): HordeState {
@@ -1368,6 +1386,53 @@ export class GameClient {
       }
     }
   }
+  /** Fait bouillonner l'ennemi du creneau `slot`, si le coup porte du venin. */
+  #poisonLocally(slot: number, venom: number | undefined, tick: number): void {
+    if (venom) {
+      this.#poisoned.set(this.horde.entityIdAt(slot), tick + POISON_VISUAL_TICKS);
+    }
+  }
+
+  /** `#poisonLocally` pour tout ce qu'un souffle ou une pulsation couvre. */
+  #poisonAround(x: number, y: number, radius: number, venom: number, tick: number): void {
+    if (venom <= 0) {
+      return;
+    }
+    for (let i = 0; i < this.horde.count; i++) {
+      const dx = (this.horde.x[i] ?? 0) - x;
+      const dy = (this.horde.y[i] ?? 0) - y;
+      if (dx * dx + dy * dy < radius * radius) {
+        this.#poisonLocally(i, venom, tick);
+      }
+    }
+  }
+  /** PV et bouclier de chaque joueur au pas precedent — voir `#flashRetaliation`. */
+  readonly #lastVitals = new Map<number, number>();
+
+  /**
+   * L'explosion de Represailles, devinee : le serveur ne l'annonce pas, mais un
+   * coup se voit dans le snapshot. Les PV perdus point par point (la nuit du
+   * noir) n'en sont pas un. Cosmetique.
+   */
+  #flashRetaliation(players: readonly PlayerSnapshot[], nowMs: number): void {
+    for (const p of players) {
+      const vitals = p.hp + p.shield;
+      const lost = (this.#lastVitals.get(p.id) ?? vitals) - vitals;
+      this.#lastVitals.set(p.id, vitals);
+      const thorns = lost >= RETALIATION_MIN_LOSS ? this.loadoutOf(p.id).bonus('thorns') : 0;
+      if (thorns > 0) {
+        this.hitFlashes.spawn(
+          p.x,
+          p.y,
+          RETALIATION_TINT,
+          RETALIATION_RADIUS,
+          thorns,
+          nowMs,
+          p.id === this.#localId,
+        );
+      }
+    }
+  }
   #reactionCount = 0;
   get hitCount(): number {
     return this.#hitCount;
@@ -1375,6 +1440,10 @@ export class GameClient {
   get reactionCount(): number {
     return this.#reactionCount;
   }
+  /** Combien de fois chaque couple d'elements a reagi dans la partie : la roue et le bilan. */
+  readonly reactionTally = new Map<number, number>();
+  /** Le dernier couple qui a reagi, et quand (horloge murale) : le HUD le nomme. */
+  lastReaction: { pair: number; atMs: number } | null = null;
   /** Flashs d'impact derives des collisions locales. Lecture publique pour le rendu. */
   readonly hitFlashes = new HitFlashes(HIT_FLASH_CAPACITY);
   /** Les chiffres de degats qui montent au-dessus des monstres — voir `DamageNumbers`. */
@@ -1437,6 +1506,8 @@ export class GameClient {
   readonly #classes = new Map<number, number>();
   /** Les joueurs en grace (etape 18), poses par `PRESENCE` et par le bit du `RESYNC`. */
   readonly #absent = new Set<number>();
+  /** Les tombes, par joueur a terre : la derniere liste `DOWNED`, moins les releves. */
+  readonly #downed = new Map<number, Grave>();
   /** Tampon du `RESYNC`, a la capacite de la horde, alloue une fois (meme fabrique que `HordeHistory`). */
   #resyncState: HordeState | null = null;
   /** Appele a chaque `RESYNC` recu : l'etat complet vient d'etre pose. */
@@ -1563,6 +1634,26 @@ export class GameClient {
    * rejouer avec le reste au rejeu unique de fin de pas (`#replayLate`).
    */
   #freezeReplayFrom = Number.MAX_SAFE_INTEGER;
+  /**
+   * Le plus vieux pas de horde a refaire : champ nourri d'une position perimee
+   * (le snapshot du tick voulu n'etait pas arrive), ou pas saute par le
+   * recalage de l'horloge. Une erreur de champ ne se rattrape pas seule, elle
+   * grandit. Rejoue par `#replayLate` des que les positions sont la.
+   */
+  #staleFrom = NO_REPLAY;
+  /** Pendant `#replayLate`, le depart du rejeu de `#staleFrom` : tout tick suivant sera refait. */
+  #staleBase = NO_REPLAY;
+  /** La horde a diverge hors de l'anneau : seul un `RESYNC` la remet d'accord. */
+  #resyncWanted = false;
+  #resyncAskedMs = 0;
+  /** Une demande est partie, sa reponse n'est pas arrivee. */
+  #resyncPending = false;
+  /** La reponse vient d'arriver : le pas suivant, qui a l'heure, fixe l'attente. */
+  #resyncLanded = false;
+  /** Pas de nouvelle demande avant cette heure. */
+  #resyncNextMs = 0;
+  /** Somme des compteurs `late*` deja couverte par une demande de `RESYNC`. */
+  #lateCovered = 0;
   /**
    * Les entrees des derniers rafraichissements du champ, par tick (pas
    * courant et rejeu, jamais l'amorce).
@@ -2029,7 +2120,12 @@ export class GameClient {
     if (id === null) {
       return maxHpOf(new Loadout(), this.accountBonuses.maxHp);
     }
-    return maxHpOf(this.loadoutOf(id), this.#bonusesOf(id).maxHp);
+    return this.maxHpOf(id);
+  }
+
+  /** PV max d'un joueur, lui ou un allie : pour la jauge de sa plaque. */
+  maxHpOf(playerId: number): number {
+    return maxHpOf(this.loadoutOf(playerId), this.#bonusesOf(playerId).maxHp);
   }
 
   /**
@@ -2272,6 +2368,11 @@ export class GameClient {
     return b !== null && performance.now() - b.atMs < EVENT_BANNER_MS ? b.text : null;
   }
 
+  /** Les joueurs a terre, et leur tombe. */
+  get downed(): ReadonlyMap<number, Grave> {
+    return this.#downed;
+  }
+
   /** L'evenement en cours (etape 14), ou `null`. */
   get event(): EventView | null {
     const ev = this.#event;
@@ -2311,6 +2412,11 @@ export class GameClient {
   /** La classe du joueur local, ou `null` (arrive en cours de partie, sans salle d'attente). */
   get localClassId(): number | null {
     return this.#localClassId;
+  }
+
+  /** Les joueurs de la partie, pour qui veut lire leurs inventaires (l'etal, la roue). */
+  get playerIds(): readonly number[] {
+    return [...this.#classes.keys()];
   }
 
   /** Qui est dans le salon et sa classe, du `LOBBY` ou du `RESYNC` (etape 18). */
@@ -2624,10 +2730,9 @@ export class GameClient {
 
   /**
    * Vitesse de deplacement du joueur local — meme formule que `Room.step`
-   * (`PLAYER_SPEED + loadout.bonus('speed') + accountBonuses.speed`), pas une
-   * approximation.
+   * (`moveSpeedOf`), pas une approximation.
    *
-   * ⚠️ **Les TROIS termes.** Un terme omis fait avancer la prediction moins
+   * ⚠️ **Base, cartes, achats.** Un terme omis fait avancer la prediction moins
    * vite que l'autorite, et chaque snapshot ramene le joueur en arriere (voir
    * `PredictedPlayer.predict`).
    *
@@ -2635,15 +2740,18 @@ export class GameClient {
    * la construction.
    */
   #localSpeed(): number {
-    // Un mort ne bouge plus, comme au salon (`Room.step`).
-    if (this.#localHp <= 0) {
-      return 0;
-    }
-    const base = PLAYER_SPEED + this.accountBonuses.speed;
     if (this.#localId === null) {
-      return base;
+      return PLAYER_SPEED + this.accountBonuses.speed;
     }
-    const speed = base + this.loadoutOf(this.#localId).bonus('speed');
+    // Le sol gele par un boss multiplie la vitesse ENTIERE, comme `Room.step`.
+    const speed =
+      moveSpeedOf(this.loadoutOf(this.#localId), this.accountBonuses.speed) *
+      frostFactorAt(
+        this.#bossCharge,
+        this.#local?.simX ?? 0,
+        this.#local?.simY ?? 0,
+        this.#lastHordeTick,
+      );
     // Etape 16 : porteur de relique, au tick de horde courant. Le facteur
     // multiplie la vitesse ENTIERE, comme `Room.step` ; la rampe (`scale`)
     // reste a part. Une date en retard coute au plus ~3,5 px par snapshot,
@@ -2687,7 +2795,7 @@ export class GameClient {
       const mask = world.blocked;
       this.#fields = Array.from({ length: MAX_PLAYERS }, () => {
         const f = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-        applyObstacles(f, mask);
+        applyObstacles(f, mask, world.walls);
         return f;
       });
       // Les armes de depart choisies en salle d'attente : `Room.join` les a
@@ -2713,7 +2821,17 @@ export class GameClient {
       }
       // Meme `mask` et meme geometrie que `#fields` : le rendu dessine les
       // obstacles que la simulation evite.
-      this.#moveMap = { mask, cols: probe.cols, rows: probe.rows, cellSize: probe.cellSize };
+      this.#moveMap = {
+        mask,
+        walls: world.walls,
+        cols: probe.cols,
+        rows: probe.rows,
+        cellSize: probe.cellSize,
+      };
+      // Une falaise arrete les tirs, comme chez le serveur.
+      applyObstacles(probe, mask, world.walls);
+      this.projectiles.terrain = probe;
+      this.shots.terrain = probe;
       this.onMapReady({ ...this.#moveMap, world });
       return;
     }
@@ -2729,6 +2847,13 @@ export class GameClient {
         this.#absent.delete(msg.playerId);
       } else {
         this.#absent.add(msg.playerId);
+      }
+      return;
+    }
+    if (msg.type === MSG.DOWNED) {
+      this.#downed.clear();
+      for (const g of msg.graves) {
+        this.#downed.set(g.id, g);
       }
       return;
     }
@@ -2810,6 +2935,8 @@ export class GameClient {
       // la reaction arrivent par `DEATHS`, sans chemin de mort parallele.
       this.reactionFlashes.spawn(msg.x, msg.y, msg.pair, msg.synergyCharge, performance.now());
       this.#reactionCount++;
+      this.reactionTally.set(msg.pair, (this.reactionTally.get(msg.pair) ?? 0) + 1);
+      this.lastReaction = { pair: msg.pair, atMs: performance.now() };
       return;
     }
     if (msg.type === MSG.PICKUPS) {
@@ -2959,6 +3086,8 @@ export class GameClient {
       if (msg.tick - this.#lastHordeTick >= ROLLBACK_DEPTH_TICKS) {
         this.#hordeHistory.clear();
       }
+      // Les pas sautes manquent a la horde : a rejouer, comme un champ perime.
+      this.#staleFrom = Math.min(this.#staleFrom, this.#lastHordeTick);
       this.#lastHordeTick = msg.tick;
     }
     // Etape 16 : l'EVENT_STATE d'un changement de porteur est parti juste
@@ -2990,6 +3119,12 @@ export class GameClient {
     this.#teamSynergy = msg.synergy;
     this.#teamGold = msg.gold;
     this.#boss = trackBoss(this.#boss, msg.boss);
+    // `DOWNED` ne part plus une fois le dernier releve : c'est ici qu'on l'apprend.
+    for (const id of this.#downed.keys()) {
+      if ((msg.players.find((p) => p.id === id)?.hp ?? 1) > 0) {
+        this.#downed.delete(id);
+      }
+    }
 
     const mine =
       this.#localId === null ? undefined : msg.players.find((p) => p.id === this.#localId);
@@ -2998,6 +3133,7 @@ export class GameClient {
     }
     // Pas predit, contrairement a la position : on prend simplement la
     // derniere valeur connue du serveur.
+    const releve = this.#localHp <= 0 && mine.hp > 0;
     this.#localHp = mine.hp;
     this.#localPickupRadius = mine.pickupRadius;
     this.#localShield = mine.shield;
@@ -3005,6 +3141,9 @@ export class GameClient {
       // Premier snapshot ou l'on se voit : on se pose la, sans adoucissement.
       this.#local = new PredictedPlayer(mine.x, mine.y, this.#moveMap);
       this.#local.guards = (x, y) => pushOutOfGuards(x, y, this.horde, CONTACT_RADIUS / 2);
+    } else if (releve) {
+      // Releve SUR sa tombe, peut-etre loin de son fantome : un saut, pas une derive.
+      this.#local.teleport(mine.x, mine.y);
     } else {
       this.#local.reconcile(mine.x, mine.y);
     }
@@ -3127,6 +3266,10 @@ export class GameClient {
     this.#hordeHistory.record(T, this.horde);
     this.#spawned.length = 0;
     this.#freezeReplayFrom = NO_REPLAY;
+    this.#staleFrom = NO_REPLAY;
+    this.#resyncWanted = false;
+    this.#resyncLanded = this.#resyncPending;
+    this.#resyncPending = false;
 
     this.#porteurId = null;
     for (let slot = 0; slot < this.horde.count; slot++) {
@@ -3139,6 +3282,8 @@ export class GameClient {
     for (const z of msg.zones) {
       this.zones.spawn(z.kind, z.x, z.y, z.by, z.bornTick);
     }
+    // Un client deja en jeu tient les siens : `spawn` les doublerait.
+    this.orbs.remove([...this.orbs.id.subarray(0, this.orbs.count)]);
     for (const o of msg.orbs) {
       this.orbs.spawn(o.id, o.x, o.y, T);
     }
@@ -3163,13 +3308,16 @@ export class GameClient {
     }
     if (msg.event) {
       const e = msg.event;
-      this.#onEvent({
-        type: MSG.EVENT_START,
-        kind: e.kind,
-        solo: e.solo,
-        durationTicks: e.durationTicks,
-        points: [...e.points],
-      });
+      // Deja connu : pas de second bandeau ni de second son.
+      if (this.#event?.kind !== e.kind) {
+        this.#onEvent({
+          type: MSG.EVENT_START,
+          kind: e.kind,
+          solo: e.solo,
+          durationTicks: e.durationTicks,
+          points: [...e.points],
+        });
+      }
       this.#onEvent({
         type: MSG.EVENT_STATE,
         progress: e.progress,
@@ -3280,7 +3428,7 @@ export class GameClient {
     // Les tirs des tireurs : meme derivation que le serveur, au tick PRESENT
     // seulement (voir `EnemyShots`). Un tir qui atteint un joueur du dernier
     // snapshot s'efface — les degats, eux, viennent du serveur.
-    this.shots.step(this.horde, tick, dt * scale);
+    this.shots.step(this.horde, tick, dt * scale, this.#bossCharge);
     this.shots.hits(this.#buffer.latest()?.players ?? [], CONTACT_RADIUS / 2);
     // Teinte elementaire, moitie « zones » — voir `#markInZones`. Place ici,
     // apres le deplacement, comme `Room.step` place `markInZones` apres avoir
@@ -3297,6 +3445,7 @@ export class GameClient {
     if (tick > this.#untilAt(tick)) {
       this.#anchorPlayers = snapshot?.players ?? [];
       this.#fireWeapons(tick, snapshot?.players ?? [], nowMs);
+      this.#flashRetaliation(snapshot?.players ?? [], nowMs);
       this.#pulseGuards(tick, nowMs);
       this.#sweepOndes(tick, nowMs);
       this.#strikeFrappes(tick, nowMs);
@@ -3317,6 +3466,13 @@ export class GameClient {
             souffle,
             this.projectiles.damageAt(slot),
             nowMs,
+          );
+          this.#poisonAround(
+            this.projectiles.x[slot] ?? 0,
+            this.projectiles.y[slot] ?? 0,
+            souffle,
+            this.projectiles.venomAt(slot),
+            tick,
           );
         },
         this.horde,
@@ -3364,8 +3520,18 @@ export class GameClient {
         );
         // Le venin : le serveur seul en tire des degats (`Venins`) ; ici, de
         // quoi le VOIR — l'ennemi bouillonne de vert tant qu'il en porte.
-        if (this.projectiles.venomAt(projectileSlot) > 0) {
-          this.#poisoned.set(entityId, tick + POISON_VISUAL_TICKS);
+        const venom = this.projectiles.venomAt(projectileSlot);
+        const souffle = this.projectiles.blastRadiusAt(projectileSlot);
+        if (souffle > 0) {
+          this.#poisonAround(
+            this.horde.x[slot] ?? 0,
+            this.horde.y[slot] ?? 0,
+            souffle,
+            venom,
+            tick,
+          );
+        } else {
+          this.#poisonLocally(slot, venom, tick);
         }
         // Teinte elementaire, moitie « mes propres projectiles » — voir
         // `#markLocally`. Le test `element !== NEUTRE` recopie celui de
@@ -3376,7 +3542,7 @@ export class GameClient {
           // La chaine est un EVENEMENT, pas un etat : semee ici, jamais
           // rederivee au dessin. Voir `#seedChainFlash`.
           if (element === ELEMENT.FOUDRE) {
-            this.#seedChainFlash(slot, entityId, nowMs);
+            this.#seedChainFlash(slot, entityId, this.projectiles.chainAt(projectileSlot), nowMs);
           }
         }
       });
@@ -3393,6 +3559,41 @@ export class GameClient {
     // a tort — l'anneau la jugerait absente plutot que simplement inchangee.
     this.#hordeHistory.record(tick, this.horde);
     this.#replayLate(tick, dt);
+    this.#resyncIfDiverged(nowMs);
+  }
+
+  /**
+   * Un retard sorti de l'anneau (compteurs `late*`, ou `#staleFrom` trop vieux)
+   * laisse la horde fausse pour de bon : on demande l'etat complet.
+   *
+   * ⚠️ Il pese des dizaines de ko : sur une ligne lente, son transfert ouvre
+   * lui-meme un trou de reception, donc une nouvelle demande, sans fin. D'ou
+   * une seule demande a la fois, puis une attente de `RESYNC_REST` fois le
+   * temps de la reponse.
+   */
+  #resyncIfDiverged(nowMs: number): void {
+    if (this.#resyncLanded) {
+      this.#resyncLanded = false;
+      const wait = (nowMs - this.#resyncAskedMs) * RESYNC_REST;
+      this.#resyncNextMs = nowMs + Math.max(RESYNC_RETRY_MS, wait);
+    }
+    const late =
+      this.#lateDeaths +
+      this.#lateOrders +
+      this.#lateZones +
+      this.#lateCharges +
+      this.#lateDecoys +
+      this.#lateFreezes;
+    if (late !== this.#lateCovered) {
+      this.#lateCovered = late;
+      this.#resyncWanted = true;
+    }
+    if (this.#resyncWanted && !this.#resyncPending && nowMs >= this.#resyncNextMs) {
+      this.#resyncWanted = false;
+      this.#resyncPending = true;
+      this.#resyncAskedMs = nowMs;
+      this.#ws?.send(encodeResyncRequest());
+    }
   }
 
   /**
@@ -3449,10 +3650,11 @@ export class GameClient {
    * `chainTargets` n'est appele qu'a l'impact, jamais a chaque image (voir
    * `CHAIN_FLASH_LIFETIME_MS`).
    */
-  #seedChainFlash(slot: number, entityId: number, nowMs: number): void {
+  #seedChainFlash(slot: number, entityId: number, extra: number, nowMs: number): void {
     const cx = this.horde.x[slot] ?? 0;
     const cy = this.horde.y[slot] ?? 0;
-    const path = chainTargets(this.horde, cx, cy, CHAIN_RADIUS, CHAIN_JUMPS, new Set([entityId]));
+    const jumps = CHAIN_JUMPS + extra;
+    const path = chainTargets(this.horde, cx, cy, CHAIN_RADIUS, jumps, new Set([entityId]));
     if (path.length === 0) {
       return;
     }
@@ -3554,7 +3756,8 @@ export class GameClient {
           continue;
         }
         this.hitFlashes.spawn(ex, ey, guard.tint, 0, guard.damage, nowMs, false);
-        this.damageNumbers.spawn(ex, ey, guard.damage, false, guard.element, nowMs);
+        this.damageNumbers.spawn(ex, ey, guard.damage, guard.crit ?? false, guard.element, nowMs);
+        this.#poisonLocally(i, guard.venom, tick);
         if (d2 < nearestD2) {
           nearestD2 = d2;
           nearest = i;
@@ -3617,10 +3820,13 @@ export class GameClient {
     let kept = 0;
     for (const onde of this.ondes) {
       const band = ondeBand(onde, tick);
-      if (band === null) {
+      if (ondeIsOver(onde, tick)) {
         continue;
       }
       this.ondes[kept++] = onde;
+      if (band === null) {
+        continue;
+      }
       let nearest = -1;
       let nearestD = Number.POSITIVE_INFINITY;
       for (let i = 0; i < this.horde.count; i++) {
@@ -3631,7 +3837,8 @@ export class GameClient {
           continue;
         }
         this.hitFlashes.spawn(ex, ey, onde.tint, 0, onde.damage, nowMs, false);
-        this.damageNumbers.spawn(ex, ey, onde.damage, false, onde.element, nowMs);
+        this.damageNumbers.spawn(ex, ey, onde.damage, onde.crit ?? false, onde.element, nowMs);
+        this.#poisonLocally(i, onde.venom, tick);
         this.#hitCount++;
         if (d < nearestD) {
           nearestD = d;
@@ -3677,7 +3884,8 @@ export class GameClient {
       if (d2 > r2) {
         continue;
       }
-      this.damageNumbers.spawn(ex, ey, impact.damage, false, impact.element, nowMs);
+      this.damageNumbers.spawn(ex, ey, impact.damage, impact.crit ?? false, impact.element, nowMs);
+      this.#poisonLocally(i, impact.venom, tick);
       this.#hitCount++;
       if (d2 < nearestD2) {
         nearestD2 = d2;
@@ -3782,7 +3990,10 @@ export class GameClient {
     // (`shared/firing.ts`) echelonne ses degats sur ce `maxHp`, et
     // Transcendance le modifie. Une copie predirait des degats que le serveur
     // n'arbitre pas.
-    const damage = shotDamage(weapon, loadout, bonus.damage, maxHpOf(loadout, bonus.maxHp));
+    const critFactor = strikeCrit(weapon, loadout, tick, playerId);
+    const crit = critFactor > 1;
+    const damage =
+      shotDamage(weapon, loadout, bonus.damage, maxHpOf(loadout, bonus.maxHp)) * critFactor;
     // Meme fonctions (`armedWeapon`, `shotDamage`) que `Room#fireOne` : deux
     // formules divergeraient, et le joueur verrait une salve que le serveur
     // n'arbitre pas.
@@ -3804,6 +4015,7 @@ export class GameClient {
         nowMs,
         false,
       );
+      this.#poisonAround(x, y, weapon.blastRadius, weapon.venom, tick);
       last[weaponId] = tick;
       return;
     }
@@ -3819,9 +4031,11 @@ export class GameClient {
         bornTick: tick,
         lifeTicks: weapon.projectileLifeTicks,
         radius: weapon.blastRadius,
-        damage: weapon.damage,
+        damage,
         element: weapon.element,
         by: playerId,
+        venom: weapon.venom,
+        crit,
         // La teinte voyage AVEC l'invocation, pas a cote : c'est elle qui dira
         // a l'ecran de quelle arme vient la pulsation.
         tint: weapon.look.tint,
@@ -3839,40 +4053,43 @@ export class GameClient {
       // visee), donc le trait dessine est exactement celui que le serveur
       // vient de faucher.
       // La visee n'est PAS unitaire : voir `aimPoint`.
-      const { x: toX, y: toY } = aimPoint(x, y, aimX, aimY, beamRange(weapon));
-      this.chainFlashes.spawn(
-        [
-          { x, y },
-          { x: toX, y: toY },
-        ],
-        nowMs,
-        weapon.look.tint,
-        2 * weapon.blastRadius,
-        playerId,
-      );
-      // Le retour d'impact, meme geometrie que `resolveBeams` : sans lui, le
-      // rayon aurait l'air de ne rien faire. Cosmetique, comme
-      // `projectiles.collide`.
       const w2 = weapon.blastRadius * weapon.blastRadius;
-      let nearest = -1;
-      let nearestD2 = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < this.horde.count; i++) {
-        const ex = this.horde.x[i] ?? 0;
-        const ey = this.horde.y[i] ?? 0;
-        if (distanceToSegmentSquared(ex, ey, x, y, toX, toY) >= w2) {
-          continue;
+      for (const aim of beamAims(weapon, aimX, aimY)) {
+        const { x: toX, y: toY } = aimPoint(x, y, aim.x, aim.y, beamRange(weapon));
+        this.chainFlashes.spawn(
+          [
+            { x, y },
+            { x: toX, y: toY },
+          ],
+          nowMs,
+          weapon.look.tint,
+          2 * weapon.blastRadius,
+          playerId,
+        );
+        // Le retour d'impact, meme geometrie que `resolveBeams` : sans lui, le
+        // rayon aurait l'air de ne rien faire. Cosmetique, comme
+        // `projectiles.collide`.
+        let nearest = -1;
+        let nearestD2 = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < this.horde.count; i++) {
+          const ex = this.horde.x[i] ?? 0;
+          const ey = this.horde.y[i] ?? 0;
+          if (distanceToSegmentSquared(ex, ey, x, y, toX, toY) >= w2) {
+            continue;
+          }
+          this.hitFlashes.spawn(ex, ey, weapon.look.tint, 0, damage, nowMs, false);
+          this.damageNumbers.spawn(ex, ey, damage, crit, weapon.element, nowMs);
+          this.#poisonLocally(i, weapon.venom, tick);
+          this.#hitCount++;
+          const d2 = (ex - x) * (ex - x) + (ey - y) * (ey - y);
+          if (d2 < nearestD2) {
+            nearestD2 = d2;
+            nearest = i;
+          }
         }
-        this.hitFlashes.spawn(ex, ey, weapon.look.tint, 0, damage, nowMs, false);
-        this.damageNumbers.spawn(ex, ey, damage, false, weapon.element, nowMs);
-        this.#hitCount++;
-        const d2 = (ex - x) * (ex - x) + (ey - y) * (ey - y);
-        if (d2 < nearestD2) {
-          nearestD2 = d2;
-          nearest = i;
+        if (nearest >= 0 && weapon.element !== ELEMENT.NEUTRE) {
+          this.#markLocally(nearest, weapon.element, playerId, tick);
         }
-      }
-      if (nearest >= 0 && weapon.element !== ELEMENT.NEUTRE) {
-        this.#markLocally(nearest, weapon.element, playerId, tick);
       }
       last[weaponId] = tick;
       return;
@@ -3880,18 +4097,21 @@ export class GameClient {
     if (weapon.kind === 'onde') {
       // ⚠️ Le plafond est cosmetique : le serveur arbitre toutes ses ondes,
       // ce calque n'en dessine que `ONDE_TRACE_CAPACITY` a la fois.
-      if (this.ondes.length < ONDE_TRACE_CAPACITY) {
+      for (let k = 0; k < weapon.projectileCount && this.ondes.length < ONDE_TRACE_CAPACITY; k++) {
+        const wait = k * ONDE_ECHO_TICKS;
         this.ondes.push({
           x,
           y,
-          bornTick: tick,
+          bornTick: tick + wait,
           speed: weapon.projectileSpeed,
           maxRadius: weapon.blastRadius,
           damage,
           element: weapon.element,
           by: playerId,
+          venom: weapon.venom,
+          crit,
           tint: weapon.look.tint,
-          bornMs: nowMs,
+          bornMs: nowMs + (wait * 1000) / TICK_HZ,
         });
       }
       last[weaponId] = tick;
@@ -3913,6 +4133,8 @@ export class GameClient {
           damage,
           element: weapon.element,
           by: playerId,
+          venom: weapon.venom,
+          crit,
           dueTick: frappeDueTick(tick),
           tint: weapon.look.tint,
           bornMs: nowMs,
@@ -3967,7 +4189,12 @@ export class GameClient {
    * l'arbitrage (degats, contact, ramassages), prerogative du serveur.
    */
   #replayLate(tick: number, dt: number): void {
+    // Le dernier snapshot recu dit si les positions qui manquaient sont la.
+    const stale =
+      this.#staleFrom !== NO_REPLAY &&
+      (this.#buffer.latest()?.tick ?? -1) >= this.#staleFrom - FIELD_INPUT_DELAY_TICKS;
     if (
+      !stale &&
       this.#freezeReplayFrom === NO_REPLAY &&
       this.#pendingOrders.length === 0 &&
       this.#pendingZones.length === 0 &&
@@ -3979,12 +4206,22 @@ export class GameClient {
       return;
     }
     let base = NO_REPLAY;
+    if (stale) {
+      if (this.#replayable(this.#staleFrom - 1, tick)) {
+        base = this.#staleFrom - 1;
+        this.#staleBase = base;
+      } else {
+        this.#resyncWanted = true;
+      }
+      // Oublie AVANT le rejeu : un tick encore sans positions s'y reinscrit.
+      this.#staleFrom = NO_REPLAY;
+    }
     // Le gel recu en retard : ses bornes sont deja posees (`#freezeFrom`,
     // `#thawAt`). `#replayFrom` a verifie l'anneau a la reception, mais un
     // saut d'horloge a pu le vider depuis : reverifie, sinon compte.
     if (this.#freezeReplayFrom !== NO_REPLAY) {
       if (this.#replayable(this.#freezeReplayFrom - 1, tick)) {
-        base = this.#freezeReplayFrom - 1;
+        base = Math.min(base, this.#freezeReplayFrom - 1);
       } else {
         this.#lateFreezes++;
       }
@@ -4037,6 +4274,8 @@ export class GameClient {
         tooOldDeaths.push(batch);
       }
     }
+
+    this.#staleBase = NO_REPLAY;
 
     // Tri stable par tick de mort : la boucle ci-dessous les tue dans l'ordre.
     deaths.sort((a, b) => a.tick - b.tick);
@@ -4107,10 +4346,11 @@ export class GameClient {
   /**
    * Etape 17b : `t` peut-il servir de depart au rejeu de fin du pas `tick` ?
    * Tenu par l'anneau ET dans sa profondeur : un rejeu ne fait jamais plus de
-   * `ROLLBACK_DEPTH_TICKS` pas, meme si l'anneau garde un creneau perime.
+   * `ROLLBACK_DEPTH_TICKS` pas, meme si l'anneau garde un creneau perime. Un
+   * pas saute n'est pas dans l'anneau, mais le rejeu de `#staleFrom` le refait.
    */
   #replayable(t: number, tick: number): boolean {
-    return t > tick - ROLLBACK_DEPTH_TICKS && this.#hordeHistory.holds(t);
+    return t > tick - ROLLBACK_DEPTH_TICKS && (t >= this.#staleBase || this.#hordeHistory.holds(t));
   }
 
   /**
@@ -4158,6 +4398,7 @@ export class GameClient {
    */
   #applyBossCharge(msg: BossChargeMessage, currentTick: number): number {
     const charge: BossCharge = {
+      kind: msg.kind,
       entityId: msg.entityId,
       x: msg.x,
       y: msg.y,
@@ -4251,12 +4492,15 @@ export class GameClient {
     if (!seen) {
       return;
     }
+    if (retarget && seen.tick !== tick - FIELD_INPUT_DELAY_TICKS) {
+      this.#staleFrom = Math.min(this.#staleFrom, tick);
+    }
     const cible = substituteDecoys(seen.ids, seen.x, seen.y, this.#decoys, seen.tick);
     for (let f = 0; f < cible.x.length && f < this.#fields.length; f++) {
       this.#fields[f]?.update(cible.x[f] ?? 0, cible.y[f] ?? 0);
     }
     if (retarget) {
-      this.horde.retarget(cible.x, cible.y);
+      this.horde.retarget(cible.x, cible.y, this.#fields);
       this.#fieldInputs = this.#fieldInputs.filter((f) => f.tick < tick);
       this.#fieldInputs.push({ tick, x: cible.x, y: cible.y });
       if (this.#fieldInputs.length > FIELD_INPUT_LOG) {
@@ -4321,7 +4565,11 @@ export class GameClient {
       this.#feedFields(tick, true);
     }
     const scale = this.#movementScale(tick);
-    this.horde.step(FIXED_DT * scale, this.#fields, tick, this.zones, this.#bossCharge);
+    // Le salon cree la charge APRES le pas de `windupTick` : ce pas-la se fait
+    // sans elle, sinon le boss s'arrete un tick trop tot et decale ses voisins.
+    const charge = this.#bossCharge;
+    const active = charge && tick > charge.windupTick ? charge : null;
+    this.horde.step(FIXED_DT * scale, this.#fields, tick, this.zones, active);
     this.#hordeHistory.record(tick, this.horde);
   }
 

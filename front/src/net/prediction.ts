@@ -4,6 +4,8 @@ import { moveOnMap } from '@shared/worldmap';
 /** Le masque que le serveur applique au deplacement (`Room.step`), meme geometrie. */
 export interface MoveMap {
   mask: Uint8Array;
+  /** Les cotes fermes (`WALL`), comme `Room.step`. */
+  walls?: Uint8Array;
   cols: number;
   rows: number;
   cellSize: number;
@@ -87,7 +89,18 @@ export class PredictedPlayer {
     const dy = ny * speed * dt * scale;
     if (this.map) {
       const m = this.map;
-      const pos = moveOnMap(this.#x, this.#y, dx, dy, m.mask, m.cols, m.rows, m.cellSize, MAP_SIZE);
+      const pos = moveOnMap(
+        this.#x,
+        this.#y,
+        dx,
+        dy,
+        m.mask,
+        m.cols,
+        m.rows,
+        m.cellSize,
+        MAP_SIZE,
+        m.walls,
+      );
       this.#x = pos.x;
       this.#y = pos.y;
     } else {
@@ -109,6 +122,7 @@ export class PredictedPlayer {
             m.rows,
             m.cellSize,
             MAP_SIZE,
+            m.walls,
           )
         : {
             x: clamp(this.#x + pousse.dx, 0, MAP_SIZE),

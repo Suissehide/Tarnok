@@ -1,22 +1,33 @@
 import {
   archetypeOf,
-  BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   HEAVY_HP,
   LIGHT_HP,
   PORTEUR_ARCHETYPE,
   STEP2_ARCHETYPES,
 } from '@shared/archetypes';
-import { MAP_SIZE, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ, WAVES_PER_PALIER } from '@shared/constants';
+import {
+  FLOWFIELD_CELL,
+  MAP_SIZE,
+  MAX_ENTITIES,
+  MAX_PLAYERS,
+  TICK_HZ,
+  WAVES_PER_PALIER,
+} from '@shared/constants';
 import { EVENT_DURATION_TICKS } from '@shared/evenements';
+import { FlowField } from '@shared/flowfield';
 import { Horde } from '@shared/horde';
 import { bossHp, monsterHp, waveCountScale } from '@shared/paliers';
-import { FORMATION, type WaveOrder } from '@shared/waves';
+import { columnHeading, FORMATION, formationPositions, type WaveOrder } from '@shared/waves';
 import { describe, expect, it } from 'vitest';
 
 import {
+  APPROACH_MIN_DISTANCE,
+  BOSS_GAP_WAVES,
   EVENT_FIRST_WAVE,
   EVENT_MIN_GAP_WAVES,
   EVENT_WAVE_IN_PALIER,
+  FORMATION_OF,
   PORTEUR_MIN_GAP_WAVES,
   PORTEUR_SPAWN_DISTANCE,
   PORTEUR_WAVE_IN_PALIER,
@@ -61,44 +72,80 @@ describe('WaveDirector', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  /**
-   * ⚠️ **L'ancre EST le joueur**, pas un point « pres de lui » : c'est
-   * `FORMATION.ENCIRCLE` qui pose la distance de naissance, a `ENCIRCLE_RADIUS`
-   * tout autour. Une assertion de proximite laisserait passer un ancrage decale.
-   */
-  it('ancre la vague SUR un joueur, pas a cote', () => {
-    const d = new WaveDirector(77);
-    let order = null;
-    for (let tick = 0; tick < TICK_HZ * 60 && !order; tick++) {
-      order = d.due(tick, [1000], [1000]);
+  /** Tous les ordres ordinaires de `graines` runs de cinq minutes. */
+  function ordres(graines: number, xs: number[], ys: number[], sol?: FlowField): WaveOrder[] {
+    const out: WaveOrder[] = [];
+    for (let seed = 1; seed <= graines; seed++) {
+      const d = new WaveDirector(seed);
+      for (let tick = 0; tick < TICK_HZ * 300; tick++) {
+        out.push(...d.dueWave(tick, xs, ys, 1 + tick / 900, sol));
+      }
     }
+    return out.filter(
+      (o) => !BOSS_ARCHETYPES.includes(o.archetype) && o.archetype !== PORTEUR_ARCHETYPE,
+    );
+  }
 
-    expect(order).not.toBeNull();
-    expect(order?.anchorX).toBe(1000);
-    expect(order?.anchorY).toBe(1000);
+  it('donne une formation a chaque monstre des vagues, et a eux seuls', () => {
+    const noms = STEP2_ARCHETYPES.map((id) => archetypeOf(id).name);
+    expect(Object.keys(FORMATION_OF).sort()).toEqual([...noms].sort());
+  });
+
+  it('au milieu d une carte vide, chaque monstre vient dans SA formation', () => {
+    const vus = new Set<number>();
+    for (const o of ordres(5, [3000], [3000])) {
+      expect(o.formation).toBe(FORMATION_OF[archetypeOf(o.archetype).name]);
+      vus.add(o.formation);
+    }
+    expect([...vus].sort()).toEqual([FORMATION.COLUMN, FORMATION.CLUSTER, FORMATION.ENCIRCLE]);
   });
 
   /**
-   * ⚠️ **Ce n'est pas un gout de formation, c'est une COHERENCE.** Puisque
-   * l'ancre est la position du joueur, toute formation qui n'encercle pas
-   * ferait naitre la vague DANS ses jambes : `SCATTER` la seme dans un disque
-   * de 900 px centre sur lui, `CLUSTER` lui pose cinq grappes sur la figure.
-   * Le pool ne peut donc pas se rallonger sans que la question de l'ancre soit
-   * reposee — c'est ce test qui la reposera.
+   * ⚠️ Colonne et grappes s'etalent autour de leur ancre : posees sur le joueur,
+   * elles naitraient dans ses jambes. L'encerclement, lui, n'a de sens QUE sur lui.
    */
-  it('fait encercler TOUTES ses vagues, boss compris', () => {
-    const d = new WaveDirector(9);
-    let vagues = 0;
-    for (let tick = 0; tick < TICK_HZ * 300; tick++) {
-      const o = d.due(tick, [3000, 2000], [3000, 4000]);
-      if (o) {
-        vagues++;
-        expect(o.formation).toBe(FORMATION.ENCIRCLE);
+  it('ancre l encerclement SUR un joueur, le reste hors de l ecran de TOUS', () => {
+    const xs = [3000, 2500];
+    const ys = [3000, 3300];
+    let decales = 0;
+    for (const o of ordres(5, xs, ys)) {
+      if (o.formation === FORMATION.ENCIRCLE) {
+        expect(xs.some((x, p) => x === o.anchorX && ys[p] === o.anchorY)).toBe(true);
+        continue;
       }
+      decales++;
+      const px = new Float32Array(o.count);
+      const py = new Float32Array(o.count);
+      formationPositions(o, px, py);
+      let pres = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < o.count; i++) {
+        for (let p = 0; p < xs.length; p++) {
+          pres = Math.min(
+            pres,
+            Math.hypot((px[i] ?? 0) - (xs[p] ?? 0), (py[i] ?? 0) - (ys[p] ?? 0)),
+          );
+        }
+      }
+      expect(pres).toBeGreaterThanOrEqual(APPROACH_MIN_DISTANCE);
     }
-    // La fixture produit bien ce qu'elle pretend mesurer : sans cette ligne,
-    // zero vague emise passerait le test sans rien prouver.
-    expect(vagues).toBeGreaterThan(40);
+    expect(decales).toBeGreaterThan(40);
+  });
+
+  it('la colonne pointe vers son joueur', () => {
+    const colonnes = ordres(5, [3000], [3000]).filter((o) => o.formation === FORMATION.COLUMN);
+    expect(colonnes.length).toBeGreaterThan(20);
+    for (const o of colonnes) {
+      const versJoueur = Math.atan2(3000 - o.anchorY, 3000 - o.anchorX);
+      expect(Math.abs(Math.sin(versJoueur - columnHeading(o.seed)))).toBeLessThan(0.01);
+    }
+  });
+
+  it('sans terre ferme autour, retombe sur l encerclement plutot que de noyer la vague', () => {
+    const mer = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
+    mer.blocked.fill(1);
+    const sortis = ordres(2, [3000], [3000], mer);
+    expect(sortis.length).toBeGreaterThan(40);
+    expect(sortis.every((o) => o.formation === FORMATION.ENCIRCLE)).toBe(true);
   });
 
   it('est deterministe pour une meme graine', () => {
@@ -360,7 +407,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
   const MINUTE = TICK_HZ * 60;
 
   it('demande un boss apres WAVES_PER_PALIER vagues ordinaires, puis encore, meme si le premier vit', () => {
-    const emis = emissions(1234, 2 * MINUTE, false);
+    const emis = emissions(1234, 12 * MINUTE, false);
 
     // ⚠️ **Le decor produit-il ce qu'il pretend mesurer ?** Toute la suite lit
     // « une vague d'UNE entite » comme « le boss ». Ca ne veut rien dire si les
@@ -374,17 +421,19 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     expect(premieres).toHaveLength(WAVES_PER_PALIER);
     expect(premieres.every((e) => !e.boss)).toBe(true);
 
-    const cinquieme = emis[WAVES_PER_PALIER];
-    expect(cinquieme?.boss).toBe(true);
-    expect(cinquieme?.order.count).toBe(1);
+    const premier = emis[WAVES_PER_PALIER];
+    expect(premier?.boss).toBe(true);
+    expect(premier?.order.count).toBe(1);
 
     // ⚠️ **Pas de verrou** : personne ne l'a tue, et un boss revient quand
-    // meme toutes les `WAVES_PER_PALIER` vagues ordinaires.
+    // meme, apres un ecart qui VARIE dans `BOSS_GAP_WAVES`.
     const indices = emis.flatMap((e, i) => (e.boss ? [i] : []));
     expect(indices.length).toBeGreaterThan(1);
-    for (let k = 1; k < indices.length; k++) {
-      expect((indices[k] ?? 0) - (indices[k - 1] ?? 0)).toBe(WAVES_PER_PALIER + 1);
+    const ecarts = indices.slice(1).map((i, k) => i - (indices[k] ?? 0) - 1);
+    for (const e of ecarts) {
+      expect(BOSS_GAP_WAVES).toContain(e);
     }
+    expect(new Set(ecarts).size).toBeGreaterThan(1);
   });
 
   /**
@@ -402,8 +451,21 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     expect(boss.length).toBeGreaterThan(1);
     expect(ordinaires.length).toBeGreaterThan(WAVES_PER_PALIER);
 
-    expect(boss.every((e) => e.order.archetype === BOSS_ARCHETYPE)).toBe(true);
-    expect(ordinaires.every((e) => e.order.archetype !== BOSS_ARCHETYPE)).toBe(true);
+    expect(boss.every((e) => BOSS_ARCHETYPES.includes(e.order.archetype))).toBe(true);
+    expect(ordinaires.every((e) => !BOSS_ARCHETYPES.includes(e.order.archetype))).toBe(true);
+  });
+
+  it('varie les boss : jamais deux fois le meme de suite, et tous finissent par venir', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const vus = emissions(seed, 20 * MINUTE, true)
+        .filter((e) => e.boss)
+        .map((e) => e.order.archetype);
+      expect(vus.length).toBeGreaterThan(5);
+      vus.forEach((a, i) => {
+        expect(a).not.toBe(vus[i - 1]);
+      });
+      expect(new Set(vus)).toEqual(new Set(BOSS_ARCHETYPES));
+    }
   });
 
   it('ne cesse PAS de lacher des vagues pendant le combat de boss', () => {
@@ -442,7 +504,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     // paliers observes sur les boss sont donc 0, 1, 2, ... sans trou.
     expect(bosses.map((e) => e.palier)).toEqual(bosses.map((_, i) => i));
 
-    // Et chaque palier comporte bien `WAVES_PER_PALIER` vagues ordinaires
+    // Et chaque palier comporte bien son ecart de vagues ordinaires
     // avant son boss, puisque l'equipe le tue a l'apparition.
     const ordinairesParPalier = new Map<number, number>();
     for (const e of emis.filter((x) => !x.boss)) {
@@ -450,7 +512,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     }
     for (const [palier, n] of ordinairesParPalier) {
       if (palier < bosses.length - 1) {
-        expect(n).toBe(WAVES_PER_PALIER);
+        expect(palier === 0 ? [WAVES_PER_PALIER] : BOSS_GAP_WAVES).toContain(n);
       }
     }
   });
@@ -544,12 +606,12 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
       }
     }
     const role = (o: WaveOrder | undefined): string => archetypeOf(o?.archetype ?? 0).role;
-    // Les quatre creneaux, dans l'ordre, puis le boss seul.
+    // Les quatre creneaux, dans l'ordre, puis (deux cycles) le boss seul.
     expect(role(groupes[0]?.[0])).toBe('nuee');
     expect(role(groupes[1]?.[0])).toBe('troupe');
     expect(role(groupes[3]?.[0])).toBe('troupe');
-    expect(groupes[4]).toHaveLength(1);
-    expect(groupes[4]?.[0]?.archetype).toBe(BOSS_ARCHETYPE);
+    expect(groupes[WAVES_PER_PALIER]).toHaveLength(1);
+    expect(BOSS_ARCHETYPES).toContain(groupes[WAVES_PER_PALIER]?.[0]?.archetype);
     // Le repit est plus petit que la vague qui le precede.
     const taille = (g: WaveOrder[] | undefined): number =>
       (g ?? []).reduce((n, o) => n + o.count / archetypeOf(o.archetype).countFactor, 0);
@@ -557,11 +619,10 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     // Les vagues ordinaires MELANGENT : une escorte d'un autre role.
     const melangees = groupes.filter((g) => g.length === 2 && role(g[0]) !== role(g[1]));
     expect(melangees.length).toBeGreaterThan(3);
-    // Tous les ordres d'une vague naissent au meme tick et a la meme ancre.
+    // Tous les ordres d'une vague naissent au meme tick.
     for (const g of groupes) {
       for (const o of g) {
         expect(o.spawnTick).toBe(g[0]?.spawnTick);
-        expect(o.anchorX).toBe(g[0]?.anchorX);
       }
     }
   });
@@ -663,13 +724,13 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
     ).toBeLessThan(1);
   });
 
-  it('un par palier, jamais deux a moins de PORTEUR_MIN_GAP_WAVES vagues : aux vagues 2, 52 et 102', () => {
-    // Le boss tombe a chaque apparition : un palier toutes les cinq vagues. Sa
-    // 2e vague est la 5p + 2 ; le plancher de 50 ecarte toutes celles d'avant 52.
+  it('un par palier, jamais deux a moins de PORTEUR_MIN_GAP_WAVES vagues : la premiere 2e vague de palier apres', () => {
+    // Le boss tombe a chaque apparition : un palier dure un ecart de boss. Le
+    // plancher de 50 ecarte toutes les 2e vagues d'avant la 52e.
     expect(PORTEUR_MIN_GAP_WAVES).toBe(50);
     const g = groupes(5, 120, true);
     const numeros = g.flatMap((gr, i) => (gr.some(estPorteur) ? [i + 1] : []));
-    expect(numeros).toEqual([2, 52, 102]);
+    expect(numeros).toEqual([2, 62, 117]);
   });
 
   it('pas de second porteur tant que porteurGone n est pas venu', () => {
@@ -679,9 +740,10 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
 
   /**
    * ⚠️ **Le porteur ne consomme aucun tirage** : l'empreinte des ordres
-   * ORDINAIRES — tick, graine, archetype, formation, ancre, effectif, tout sauf
-   * `waveId` — est celle d'un directeur sans porteur, avec exactement ce decor.
-   * Un porteur qui consommerait un seul `rng()` la ferait mentir.
+   * ORDINAIRES — tick, graine, archetype, effectif ; ni `waveId`, ni la formation
+   * et l'ancre, reglees depuis par monstre — est celle d'un directeur sans porteur, avec exactement ce decor.
+   * Un porteur qui consommerait un seul `rng()` la ferait mentir. Relevee a
+   * nouveau, `#avecPorteur` coupe, quand les boss ont change d'ecart.
    */
   it('les ordres ordinaires sont bit-identiques a ceux d avant l etape', () => {
     const d = new WaveDirector(5);
@@ -697,13 +759,13 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
         d.porteurGone();
       }
       for (const o of g.filter((x) => !estPorteur(x))) {
-        rows.push([o.spawnTick, o.seed, o.archetype, o.formation, o.anchorX, o.anchorY, o.count]);
+        rows.push([o.spawnTick, o.seed, o.archetype, o.count]);
       }
     }
     // Non-vacuite : des porteurs sont bien sortis pendant la mesure.
     expect(porteurs).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(159);
-    expect(fnv1a(JSON.stringify(rows))).toBe(761_168_326);
+    expect(rows).toHaveLength(170);
+    expect(fnv1a(JSON.stringify(rows))).toBe(3_909_948_931);
   });
 
   it('pres d un coin, l ancre peut sortir de la carte, mais le porteur nait dedans', () => {
@@ -791,12 +853,12 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
   });
 
   /**
-   * Le boss tombe a son apparition : un palier toutes les cinq vagues, sa 3e
-   * vague est la 5p + 3. Rien aux vagues 3, 8, 13 et 18 (avant la 20e), puis
-   * la premiere 3e vague a partir de 20 — la 23e —, puis rien avant 40 vagues.
+   * Le boss tombe a son apparition : un palier dure un ecart de boss. Rien
+   * avant la 20e vague, puis la premiere 3e vague de palier, puis rien avant 40
+   * vagues.
    */
-  it('aux vagues 23, 63 et 103 : jamais avant la 20e, jamais a moins de 40 vagues', () => {
-    expect(marques(5, 120).map((m) => m.numero)).toEqual([23, 63, 103]);
+  it('une 3e vague de palier : jamais avant la 20e, jamais a moins de 40 vagues', () => {
+    expect(marques(5, 120).map((m) => m.numero)).toEqual([25, 84]);
   });
 
   it('la graine se DERIVE de l ordre principal, par un autre masque que le porteur', () => {
@@ -843,8 +905,8 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
 
   /**
    * ⚠️ **Aucun tirage, aucun `waveId` de plus** (§2.1) : l'empreinte de TOUS
-   * les ordres — `waveId` et porteur compris — a ete RELEVEE sur `76613ab`
-   * avant l'etape, avec exactement ce decor (celui du test d'empreinte de
+   * les ordres — `waveId` et porteur compris, formation et ancre exceptees — est
+   * celle qu'on releve evenements coupes (`#marquerEvenement`), avec exactement ce decor (celui du test d'empreinte de
    * l'etape 11, qui, lui, laisse le `waveId` de cote).
    */
   it('tous les ordres, waveId compris, sont bit-identiques a ceux d avant l etape', () => {
@@ -864,22 +926,13 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
         evenements++;
       }
       for (const o of g) {
-        rows.push([
-          o.waveId,
-          o.spawnTick,
-          o.seed,
-          o.archetype,
-          o.formation,
-          o.anchorX,
-          o.anchorY,
-          o.count,
-        ]);
+        rows.push([o.waveId, o.spawnTick, o.seed, o.archetype, o.count]);
       }
       ordinaires += g.filter((o) => !estPorteur(o)).length;
     }
     // Non-vacuite : des evenements sont bien sortis pendant la mesure.
     expect(evenements).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(161);
-    expect(fnv1a(JSON.stringify(rows))).toBe(3_330_581_021);
+    expect(rows).toHaveLength(172);
+    expect(fnv1a(JSON.stringify(rows))).toBe(1_516_831_945);
   });
 });

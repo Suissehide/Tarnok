@@ -29,6 +29,7 @@ import { ELEMENT } from './elements';
 import type { FlowField } from './flowfield';
 import { zoneFieldSign, zoneInertiaDamping, zoneSlowFactor } from './reactions';
 import { formationPositions, type WaveOrder } from './waves';
+import { shotStop, wallBetween } from './worldmap';
 import type { ZoneField } from './zones';
 
 /**
@@ -372,6 +373,7 @@ export class Horde {
   readonly #slow: Float64Array;
   /** Le masque du decor au pas courant (`fields[0]`), pour `#moveOnLand`. */
   #ground: FlowField | null = null;
+  readonly #stop = { x: 0, y: 0 };
 
   /**
    * Signe du champ par entite pour le pas courant : `-1` sous une zone de
@@ -440,6 +442,7 @@ export class Horde {
    * testent pas le mouvement) : `vx = vy = 0`.
    */
   spawn(order: WaveOrder, field?: FlowField): void {
+    this.#ground ??= field ?? null;
     const room = this.capacity - this.#count;
     const count = Math.min(order.count, room, MAX_PER_WAVE);
     if (count <= 0) {
@@ -488,7 +491,7 @@ export class Horde {
       if (field) {
         // Direction interpolee, lue comme partout (`FlowField.sampleDirection`),
         // sans quoi serveur et client naitraient avec des vitesses differentes.
-        field.sampleDirection(ex, ey, this.#dirSample);
+        field.sampleDirection(ex, ey, this.#dirSample, this.#detours(slot));
         this.vx[slot] = (this.#dirSample[0] ?? 0) * speed;
         this.vy[slot] = (this.#dirSample[1] ?? 0) * speed;
       } else {
@@ -667,7 +670,7 @@ export class Horde {
   }
 
   /**
-   * Reaffecte chaque entite au joueur le plus proche, et decide si elle
+   * Reaffecte chaque entite au joueur le plus proche A PIED, et decide si elle
    * s'arrete (`stopped`) ou fuit (`fleeing`).
    *
    * Appele a la cadence du flowfield (10 Hz), pas a chaque tick : changer de
@@ -679,8 +682,16 @@ export class Horde {
    * ⚠️ Ne PAS relire les positions de joueurs courantes ici, meme plus a jour :
    * ca romprait la replication. L'arbitrage des degats reste au serveur, sur
    * les positions courantes (`resolveContact`, `back/src/combat.ts`).
+   *
+   * `fields` : le champ de chaque joueur, deja rafraichi sur ces memes
+   * positions. Un joueur en haut d'une falaise est proche a vol d'oiseau et
+   * loin a pied. Sans `fields` (tests en terrain vide) : le vol d'oiseau.
    */
-  retarget(playerX: readonly number[], playerY: readonly number[]): void {
+  retarget(
+    playerX: readonly number[],
+    playerY: readonly number[],
+    fields?: readonly FlowField[],
+  ): void {
     this.aimX = [...playerX];
     this.aimY = [...playerY];
     const contactR2 = CONTACT_RADIUS * CONTACT_RADIUS;
@@ -689,37 +700,55 @@ export class Horde {
     for (let i = 0; i < this.#count; i++) {
       const ex = this.x[i] ?? 0;
       const ey = this.y[i] ?? 0;
+      const behavior = archetypeOf(this.archetype[i] ?? 0).behavior;
+      // Le porteur et la proie FUIENT : c'est le joueur proche qui les menace,
+      // falaise ou non, pas celui qu'ils rejoindraient a pied.
+      const chasse = !isFuyard(behavior);
       let best = 0;
       let bestDist = Number.POSITIVE_INFINITY;
+      let bestWay = Number.POSITIVE_INFINITY;
       for (let p = 0; p < playerX.length; p++) {
         const dx = (playerX[p] ?? 0) - ex;
         const dy = (playerY[p] ?? 0) - ey;
         const d = dx * dx + dy * dy;
-        if (d < bestDist) {
+        // Le vol d'oiseau en terrain degage ; le chemin des qu'il est plus long
+        // (`- 1` : l'arrondi a la cellule ne doit pas compter pour un detour).
+        const field = chasse ? fields?.[p] : undefined;
+        const steps = field ? (field.distAt(ex, ey) - 1) * field.cellSize : 0;
+        const way = steps > 0 ? Math.max(d, steps * steps) : d;
+        if (way < bestWay) {
+          bestWay = way;
           bestDist = d;
           best = p;
         }
       }
       this.targetField[i] = best;
-      // Le tireur s'arrete a portee de tir, pas au contact : meme donnee, meme
-      // cadence, donc le meme arret des deux cotes.
-      const behavior = archetypeOf(this.archetype[i] ?? 0).behavior;
       // Le porteur fuit le joueur le plus proche sous `PORTEUR_FLEE_RADIUS`,
       // sans etre collant comme le voleur. Hors du rayon il ATTEND (`stopped`) :
       // sinon il avancerait jusqu'au bord du rayon puis reculerait, en oscillant.
       // La proie de la chasse (etape 16) partage cette regle.
-      if (behavior === 'porteur' || behavior === 'proie') {
+      if (!chasse) {
         this.fleeing[i] = bestDist <= porteurR2 ? 1 : 0;
         this.stopped[i] = this.fleeing[i] === 1 ? 0 : 1;
         continue;
       }
+      // Le tireur s'arrete a portee de tir, pas au contact : meme donnee, meme
+      // cadence, donc le meme arret des deux cotes.
       const stopR2 = behavior === 'tir' ? shooterR2 : contactR2;
       // Le voleur qui touche son joueur ne s'arrete pas : il vole et s'enfuit,
       // pour toujours (le serveur preleve l'or a ce meme passage).
       if (behavior === 'voleur' && bestDist <= contactR2) {
         this.fleeing[i] = 1;
       }
-      this.stopped[i] = this.fleeing[i] === 0 && bestDist <= stopR2 ? 1 : 0;
+      // ⚠️ A portee, mais de l'autre cote d'une falaise : il ne s'arrete pas,
+      // il continue vers l'escalier. Un tireur ne vise pas un mur non plus. Le serveur ne le laisse pas mordre non
+      // plus (`resolveContact`).
+      this.stopped[i] =
+        this.fleeing[i] === 0 &&
+        bestDist <= stopR2 &&
+        this.#sees(behavior === 'tir', ex, ey, playerX[best] ?? 0, playerY[best] ?? 0)
+          ? 1
+          : 0;
     }
   }
 
@@ -825,7 +854,10 @@ export class Horde {
       for (let k = 1; k <= n; k++) {
         const px = ox + ((cx - ox) * k) / n;
         const py = oy + ((cy - oy) * k) / n;
-        if (!this.#onLand(px, py)) {
+        if (
+          !this.#onLand(px, py) ||
+          this.#walledOff(this.x[slot] ?? 0, this.y[slot] ?? 0, px, py)
+        ) {
           break;
         }
         this.x[slot] = px;
@@ -1044,6 +1076,26 @@ export class Horde {
     }
   }
 
+  /** Une charge irait-elle de `a` a `b` sans rien heurter ? Memes regles que `#applyCharge`. */
+  laneIsFree(ax: number, ay: number, bx: number, by: number): boolean {
+    if (!this.#ground || !this.#onLand(ax, ay)) {
+      return true;
+    }
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (this.#ground.cellSize / 2)));
+    let x = ax;
+    let y = ay;
+    for (let k = 1; k <= n; k++) {
+      const px = ax + ((bx - ax) * k) / n;
+      const py = ay + ((by - ay) * k) / n;
+      if (!this.#onLand(px, py) || this.#walledOff(x, y, px, py)) {
+        return false;
+      }
+      x = px;
+      y = py;
+    }
+    return true;
+  }
+
   /** Vrai si `(x, y)` tombe sur une cellule libre du masque (ou sans masque). */
   #onLand(x: number, y: number): boolean {
     const g = this.#ground;
@@ -1056,6 +1108,39 @@ export class Horde {
       return false;
     }
     return g.blocked[cy * g.cols + cx] !== 1;
+  }
+
+  /**
+   * Une entite sur deux suit la route de delestage. Tire de l'identite : le meme
+   * choix partout, sans etat a copier. Un fuyard remonte le champ, il n'a pas de
+   * file a eviter : toujours la route la plus courte.
+   */
+  #detours(i: number): boolean {
+    return (
+      this.entityIdAt(i) % 2 === 1 &&
+      this.fleeing[i] === 0 &&
+      !isFuyard(archetypeOf(this.archetype[i] ?? 0).behavior)
+    );
+  }
+
+  /** Aucune falaise entre le monstre et son joueur : un tir, ou un contact, peut porter. */
+  #sees(tir: boolean, ex: number, ey: number, px: number, py: number): boolean {
+    if (!this.#ground) {
+      return true;
+    }
+    return tir
+      ? !shotStop(this.#ground, ex, ey, px, py, this.#stop)
+      : !wallBetween(this.#ground, ex, ey, px, py);
+  }
+
+  /** Vrai si l'on peut passer de `(ax, ay)` a `(bx, by)` : ni mur, ni bord d'etage. */
+  #free(ax: number, ay: number, bx: number, by: number): boolean {
+    return this.#onLand(bx, by) && !this.#walledOff(ax, ay, bx, by);
+  }
+
+  /** Vrai si un bord de falaise separe deux points voisins. */
+  #walledOff(ax: number, ay: number, bx: number, by: number): boolean {
+    return this.#ground !== null && wallBetween(this.#ground, ax, ay, bx, by);
   }
 
   /**
@@ -1085,7 +1170,7 @@ export class Horde {
 
   /**
    * Deplace l'entite `i` vers `(nx, ny)`, bornee a la carte ET au decor : un
-   * pas qui entrerait dans une cellule bloquee glisse sur l'axe encore libre,
+   * pas qui entrerait dans une cellule bloquee, ou qui franchirait le bord d'un etage, glisse sur l'axe encore libre,
    * ou s'annule. Une entite DEJA dans le decor (naissance tronquee, charge) en
    * sort librement, pour ne pas contrarier `#carveExitsFromWalls`. Meme regle
    * que `moveOnMap` pour les joueurs.
@@ -1095,12 +1180,12 @@ export class Horde {
     const oy = this.y[i] ?? 0;
     const tx = clamp(nx, 0, MAP_SIZE);
     const ty = clamp(ny, 0, MAP_SIZE);
-    if (!this.#onLand(ox, oy) || this.#onLand(tx, ty)) {
+    if (!this.#onLand(ox, oy) || this.#free(ox, oy, tx, ty)) {
       this.x[i] = tx;
       this.y[i] = ty;
-    } else if (this.#onLand(tx, oy)) {
+    } else if (this.#free(ox, oy, tx, oy)) {
       this.x[i] = tx;
-    } else if (this.#onLand(ox, ty)) {
+    } else if (this.#free(ox, oy, ox, ty)) {
       this.y[i] = ty;
     }
   }
@@ -1372,7 +1457,7 @@ export class Horde {
       const field = fields[this.targetField[i] ?? 0];
       if (field) {
         // Meme lecture interpolee que `spawn`.
-        field.sampleDirection(xi, yi, this.#dirSample);
+        field.sampleDirection(xi, yi, this.#dirSample, this.#detours(i));
         fx = this.#dirSample[0] ?? 0;
         fy = this.#dirSample[1] ?? 0;
       }
@@ -1415,8 +1500,7 @@ export class Horde {
     if (!field) {
       return Number.POSITIVE_INFINITY;
     }
-    const cell = field.indexAt(this.x[i] ?? 0, this.y[i] ?? 0);
-    const raw = field.dist[cell] ?? 0;
+    const raw = field.distAt(this.x[i] ?? 0, this.y[i] ?? 0, this.#detours(i));
     return raw < 0 ? Number.POSITIVE_INFINITY : raw;
   }
 
@@ -1518,6 +1602,11 @@ export class Horde {
       }
     }
   }
+}
+
+/** Le porteur et la proie : ils attendent ou fuient, ils ne poursuivent jamais. */
+function isFuyard(behavior: string | undefined): boolean {
+  return behavior === 'porteur' || behavior === 'proie';
 }
 
 function clamp(v: number, min: number, max: number): number {

@@ -1,4 +1,6 @@
 import type { AddressInfo } from 'node:net';
+import { newlyDone, STATS_ZERO } from '@shared/challenges';
+import { DEFAULT_CLASS_ID } from '@shared/classes';
 import { TICK_HZ, WIPE_GOLD_KEPT } from '@shared/constants';
 import {
   decode,
@@ -19,7 +21,15 @@ import { BASE_WEAPON_ID, weaponOf } from '@shared/weapons';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { createAccount, creditAccounts, findAccountIdByToken, goldOf, prisma } from './accounts';
+import { rendreVeteran } from '../test/veteran';
+import {
+  createAccount,
+  creditAccounts,
+  findAccountIdByToken,
+  goldOf,
+  prisma,
+  statsOf,
+} from './accounts';
 import type { Room } from './room';
 import { buildServer } from './server';
 
@@ -120,6 +130,7 @@ async function connectAvecJeton(code: string, token: Uint8Array): Promise<Client
   if (accountId === null) {
     throw new Error('jeton inconnu');
   }
+  await rendreVeteran(accountId);
 
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?room=${code}`);
   ws.binaryType = 'arraybuffer';
@@ -537,6 +548,43 @@ async function attendreQuelquesTicks(clients: readonly Client[]): Promise<void> 
 function tailleParType(client: Client, type: number): number[] {
   return client.rawByType.get(type) ?? [];
 }
+
+describe('les records et les defis, de la fin de run au compte', () => {
+  it('une extraction range la run et verse les primes, visibles des RUN_OVER', async () => {
+    const code = await createRoomCode();
+    const room = app.rooms.get(code);
+    if (!room) {
+      throw new Error('salon introuvable');
+    }
+    const clients = await quatreClients(code);
+    // Des comptes neufs, cette fois : aucun defi franchi.
+    await prisma.accountStats.deleteMany();
+    room.debugSetGold(1200);
+    await voteExtraction(clients, room);
+
+    for (const c of clients) {
+      const stats = await statsOf(c.accountId);
+      expect(stats).toMatchObject({
+        runs: 1,
+        extractions: 1,
+        bestGold: 1200,
+        bestTeam: 4,
+        classes: 1 << DEFAULT_CLASS_ID,
+        bestTicks: room.runFacts.ticks,
+      });
+      expect(stats.bestBosses).toBeGreaterThanOrEqual(1);
+      const primes = newlyDone(STATS_ZERO, stats).reduce((n, d) => n + d.gold, 0);
+      expect(primes).toBeGreaterThan(0);
+      // Le credit de la cagnotte est une ecriture a part, sans attente.
+      const attendu = 1200n + BigInt(primes);
+      await attendre(
+        async () => ((await goldOf(c.accountId)) === attendu ? true : null),
+        `${attendu} or`,
+        3000,
+      );
+    }
+  }, 120_000);
+});
 
 describe('etape 7a tache 6 : la fin de run credite les comptes connectes', () => {
   /**

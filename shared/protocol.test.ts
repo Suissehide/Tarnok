@@ -1054,13 +1054,14 @@ describe('packZoneKind / zoneElement / zoneReaction', () => {
 
 describe('encodeBossCharge / decodeBossCharge', () => {
   /**
-   * Les dix champs sont assenes sur des valeurs TOUTES DISTINCTES : un
-   * aller-retour qui n'en verifierait que deux passerait meme si les huit autres
+   * Les onze champs sont assenes sur des valeurs TOUTES DISTINCTES : un
+   * aller-retour qui n'en verifierait que deux passerait meme si les neuf autres
    * etaient ecrases, et deux champs de meme valeur masqueraient un decalage
    * d'octet qui les echange.
    */
-  it('rend exactement la charge encodee, ses dix champs', () => {
+  it('rend exactement la charge encodee, ses onze champs', () => {
     const charge = {
+      kind: 4,
       entityId: 8193,
       x: -1234,
       y: 5678,
@@ -1100,10 +1101,10 @@ describe('encodeBossCharge / decodeBossCharge', () => {
     expect(decoded.dirY).toBe(built.dirY);
   });
 
-  it('tient exactement BOSS_CHARGE_BYTES octets, et BOSS_CHARGE_BYTES en fait 29', () => {
+  it('tient exactement BOSS_CHARGE_BYTES octets, et BOSS_CHARGE_BYTES en fait 30', () => {
     const built = makeBossCharge(1, 0, 0, 100, 0, 0);
     expect(encodeBossCharge(built).byteLength).toBe(BOSS_CHARGE_BYTES);
-    expect(BOSS_CHARGE_BYTES).toBe(29);
+    expect(BOSS_CHARGE_BYTES).toBe(30);
   });
 
   it('leve un message TRONQUE explicite sur un tampon court', () => {

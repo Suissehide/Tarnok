@@ -5,7 +5,16 @@ import {
   SHOT_RADIUS,
   SHOT_SPEED,
 } from './archetypes';
+import {
+  ATTACK,
+  type BossCharge,
+  SALVE_LIFETIME_S,
+  SALVE_RING_TICKS,
+  SALVE_RINGS,
+  SALVE_SHOTS,
+} from './boss';
 import type { Horde } from './horde';
+import { type Ground, shotStop } from './worldmap';
 
 /**
  * Les tirs des monstres `tir`. **Zero octet sur le fil** : un tireur arrete
@@ -39,9 +48,18 @@ export function shotPhase(entityId: number): number {
 
 export class EnemyShots {
   shots: EnemyShot[] = [];
+  /** Le relief qui arrete les tirs — voir `Projectiles.terrain`. */
+  terrain: Ground | null = null;
+  readonly #stop = { x: 0, y: 0 };
 
   /** Un tick : les tireurs a leur temps tirent, puis tout avance de `dt` (deja mis a l'echelle). */
-  step(horde: Horde, tick: number, dt: number): void {
+  step(horde: Horde, tick: number, dt: number, charge: BossCharge | null = null): void {
+    // Monde gele : le salon ne passe pas ici, le client si, avec `dt = 0`. Sans
+    // ce garde, il ferait naitre des tirs que le serveur n'a jamais tires.
+    if (dt <= 0) {
+      return;
+    }
+    this.#salve(horde, tick, charge);
     for (let i = 0; i < horde.count; i++) {
       if (
         horde.stopped[i] !== 1 ||
@@ -67,11 +85,42 @@ export class EnemyShots {
       });
     }
     for (const s of this.shots) {
-      s.x += s.ux * SHOT_SPEED * dt;
-      s.y += s.uy * SHOT_SPEED * dt;
+      const x = s.x + s.ux * SHOT_SPEED * dt;
+      const y = s.y + s.uy * SHOT_SPEED * dt;
       s.life -= dt;
+      if (this.terrain && shotStop(this.terrain, s.x, s.y, x, y, this.#stop)) {
+        s.life = 0;
+      }
+      s.x = x;
+      s.y = y;
     }
     this.shots = this.shots.filter((s) => s.life > 0);
+  }
+
+  /**
+   * Les couronnes d'une `SALVE` de boss, derivees de l'annonce comme sa
+   * position : zero octet de plus.
+   */
+  #salve(horde: Horde, tick: number, charge: BossCharge | null): void {
+    if (charge?.kind !== ATTACK.SALVE) {
+      return;
+    }
+    const ring = (tick - charge.startTick) / SALVE_RING_TICKS;
+    const slot = horde.slotOf(charge.entityId);
+    if (!Number.isInteger(ring) || ring < 0 || ring >= SALVE_RINGS || slot < 0) {
+      return;
+    }
+    for (let k = 0; k < SALVE_SHOTS; k++) {
+      const a = ((k + ring / 2) / SALVE_SHOTS) * Math.PI * 2;
+      this.shots.push({
+        x: charge.x,
+        y: charge.y,
+        ux: Math.cos(a),
+        uy: Math.sin(a),
+        life: SALVE_LIFETIME_S,
+        archetype: horde.archetype[slot] ?? 0,
+      });
+    }
   }
 
   /**

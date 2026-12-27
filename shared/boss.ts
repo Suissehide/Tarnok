@@ -1,4 +1,4 @@
-import { BOSS_BODY_SCALE } from './archetypes';
+import { archetypeIdOf, BOSS_BODY_SCALE } from './archetypes';
 import { PLAYER_MAX_HP, PROJECTILE_HIT_RADIUS, TICK_HZ } from './constants';
 import { CHARGE_DIR_SCALE } from './protocol';
 
@@ -100,6 +100,208 @@ export const BOSS_CHARGE_DAMAGE = PLAYER_MAX_HP / 5;
 export const BOSS_CHARGE_COOLDOWN_TICKS = 2 * TICK_HZ;
 
 /**
+ * Le genre d'une attaque de boss, tel qu'il voyage (u8).
+ *
+ * ⚠️ **Toutes sont des `BossCharge`** : la meme annonce, les memes trois ticks,
+ * le meme rejeu. Une attaque sur place est une charge de longueur NULLE —
+ * `chargePointAt` tient alors le boss a l'origine, et `resolveChargeHit` frappe
+ * le disque de diametre `width` autour de lui.
+ */
+export const ATTACK = {
+  /** Le couloir du troll. */
+  CHARGE: 0,
+  /** Un grand cercle autour du boss, qui frappe d'un coup. */
+  FRAPPE: 1,
+  /** La frappe du minotaure : elle laisse un sol gele qui ralentit (`frostFactorAt`). */
+  GIVRE: 2,
+  /** Trois couronnes d'eclats de glace (`EnemyShots`), sans degats au corps. */
+  SALVE: 3,
+  /** L'ours appelle sa meute (`Room`), sans degats au corps. */
+  APPEL: 4,
+  /** Une charge courte et rapide, que l'ours enchaine. */
+  RUEE: 5,
+} as const;
+
+export interface AttackDef {
+  /** Chargement, en ticks : la fenetre de reaction. */
+  windup: number;
+  /** Du depart a la fin, en ticks. Le boss est tenu jusqu'au bout. */
+  active: number;
+  /** Ticks APRES le depart pendant lesquels l'attaque blesse ; `0` : jamais. */
+  hurts: number;
+  length: number;
+  /** Le diametre de ce qui blesse (le couloir, ou le cercle sur place). */
+  width: number;
+  damage: number;
+  /** De la fin de celle-ci a l'annonce de la suivante, en ticks. */
+  cooldown: number;
+  /** Au-dela de cette distance du joueur vise, l'attaque est sautee. */
+  reach: number;
+}
+
+/** Combien de temps le sol reste gele apres la frappe de givre, en ticks. */
+export const FROST_TICKS = 2 * TICK_HZ;
+/** La vitesse d'un joueur sur le sol gele, en part de la sienne. */
+export const FROST_SPEED_FACTOR = 0.55;
+
+/** La salve : `SALVE_RINGS` couronnes de `SALVE_SHOTS` eclats, decalees d'un demi-pas. */
+export const SALVE_RINGS = 3;
+export const SALVE_RING_TICKS = 10;
+export const SALVE_SHOTS = 14;
+/** Un eclat vole plus longtemps qu'un os de gnoll : la salve doit porter loin. */
+export const SALVE_LIFETIME_S = 2.6;
+
+/** La meute de l'ours : tant de betes, plus tant par joueur. */
+export const PACK_BASE = 4;
+export const PACK_PER_PLAYER = 4;
+
+/**
+ * Les reglages de chaque attaque. Reglages de depart, a juger au playtest.
+ *
+ * ⚠️ **Une attaque s'esquive en marchant** : a `PLAYER_SPEED`, le chargement
+ * suffit pour sortir de `width / 2`. `boss.test.ts` le garde pour toutes.
+ *
+ * ⚠️ **`GIVRE.cooldown >= FROST_TICKS`** : l'attaque suivante REMPLACE la
+ * charge en cours, donc le sol gele. Garde par le meme test.
+ */
+export const ATTACKS: Readonly<Record<number, AttackDef>> = {
+  [ATTACK.CHARGE]: {
+    windup: BOSS_CHARGE_WINDUP_TICKS,
+    active: BOSS_CHARGE_TICKS,
+    hurts: BOSS_CHARGE_TICKS,
+    length: BOSS_CHARGE_LENGTH_PX,
+    width: BOSS_CHARGE_WIDTH_PX,
+    damage: BOSS_CHARGE_DAMAGE,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    reach: Number.POSITIVE_INFINITY,
+  },
+  [ATTACK.FRAPPE]: {
+    windup: 36,
+    active: 12,
+    hurts: 3,
+    length: 0,
+    width: 480,
+    damage: PLAYER_MAX_HP / 4,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    reach: 340,
+  },
+  [ATTACK.GIVRE]: {
+    windup: 36,
+    active: 12,
+    hurts: 3,
+    length: 0,
+    width: 520,
+    damage: PLAYER_MAX_HP / 5,
+    cooldown: FROST_TICKS,
+    reach: 360,
+  },
+  [ATTACK.SALVE]: {
+    windup: TICK_HZ,
+    active: (SALVE_RINGS - 1) * SALVE_RING_TICKS + 6,
+    hurts: 0,
+    length: 0,
+    width: BOSS_CHARGE_WIDTH_PX,
+    damage: 0,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    // Ce que vole un eclat, moins une marge : de plus loin, rien n'arriverait.
+    reach: 620,
+  },
+  [ATTACK.APPEL]: {
+    windup: 40,
+    active: 15,
+    hurts: 0,
+    length: 0,
+    width: BOSS_CHARGE_WIDTH_PX,
+    damage: 0,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    // La meute nait autour de l'ours : de plus loin, elle se perdrait en route.
+    reach: 900,
+  },
+  [ATTACK.RUEE]: {
+    windup: 18,
+    active: 10,
+    hurts: 10,
+    length: 420,
+    width: BOSS_CHARGE_WIDTH_PX,
+    damage: PLAYER_MAX_HP / 8,
+    cooldown: 12,
+    reach: Number.POSITIVE_INFINITY,
+  },
+};
+
+/**
+ * Ce que chaque boss enchaine, en boucle. ⚠️ **Au moins une attaque sans limite
+ * de portee par boss, et qu'elle AVANCE** : ne a 2 000 px et plus, un boss qui
+ * s'arreterait pour tirer sur place mettrait 40 s a arriver.
+ */
+export const BOSS_PATTERNS: Readonly<Record<number, readonly number[]>> = {
+  [archetypeIdOf('troll')]: [ATTACK.CHARGE, ATTACK.FRAPPE],
+  [archetypeIdOf('minotaur')]: [ATTACK.GIVRE, ATTACK.SALVE, ATTACK.CHARGE],
+  [archetypeIdOf('bear')]: [ATTACK.APPEL, ATTACK.RUEE, ATTACK.RUEE, ATTACK.RUEE],
+};
+
+export function attackOf(kind: number): AttackDef {
+  const def = ATTACKS[kind];
+  if (!def) {
+    throw new Error(`attaque de boss inconnue : ${kind}`);
+  }
+  return def;
+}
+
+/**
+ * L'attaque du boss `archetype` a partir du rang `from` de son enchainement,
+ * pour une cible a `distance` : la premiere a portee, et le rang d'apres.
+ *
+ * ⚠️ **`clear` faux : aucune attaque qui avance.** Une charge vers un joueur
+ * derriere une falaise jetait le boss dans un cul-de-sac, hors de son chemin ;
+ * il y revenait, rechargeait, et n'arrivait jamais. `null` : il marche.
+ */
+export function nextAttack(
+  archetype: number,
+  from: number,
+  distance: number,
+  clear = true,
+): { kind: number; next: number } | null {
+  const pattern = BOSS_PATTERNS[archetype] ?? [];
+  for (let k = 0; k < pattern.length; k++) {
+    const kind = pattern[(from + k) % pattern.length] ?? ATTACK.CHARGE;
+    const def = attackOf(kind);
+    if (distance <= def.reach && (clear || def.length === 0)) {
+      return { kind, next: from + k + 1 };
+    }
+  }
+  return null;
+}
+
+/**
+ * Le facteur de vitesse d'un joueur en `(x, y)` : `FROST_SPEED_FACTOR` sur le
+ * sol qu'une frappe de givre vient de geler, `1` partout ailleurs. PURE : la
+ * MEME fonction au salon (`Room.step`) et dans la prediction
+ * (`GameClient#localSpeed`).
+ */
+export function frostFactorAt(
+  charge: BossCharge | null,
+  x: number,
+  y: number,
+  tick: number,
+): number {
+  if (!charge || !frozenGroundAt(charge, tick)) {
+    return 1;
+  }
+  const dx = x - charge.x;
+  const dy = y - charge.y;
+  const r = charge.width / 2;
+  return dx * dx + dy * dy <= r * r ? FROST_SPEED_FACTOR : 1;
+}
+
+/** Le sol de cette attaque est-il gele au tick `tick` ? */
+export function frozenGroundAt(charge: BossCharge, tick: number): boolean {
+  return (
+    charge.kind === ATTACK.GIVRE && tick > charge.startTick && tick <= charge.endTick + FROST_TICKS
+  );
+}
+
+/**
  * Une charge annoncee. **Immuable** : c'est une valeur, pas un etat.
  *
  * Les trois ticks sont ABSOLUS (`Room.tick` / le compteur local aligne dessus),
@@ -108,6 +310,8 @@ export const BOSS_CHARGE_COOLDOWN_TICKS = 2 * TICK_HZ;
  * rejouant.
  */
 export interface BossCharge {
+  /** Le genre d'attaque (`ATTACK`). */
+  readonly kind: number;
   /** Identite de l'entite qui charge — c'est elle, et elle seule, que la charge deplace. */
   readonly entityId: number;
   /** Origine du couloir : la position du boss au moment de l'annonce, arrondie. */
@@ -160,7 +364,9 @@ export function makeBossCharge(
   targetX: number,
   targetY: number,
   tick: number,
+  kind: number = ATTACK.CHARGE,
 ): BossCharge {
+  const def = attackOf(kind);
   const ox = Math.round(x);
   const oy = Math.round(y);
   const dx = targetX - ox;
@@ -168,18 +374,19 @@ export function makeBossCharge(
   const norm = Math.hypot(dx, dy);
   const ux = norm > 0 ? dx / norm : 1;
   const uy = norm > 0 ? dy / norm : 0;
-  const startTick = tick + BOSS_CHARGE_WINDUP_TICKS;
+  const startTick = tick + def.windup;
   return {
+    kind,
     entityId,
     x: ox,
     y: oy,
     dirX: Math.round(ux * CHARGE_DIR_SCALE) / CHARGE_DIR_SCALE,
     dirY: Math.round(uy * CHARGE_DIR_SCALE) / CHARGE_DIR_SCALE,
-    length: BOSS_CHARGE_LENGTH_PX,
-    width: BOSS_CHARGE_WIDTH_PX,
+    length: def.length,
+    width: def.width,
     windupTick: tick,
     startTick,
-    endTick: startTick + BOSS_CHARGE_TICKS,
+    endTick: startTick + def.active,
   };
 }
 
@@ -209,7 +416,10 @@ export function chargeHoldsAt(charge: BossCharge, tick: number): boolean {
  * corps **en mouvement**.
  */
 export function chargeHurtsAt(charge: BossCharge, tick: number): boolean {
-  return tick > charge.startTick && tick <= charge.endTick;
+  return (
+    tick > charge.startTick &&
+    tick <= Math.min(charge.endTick, charge.startTick + attackOf(charge.kind).hurts)
+  );
 }
 
 /**

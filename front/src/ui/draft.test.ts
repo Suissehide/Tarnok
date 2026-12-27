@@ -330,10 +330,16 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
   it.each([
     ['critChance', '+4 % critique'],
     ['critDamage', '+30 % dégâts critiques'],
-    ['salvo', '+1 salve, armes de tir'],
-    ['zone', '+1 zone, toutes armes'],
+    ['salvo', '+1 projectile, éclair, rayon ou onde'],
+    ['zone', '+15 % zone ou taille des projectiles'],
     ['echo', '+100 % dégâts de vos réactions'],
     ['colossus', '+1 % dégâts par 10 PV max'],
+    ['resist', '+10 % résistance'],
+    ['pickupRadius', '+30 px de ramassage'],
+    ['range', '+20 % portée et durée'],
+    ['venom', '+40 % des dégâts en poison'],
+    ['bounce', '+1 ricochet'],
+    ['thorns', '+25 dégâts alentour quand on vous touche'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
     const passive = PASSIVES.find((p) => p.kind === kind);
     if (!passive) {
@@ -374,10 +380,10 @@ describe("DraftScreen — l'etalage", () => {
     expect(h.root.classList.contains('hidden')).toBe(false);
     expect(cards(h)).toHaveLength(4);
     expect(cards(h).map((c) => c.querySelector('.draft-card__name')?.textContent)).toEqual([
-      'Roue de lames',
+      'Moulin à lames',
       'Cadence',
-      'Lance-flammes',
-      'Arc lourd',
+      'Gueule de dragon',
+      'Arbalète de siège',
     ]);
     // La nature n'est pas decorative : elle dit si `refId` indexe les armes ou
     // les passifs, et lire la mauvaise table donne un nom plausible et faux.
@@ -406,19 +412,16 @@ describe("DraftScreen — l'etalage", () => {
     expect(new Set(spread().map((c) => c.nature)).size).toBe(2);
   });
 
-  it("teinte le detail d'une arme a la couleur de son element, et laisse un passif sans teinte", () => {
-    // La meme teinte que l'anneau de marque et la zone au sol.
+  it('dit l element d une arme par son icone, et n en met pas a un passif', () => {
     h.client.draftCards = [
-      { nature: CARD.WEAPON, refId: 1 },
+      { nature: CARD.WEAPON, refId: 3 },
       { nature: CARD.PASSIVE, refId: 1 },
     ];
     h.screen.update();
-
-    const arme = cards(h)[0]?.querySelector('.draft-card__detail') as HTMLElement | null;
-    const passif = cards(h)[1]?.querySelector('.draft-card__detail') as HTMLElement | null;
-    expect(arme?.style.color).toBe(rgbOf(elementOf(weaponOf(1).element).tint));
-    // Rien en ligne : la carte garde sa couleur d'ambre.
-    expect(passif?.style.color).toBe('');
+    const badge = (i: number): HTMLElement | null =>
+      cards(h)[i]?.querySelector<HTMLElement>('.draft-card__element') ?? null;
+    expect(badge(0)?.dataset.element).toBe(`${weaponOf(3).element}`);
+    expect(badge(1)).toBeNull();
   });
 
   it('reconstruit l etalage au draft suivant, et pas avant', () => {
@@ -439,12 +442,12 @@ describe("DraftScreen — l'etalage", () => {
     h.client.hordeTick = 300;
     h.client.draftDeadlineTick = 300 + 20 * TICK_HZ;
     h.screen.update();
-    expect(h.status.textContent).toBe('Posez votre jeton — 20 s');
+    expect(h.status.textContent).toBe('Posez votre jeton devant un objet — 20 s');
 
     // Le temps passe : c'est bien `hordeTick` qui est lu, pas une constante.
     h.client.hordeTick = 300 + 12 * TICK_HZ;
     h.screen.update();
-    expect(h.status.textContent).toBe('Posez votre jeton — 8 s');
+    expect(h.status.textContent).toBe('Posez votre jeton devant un objet — 8 s');
   });
 });
 
@@ -676,7 +679,7 @@ describe('DraftScreen — la revelation (§4.2)', () => {
 
     expect(statesOf(h)[0]).toBe('lost');
     expect(statesOf(h)[2]).toBe('won');
-    expect(h.status.textContent).toBe('Vous obtenez : Lance-flammes');
+    expect(h.status.textContent).toBe('Vous obtenez : Gueule de dragon');
   });
 
   it('dit qu il n y a rien quand la resolution ne m attribue aucune carte', () => {
@@ -944,11 +947,11 @@ describe('etape 10 : la rarete a l ecran', () => {
     h.screen.update();
     expect(cards(h).map((c) => c.dataset.rarity)).toEqual(['0', '1', '2', '3', '0']);
     expect(cards(h).map((c) => c.querySelector('.draft-card__rarity')?.textContent)).toEqual([
-      '',
+      'Commune',
       'Rare ×2',
       'Épique',
       'Légendaire',
-      '',
+      'Commune',
     ]);
   });
 });
@@ -1027,6 +1030,8 @@ describe('upgradeLabel — les familles de l etape 12', () => {
 
   it('agrandit la zone d une onde', () => {
     expect(upgradeLabel(carte('onde', UPGRADE.ZONE))).toContain('zone');
+    expect(upgradeLabel(carte('onde', UPGRADE.SALVO))).toBe('+1 onde');
+    expect(upgradeLabel(carte('faisceau', UPGRADE.SALVO))).toBe('+1 rayon');
   });
 });
 

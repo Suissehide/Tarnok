@@ -319,7 +319,7 @@ describe('une carte de palier s applique x1 (etape 10, par la table depuis l eta
   // la rarete que la carte peut reellement porter (la sienne), plus une
   // rarete hors table venue du fil, qui se lit commune.
   it('sur son propre palier, et sur une rarete hors table venue du fil', () => {
-    expect(DE_PALIER.length).toBe(6);
+    expect(DE_PALIER.length).toBe(11);
     for (const p of DE_PALIER) {
       for (const rarity of [rarityForTier(p.tier), 200]) {
         const l = new Loadout();
@@ -506,7 +506,8 @@ describe('etape 13 : un palier, un pool', () => {
   it('deux crans d un coup : legendaire epuise, puis epique epuise, on finit en rare', () => {
     // 0,99 x 100 = 99, dans la bande legendaire cumulee [98, 100).
     const toujoursLegendaire = (): number => 0.99;
-    const loadouts = equipe(new Loadout(), new Loadout(), new Loadout(), new Loadout());
+    // Assez d'emplacements pour vider les deux paliers : plus qu'un salon n'en a.
+    const loadouts = equipe(...Array.from({ length: 12 }, () => new Loadout()));
     const spread = drawSpread(loadouts, toujoursLegendaire);
     expect(spread).toHaveLength(loadouts.size + SPREAD_BONUS);
     expect(spread.filter((c) => c.rarity === RARITY.LEGENDAIRE)).toHaveLength(legendaires.length);
@@ -532,15 +533,14 @@ describe('etape 13 : un palier, un pool', () => {
    * boucle ne se distingue pas d'un `> 0` : il fallait un plancher que les
    * seuls paliers ne peuvent pas servir jusqu'au bout pour l'eprouver.
    *
-   * ⚠️ **Etape 14 : au plancher epique, l'etalage plafonne aux SIX cartes de
-   * regle.** Avant la remontee, un emplacement qui tirait epique apres les
+   * ⚠️ **Etape 14 : au plancher epique, l'etalage plafonne aux cartes de
+   * regle** (onze depuis la passe des bonus : un salon de quatre n'y touche plus). Avant la remontee, un emplacement qui tirait epique apres les
    * trois epiques arretait l'etalage (mesure sur 200 graines a quatre joueurs :
    * 3, 4, 5 ou 6 cartes, 92 / 62 / 31 / 15). Depuis, il remonte au legendaire :
-   * six cartes a chaque graine — une de moins que voulu a quatre, assume — et
-   * aucune ne passe sous le plancher.
+   * toutes les cartes de regle sortent, et aucune ne passe sous le plancher.
    */
-  it('plancher epique : jamais sous le plancher, et six cartes de regle au plus', () => {
-    const loadouts = equipe(new Loadout(), new Loadout(), new Loadout(), new Loadout());
+  it('plancher epique : jamais sous le plancher, et les cartes de regle au plus', () => {
+    const loadouts = equipe(...Array.from({ length: 12 }, () => new Loadout()));
     const voulu = loadouts.size + SPREAD_BONUS;
     for (let seed = 1; seed <= 200; seed++) {
       const spread = drawSpread(loadouts, makeRandom(seed), RARITY.EPIQUE);
@@ -567,15 +567,15 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
   const joueurs = (n: number): Map<number, Loadout> =>
     equipe(...Array.from({ length: n }, () => new Loadout()));
 
-  it('six cartes de regle au catalogue, la limite de tout etalage d evenement', () => {
-    expect(regles).toBe(6);
+  it('assez de cartes de regle pour un etalage d evenement a quatre', () => {
+    expect(regles).toBeGreaterThanOrEqual(4 + SPREAD_BONUS);
   });
 
-  it('min(N + 3, 6) cartes, toutes epiques ou legendaires et chacune chez elle, N = 1 a 4, 300 graines', () => {
+  it('N + 3 cartes, toutes epiques ou legendaires et chacune chez elle, N = 1 a 4, 300 graines', () => {
     for (let n = 1; n <= 4; n++) {
       for (let seed = 1; seed <= 300; seed++) {
         const spread = drawSpread(joueurs(n), makeRandom(seed), EVENT_RARITY_FLOOR);
-        expect(spread).toHaveLength(Math.min(n + SPREAD_BONUS, regles));
+        expect(spread).toHaveLength(n + SPREAD_BONUS);
         for (const c of spread) {
           expect(c.rarity).toBeGreaterThanOrEqual(RARITY.EPIQUE);
           expect(c.rarity).toBe(rarityForTier(tierOf(c)));
@@ -584,28 +584,21 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
     }
   });
 
-  /**
-   * ⚠️ **La graine 1 en solo est le cas de la spec, mesure sur main avant
-   * l'etape** : trois epiques, puis un quatrieme emplacement qui tire epique
-   * — palier vide, plancher atteint, `break` : 3 cartes pour un etalage de 4.
-   */
-  it('graine 1 en solo : la quatrieme carte REMONTE en legendaire au lieu d arreter l etalage', () => {
-    const spread = drawSpread(joueurs(1), makeRandom(1), EVENT_RARITY_FLOOR);
+  it('epiques epuisees : l emplacement suivant REMONTE en legendaire au lieu d arreter l etalage', () => {
+    // 0 : toujours epique au plancher epique, et toujours la premiere carte.
+    const spread = drawSpread(joueurs(4), () => 0, EVENT_RARITY_FLOOR);
     expect(spread.map((c) => c.rarity)).toEqual([
-      RARITY.EPIQUE,
-      RARITY.EPIQUE,
-      RARITY.EPIQUE,
+      ...Array.from({ length: 6 }, () => RARITY.EPIQUE),
       RARITY.LEGENDAIRE,
     ]);
   });
 
   /**
    * Une carte de regle coute deux `rng()` (rarete, carte) ; la remontee,
-   * aucun. N = 1 a 3 seulement : a quatre, un septieme emplacement ne trouve
-   * plus rien (six cartes de regle) et coute ses deux `rng()` avant le `break`.
+   * aucun.
    */
   it('la remontee ne consomme aucun rng() de plus', () => {
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2, 3, 4]) {
       for (let seed = 1; seed <= 100; seed++) {
         const source = makeRandom(seed);
         let appels = 0;
@@ -626,7 +619,7 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
   /**
    * ⚠️ **Le niveau et le coffre ne voient AUCUNE difference.** Empreinte des
    * etalages aux planchers commun et rare, N = 1 a 4, graines 1 a 100,
-   * RELEVEE sur `76613ab` avant l'etape : la remontee ne se declenche que si
+   * a relever a chaque carte ajoutee au catalogue : la remontee ne se declenche que si
    * le plancher lui-meme est vide, ce qui n'arrive pas tant qu'une carte
    * ordinaire reste prenable.
    */
@@ -639,6 +632,6 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
         }
       }
     }
-    expect(fnv1a(JSON.stringify(rows))).toBe(2_604_871_415);
+    expect(fnv1a(JSON.stringify(rows))).toBe(2_508_078_085);
   });
 });

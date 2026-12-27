@@ -110,18 +110,18 @@ describe('palierGold', () => {
 describe('la table du §3 de la spec', () => {
   /**
    * ⚠️ **Les seuls nombres ecrits en clair de ce fichier, et c'est delibere.**
-   * Ce ne sont pas des constantes recopiees mais les valeurs visees (`x1,75`
-   * et `x1,76` au palier 5) : retoucher `PALIER_COUNT_SCALE` ou
+   * Ce ne sont pas des constantes recopiees mais les valeurs visees (`x2,5`
+   * et `x3,05` au palier 5) : retoucher `PALIER_COUNT_SCALE` ou
    * `PALIER_HP_SCALE` doit faire rougir ce test.
    *
    * Ce qu'il attrape et que les deux moities ne voient pas : **l'echange des
    * deux constantes**. `waveCountScale` batie sur `PALIER_HP_SCALE`
-   * (`1 + 1,12 k`) croit et vaut bien 1 au palier 0 ; les quatre tests
+   * (`1 + 1,25 k`) croit et vaut bien 1 au palier 0 ; les quatre tests
    * ci-dessus la laisseraient passer.
    */
   it('rend les valeurs annoncees au palier 5', () => {
-    expect(waveCountScale(5)).toBeCloseTo(1.75, 10);
-    expect(hpScale(5)).toBeCloseTo(1.76, 2);
+    expect(waveCountScale(5)).toBeCloseTo(2.5, 10);
+    expect(hpScale(5)).toBeCloseTo(3.05, 2);
   });
 
   it('utilise bien deux pentes distinctes, une par grandeur', () => {

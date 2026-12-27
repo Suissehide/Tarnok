@@ -28,7 +28,22 @@ export function paintVolumes(root: HTMLElement, draft: Settings): void {
   }
 }
 
-/** Montre l'onglet `tab`, enfonce son bouton. */
+/** L'unite de chaque curseur de lisibilite : des pour-cent, a la virgule francaise. */
+const reglage = (v: number): string => `${v.toLocaleString('fr-FR')} %`;
+
+/** Peint les curseurs de lisibilite (taille, marge) et leur valeur. */
+export function paintSliders(root: HTMLElement, draft: Settings): void {
+  for (const input of root.querySelectorAll<HTMLInputElement>('[data-reglage]')) {
+    const key = input.dataset.reglage as 'uiScale' | 'margin';
+    input.value = String(draft[key]);
+    const label = root.querySelector(`[data-reglage-value="${key}"]`);
+    if (label) {
+      label.textContent = reglage(draft[key]);
+    }
+  }
+}
+
+/** Montre l'onglet `tab`, enfonce son bouton (le guide). */
 export function showTab(root: HTMLElement, tab: string): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
     b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
@@ -43,13 +58,16 @@ export function renderControls(list: HTMLElement): void {
   list.replaceChildren(
     ...CONTROLS.map(({ action, keys }) => {
       const li = document.createElement('li');
-      li.className = 'options-row';
+      li.className = 'lig';
       const label = document.createElement('span');
-      label.className = 'options-label';
       label.textContent = action;
       const k = document.createElement('span');
-      k.className = 'f-mono text-[24px] text-[color:var(--color-ink)]';
-      k.textContent = keys;
+      k.className = 'row touches';
+      for (const key of keys) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = key;
+        k.append(kbd);
+      }
       li.append(label, k);
       return li;
     }),
@@ -65,16 +83,13 @@ export function wireOptions(
   current: () => Settings,
   onApply: (draft: Settings) => void,
   onBack: () => void,
-  /** Le brouillon a ENTENDRE tout de suite (les volumes) ; Retour rend l'ancien. */
+  /** Le brouillon a entendre et voir tout de suite (volumes, taille, marge) ; Retour rend l'ancien. */
   onPreview: (draft: Settings) => void = () => undefined,
 ): { open: () => void } {
   let draft: Settings = current();
   const list = root.querySelector<HTMLElement>('#options-controls');
   if (list) {
     renderControls(list);
-  }
-  for (const b of root.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
-    b.addEventListener('click', () => showTab(root, b.dataset.tab ?? 'jeu'));
   }
   for (const group of root.querySelectorAll<HTMLElement>('[data-setting]')) {
     const key = group.dataset.setting as keyof Settings;
@@ -90,6 +105,14 @@ export function wireOptions(
     input.addEventListener('input', () => {
       draft = { ...draft, [key]: Number(input.value) };
       paintVolumes(root, draft);
+      onPreview(draft);
+    });
+  }
+  for (const input of root.querySelectorAll<HTMLInputElement>('[data-reglage]')) {
+    const key = input.dataset.reglage as 'uiScale' | 'margin';
+    input.addEventListener('input', () => {
+      draft = { ...draft, [key]: Number(input.value) };
+      paintSliders(root, draft);
       onPreview(draft);
     });
   }
@@ -110,7 +133,7 @@ export function wireOptions(
       draft = current();
       paintToggles(root, draft);
       paintVolumes(root, draft);
-      showTab(root, 'jeu');
+      paintSliders(root, draft);
     },
   };
 }

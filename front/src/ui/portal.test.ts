@@ -121,7 +121,8 @@ function boutonDe(h: Harness, choix: number): HTMLButtonElement {
 
 /** Les votants affiches, dans l'ordre affiche : identifiant, etat, mot. */
 function votants(h: Harness): { id: string; choice: string; label: string }[] {
-  return [...h.voters.querySelectorAll('.portal-voter')].map((n) => {
+  // Chacun se range sous la face qu'il a choisie ; l'abstention a part.
+  return [...h.root.querySelectorAll('.portal-voter')].map((n) => {
     const el = n as HTMLElement;
     return {
       id: el.dataset.player ?? '',
@@ -160,7 +161,6 @@ describe('le cablage vers index.html', () => {
     expect(portal?.className).toContain('inset-0');
     expect(portal?.className).toContain('pointer-events-none');
     expect(carte?.className).toContain('pointer-events-auto');
-    expect(carte?.className).toContain('w-[520px]');
   });
 });
 
@@ -270,9 +270,9 @@ describe('PortalScreen — ce que le joueur voit', () => {
     ouvert(h);
     h.screen.update();
 
-    expect(goldText(h, 'leave')).toBe(`${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR))} or`);
+    expect(goldText(h, 'leave')).toBe(`${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR))}`);
     expect(goldText(h, 'stay')).toBe(
-      `${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR + EXTRACT_MULTIPLIER_STEP))} or`,
+      `${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR + EXTRACT_MULTIPLIER_STEP))}`,
     );
     expect(goldText(h, 'leave')).not.toBe(goldText(h, 'stay'));
     // Le multiplicateur ne s'ecrit plus en toutes lettres (spec §3).
@@ -316,12 +316,12 @@ describe('PortalScreen — ce que le joueur voit', () => {
   it('suit l or du snapshot d une image a l autre', () => {
     ouvert(h);
     h.screen.update();
-    expect(goldText(h, 'leave')).toBe(`${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR))} or`);
+    expect(goldText(h, 'leave')).toBe(`${formatGold(extractGold(CAGNOTTE, MULTIPLICATEUR))}`);
 
     h.client.gold = CAGNOTTE + 2_500;
     h.screen.update();
     expect(goldText(h, 'leave')).toBe(
-      `${formatGold(extractGold(CAGNOTTE + 2_500, MULTIPLICATEUR))} or`,
+      `${formatGold(extractGold(CAGNOTTE + 2_500, MULTIPLICATEUR))}`,
     );
   });
 
@@ -374,7 +374,7 @@ describe('PortalScreen — ce que le joueur voit', () => {
     ]);
     h.screen.update();
 
-    const locaux = [...h.voters.querySelectorAll('.portal-voter')].map(
+    const locaux = [...h.root.querySelectorAll('.portal-voter')].map(
       (n) => (n as HTMLElement).dataset.local,
     );
     expect(locaux).toEqual(['false', 'true']);

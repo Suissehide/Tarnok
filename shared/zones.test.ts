@@ -1215,3 +1215,16 @@ describe('ZoneField.hitRadiusBonusAt — le rayon de touche elargi (etape 5c, ta
     expect(droitePuisGauche.hitRadiusBonusAt(ECART / 2, 0, 0)).toBe(VIF_ARGENT_HIT_RADIUS_BONUS);
   });
 });
+
+it('une zone prolongee ralentissait deja avant sa prolongation (rejeu du client)', () => {
+  const zones = new ZoneField();
+  const slot = zones.spawn(ELEMENT.GIVRE, 100, 100, 1, 10);
+  const refait = 10 + ZONE_REFRESH_INTERVAL_TICKS;
+  expect(zones.spawn(ELEMENT.GIVRE, 100, 100, 1, refait)).toBe(slot);
+  expect(zones.bornTick[slot]).toBe(refait);
+  // Les ticks deja simules avant la prolongation, tels que le salon les a joues.
+  expect(zones.slowsAt(slot, 10)).toBe(false);
+  expect(zones.slowsAt(slot, 11)).toBe(true);
+  expect(zones.slowsAt(slot, refait)).toBe(true);
+  expect(zones.slowsAt(slot, refait + 1)).toBe(true);
+});

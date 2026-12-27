@@ -79,7 +79,7 @@ const ARME_BRAISE = WEAPONS.find((w) => w.element === ELEMENT.BRAISE)?.id ?? -1;
 const ARME_GIVRE = WEAPONS.find((w) => w.element === ELEMENT.GIVRE)?.id ?? -1;
 // La Foudre la plus rapide du catalogue : le pire cas de frequence d'impact,
 // donc d'appels a `chainTargets`.
-const ARME_FOUDRE = WEAPONS.find((w) => w.name === 'Bobine Tesla')?.id ?? -1;
+const ARME_FOUDRE = WEAPONS.find((w) => w.name === 'Marteau d’orage')?.id ?? -1;
 // La Poix la plus rapide : meme raisonnement, pour maximiser les poses de zone.
 const ARME_POIX = WEAPONS.find((w) => w.name === 'Seringue à poix')?.id ?? -1;
 // La Chaux la plus rapide.

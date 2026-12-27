@@ -1,9 +1,10 @@
-import { type BossCharge, makeBossCharge } from '@shared/boss';
+import { ATTACK, type BossCharge, FROST_TICKS, makeBossCharge } from '@shared/boss';
 import { entityIdOf } from '@shared/horde';
 import { Container, type Particle, type ParticleContainer, Texture, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
 import {
+  attackCircle,
   CHARGE_ALPHA,
   CHARGE_ARROW_ALPHA_RATIO,
   CHARGE_ARROW_SPACING_PX,
@@ -446,5 +447,23 @@ describe('ChargeRenderer.draw — les fleches posees sur leur propre calque', ()
   it('est additif, comme le couloir qu il annote', () => {
     const { fleches } = calque();
     expect(fleches.blendMode).toBe('add');
+  });
+});
+
+describe('attackCircle : le cercle des attaques sur place', () => {
+  const frappe = makeBossCharge(8193, 1000, 2000, 1100, 2000, 100, ATTACK.GIVRE);
+
+  it('montre le rayon exact qui frappe, et se remplit jusqu au coup', () => {
+    const c = attackCircle(frappe, frappe.startTick);
+    expect(c).toMatchObject({ x: 1000, y: 2000, radius: frappe.width / 2, fill: 1 });
+    expect(attackCircle(frappe, frappe.windupTick)?.fill).toBe(0);
+    // Jamais les deux dessins a la fois.
+    expect(chargeQuad(frappe, frappe.startTick)).toBeNull();
+    expect(attackCircle(makeBossCharge(8193, 0, 0, 1, 0, 100), 110)).toBeNull();
+  });
+
+  it('reste au sol tant que la glace ralentit, puis disparait', () => {
+    expect(attackCircle(frappe, frappe.endTick + FROST_TICKS - 1)).not.toBeNull();
+    expect(attackCircle(frappe, frappe.endTick + FROST_TICKS + 1)).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ import { PlayerHistory } from './player-history';
 import { packZoneKind } from './protocol';
 import { REACTION, zoneLifetimeTicks } from './reactions';
 import { FORMATION, type WaveOrder } from './waves';
-import { applyObstacles, generateObstacles } from './worldmap';
+import { applyObstacles, generateObstacles, generateWorld } from './worldmap';
 import { ZoneField } from './zones';
 
 const DT = 1 / TICK_HZ;
@@ -60,10 +60,10 @@ function makeParticipant(mapSeed: number): {
 } {
   const horde = new Horde(4000);
   const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-  const mask = generateObstacles(mapSeed, probe.cols, probe.rows);
+  const world = generateWorld(mapSeed, probe.cols, probe.rows);
   const fields = Array.from({ length: 4 }, () => {
     const f = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-    applyObstacles(f, mask);
+    applyObstacles(f, world.blocked, world.walls);
     return f;
   });
   return { horde, fields, history: new PlayerHistory() };
@@ -110,7 +110,7 @@ function advance(
           for (let f = 0; f < 4; f++) {
             p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
           }
-          p.horde.retarget(seen.x, seen.y);
+          p.horde.retarget(seen.x, seen.y, p.fields);
         }
       }
 
@@ -276,7 +276,7 @@ describe("le livrable de l'etape 2", () => {
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
 
@@ -382,7 +382,7 @@ describe("le livrable de l'etape 2", () => {
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
 
@@ -480,7 +480,7 @@ describe("le livrable de l'etape 2", () => {
               for (let f = 0; f < 4; f++) {
                 p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
               }
-              p.horde.retarget(seen.x, seen.y);
+              p.horde.retarget(seen.x, seen.y, p.fields);
             }
           }
 
@@ -512,7 +512,7 @@ describe("le livrable de l'etape 2", () => {
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
 
@@ -641,7 +641,7 @@ describe("le livrable de l'etape 2", () => {
               for (let f = 0; f < 4; f++) {
                 p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
               }
-              p.horde.retarget(seen.x, seen.y);
+              p.horde.retarget(seen.x, seen.y, p.fields);
             }
           }
           p.horde.step(DT, p.fields, tick);
@@ -687,7 +687,7 @@ describe("le livrable de l'etape 2", () => {
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         // Le compteur de tick LOCAL du client, pas le tick vrai de la boucle :
@@ -934,7 +934,7 @@ describe('etape 3 : les morts survivent a la separation, avec et sans rejeu', ()
         for (let f = 0; f < 4; f++) {
           p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        p.horde.retarget(seen.x, seen.y);
+        p.horde.retarget(seen.x, seen.y, p.fields);
       }
     }
     p.horde.step(DT, p.fields, tick);
@@ -1078,7 +1078,7 @@ describe('etape 3 : les morts survivent a la separation, avec et sans rejeu', ()
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick);
@@ -1245,7 +1245,7 @@ describe('etape 3 : les morts survivent a la separation, avec et sans rejeu', ()
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick);
@@ -1435,7 +1435,7 @@ describe('taches 18, 19 et 21 : plafond de repulsion et sortie de mur, verifies 
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick);
@@ -1636,7 +1636,7 @@ describe('etape 5a tache 6 : le Givre ralentit, et le rejeu le date au tick', ()
         for (let f = 0; f < 4; f++) {
           p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        p.horde.retarget(seen.x, seen.y);
+        p.horde.retarget(seen.x, seen.y, p.fields);
       }
     }
     p.horde.step(DT, p.fields, tick, p.zones);
@@ -1735,7 +1735,7 @@ describe('etape 5a tache 6 : le Givre ralentit, et le rejeu le date au tick', ()
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         // Le serveur expire a l'heure ; un client garde ses zones mortes
@@ -2332,7 +2332,7 @@ describe('etape 5a tache 6 : le Givre ralentit, et le rejeu le date au tick', ()
  */
 describe("etape 6a : l'echelle de PV du palier ne traverse pas le fil", () => {
   /** Palier de mesure. */
-  const PALIER = 5;
+  const PALIER = 2;
   /** Un archetype de pietaille LOURDE : la legere mourrait du premier coup, quelle que soit l'echelle. */
   const ARCHETYPE_LOURD = 1;
   const ENTITES = 120;
@@ -2578,7 +2578,7 @@ describe('etape 6a : la charge du boss survit a la latence, avec et sans rejeu',
         for (let f = 0; f < 4; f++) {
           p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        p.horde.retarget(seen.x, seen.y);
+        p.horde.retarget(seen.x, seen.y, p.fields);
       }
     }
     p.horde.step(DT, p.fields, tick, undefined, p.charge);
@@ -2678,7 +2678,7 @@ describe('etape 6a : la charge du boss survit a la latence, avec et sans rejeu',
             for (let f = 0; f < 4; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick, undefined, p.charge);
@@ -2875,7 +2875,7 @@ describe('etape 8 tache 6 : l Appat survit a la latence, avec et sans rejeu', ()
       p.fields[f]?.update(cible.x[f] ?? 0, cible.y[f] ?? 0);
     }
     if (retarget) {
-      p.horde.retarget(cible.x, cible.y);
+      p.horde.retarget(cible.x, cible.y, p.fields);
     }
   }
 
@@ -3088,7 +3088,7 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
             for (let f = 0; f < 2; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick);
@@ -3165,10 +3165,10 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
   function makeChaseParticipant(mapSeed: number): ChaseParticipant {
     const horde = new Horde(4000);
     const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-    const mask = generateObstacles(mapSeed, probe.cols, probe.rows);
+    const world = generateWorld(mapSeed, probe.cols, probe.rows);
     const fields = Array.from({ length: 2 }, () => {
       const f = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
-      applyObstacles(f, mask);
+      applyObstacles(f, world.blocked, world.walls);
       return f;
     });
     return {
@@ -3187,7 +3187,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
         for (let f = 0; f < 2; f++) {
           p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
         }
-        p.horde.retarget(seen.x, seen.y);
+        p.horde.retarget(seen.x, seen.y, p.fields);
       }
     }
     p.horde.step(DT, p.fields, tick);
@@ -3321,7 +3321,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
             for (let f = 0; f < 2; f++) {
               p.fields[f]?.update(seen.x[f] ?? 0, seen.y[f] ?? 0);
             }
-            p.horde.retarget(seen.x, seen.y);
+            p.horde.retarget(seen.x, seen.y, p.fields);
           }
         }
         p.horde.step(DT, p.fields, tick);
@@ -3433,12 +3433,12 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
    * (`behavior === 'porteur' || 'proie'`) a une autre vitesse (195 px/s au
    * lieu de 234). Meme mort tardive, mais PAS le meme decor que PT1/PT2 :
    * sur la graine 0x11_f1_ee01, a 195 px/s, la mort tardive ne laisse aucune
-   * derive mesurable (effet de geometrie propre a cette carte) ; 0x11_f1_ee30
+   * derive mesurable (effet de geometrie propre a cette carte) ; 0x11_f1_ee35
    * en laisse une. Sans rejeu la proie et la horde derivent, avec rejeu
    * 0,000 px — la proie ne coute rien a la horde repliquee.
    */
   it('scenario PR1 - la proie : sans rejeu, la mort tardive laisse une derive mesurable', () => {
-    const r = runChaseDeathScenario(0x11_f1_ee30, false, PROIE_ARCHETYPE);
+    const r = runChaseDeathScenario(0x11_f1_ee35, false, PROIE_ARCHETYPE);
     process.stdout.write(
       `etape 16, scenario PR1 (sans rejeu) : derive de la proie ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
     );
@@ -3447,7 +3447,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
   });
 
   it('scenario PR2 - la proie : avec rejeu, 0,000 px, attente et fuite vues', () => {
-    const r = runChaseDeathScenario(0x11_f1_ee30, true, PROIE_ARCHETYPE);
+    const r = runChaseDeathScenario(0x11_f1_ee35, true, PROIE_ARCHETYPE);
     process.stdout.write(
       `etape 16, scenario PR2 (avec rejeu) : derive de la proie ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
     );

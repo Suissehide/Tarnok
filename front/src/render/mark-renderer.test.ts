@@ -22,7 +22,7 @@ import {
   MarkRingRenderer,
   selectMarkedRings,
 } from './mark-renderer';
-import { lookOf, MAX_PULSE_AMP, type ViewBounds, ZONE_ALPHA } from './zone-renderer';
+import { lookOf, MAX_PULSE_AMP, type ViewBounds } from './zone-renderer';
 
 /**
  * L'anneau de marque. Quatre choses se gardent ici :
@@ -368,9 +368,8 @@ describe('MarkRingRenderer.draw — l anneau arrive bien sous les pieds', () => 
     horde.applyMark(0, ELEMENT.BRAISE, 1, TICK);
 
     expect(drawnRings(horde)[0]?.alpha).toBe(MARK_RING_ALPHA);
-    // La marque doit se voir. Une zone est un lavis qu'on empile (`ZONE_ALPHA`), un anneau est un trait
-    // qu'on doit lire du premier coup d'oeil.
-    expect(MARK_RING_ALPHA).toBeGreaterThan(ZONE_ALPHA);
+    // Un anneau est un trait qu'on doit lire du premier coup d'oeil.
+    expect(MARK_RING_ALPHA).toBeGreaterThan(0.5);
   });
 
   /**

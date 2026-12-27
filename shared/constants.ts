@@ -316,22 +316,27 @@ export const SPREAD_BONUS = 3;
 /**
  * Capacite de la file de projectiles d'un salon.
  *
- * Un joueur entretient au plus `salvoCount(arme, exemplaires) *
- * ceil(projectileLifeTicks / cooldownTicks)` projectiles par arme. Les armes
- * s'empilent et chaque exemplaire elargit la salve : c'est le nombre
- * d'EXEMPLAIRES qui commande, pas `WEAPON_SLOTS`, et il n'a pas de plafond.
- * 2048 couvre une cinquantaine d'exemplaires par arme a quatre joueurs. Toute
- * acceleration des cadences du catalogue doit faire reverifier cette marge.
+ * Les armes, les salves et les eclats s'empilent sans plafond : quatre joueurs
+ * avec chaque bonus en double entretiennent environ 2 900 projectiles. Au-dela
+ * de `PROJECTILE_CONDENSE_FROM`, les salves se resserrent sans perdre de
+ * degats ; ce plafond-ci n'est donc pas atteint en jeu.
  *
- * Ce plafond coute de la memoire (~100 ko par salon), jamais du temps : c'est
- * le nombre de projectiles VIVANTS qui coute.
+ * Ce plafond coute de la memoire, jamais du temps : c'est le nombre de
+ * projectiles VIVANTS qui coute.
  *
  * ⚠️ Vit dans `shared/` : le client dimensionne son propre reservoir sur la
  * meme valeur. Quand elle est atteinte, `Projectiles.truncatedProjectiles`
  * compte ce qui n'est pas parti — une salve perdue en silence est une carte
  * payee pour rien.
  */
-export const PROJECTILE_CAPACITY = 2048;
+export const PROJECTILE_CAPACITY = 8192;
+
+/**
+ * Projectiles vivants a partir desquels une salve en pose moins, chacun plus
+ * fort d'autant (`Projectiles#condensed`). Borne le cout d'un tick et ce que
+ * l'ecran dessine quand les cartes s'empilent.
+ */
+export const PROJECTILE_CONDENSE_FROM = 3072;
 
 /**
  * Duree d'une marque elementaire sur un ennemi, en ticks (2 s).
@@ -457,6 +462,9 @@ export const SYNERGY_MAX = 20;
  */
 export const REACTION_RADIUS = 90;
 
+/** Rayon de l'explosion de Represailles autour du joueur touche, en pixels monde. */
+export const RETALIATION_RADIUS = 150;
+
 /**
  * Degats bruts d'un Choc thermique sur chaque ennemi dans `REACTION_RADIUS`.
  * Plus que `HEAVY_HP` (20) : la reaction tue la pietaille lourde d'un coup, la
@@ -470,8 +478,8 @@ export const REACTION_RADIUS = 90;
 export const REACTION_DAMAGE = 25;
 
 /**
- * Nombre de vagues ordinaires avant que le directeur ne demande le boss du
- * palier.
+ * Nombre de vagues ordinaires avant le PREMIER boss (54 s, boss compris). Les
+ * ecarts suivants varient : `BOSS_GAP_WAVES` (`back/src/wave-director.ts`).
  *
  * ⚠️ **Ce n'est PAS la duree d'un palier.** Le palier se termine a la mort du
  * boss, jamais a un tick : une equipe qui peine y reste plus longtemps. Les
@@ -479,7 +487,7 @@ export const REACTION_DAMAGE = 25;
  * palier n'est PAS fixe et le palier ne se derive pas du `waveId` — voir
  * `shared/paliers.ts`.
  */
-export const WAVES_PER_PALIER = 4;
+export const WAVES_PER_PALIER = 8;
 
 /**
  * Le vote d'extraction (le portail) s'ouvre toutes les `PORTAL_EVERY_WAVES`
@@ -489,8 +497,10 @@ export const WAVES_PER_PALIER = 4;
 export const PORTAL_EVERY_WAVES = 20;
 
 /**
- * Pente de la montee du nombre d'ennemis par vague : `x (1 + 0,15 k)` au
- * palier `k`.
+ * Pente de la montee du nombre d'ennemis par vague : `x (1 + 0,3 k)` au
+ * palier `k`. Doublee quand les boss se sont espaces (deux fois moins de
+ * paliers par minute), pour garder la meme montee dans le TEMPS ; l'or suit la
+ * meme regle (`PALIER_HP_SCALE`, `GOLD_PER_PALIER_BASE`).
  *
  * ⚠️ **C'est la duree de vie du jeu** : trop plate, la run n'a pas de fin ;
  * trop raide, le palier 8 est un mur.
@@ -500,15 +510,15 @@ export const PORTAL_EVERY_WAVES = 20;
  * pas lui qui protege du debordement, mais la marge entre le regime etabli et
  * `MAX_ENTITIES`, que `back/src/wave-director.test.ts` mesure.
  */
-export const PALIER_COUNT_SCALE = 0.15;
+export const PALIER_COUNT_SCALE = 0.3;
 
 /**
- * Base de la montee de l'OR par palier : `x 1,12^k` au palier `k`
+ * Base de la montee de l'OR par palier : `x 1,25^k` au palier `k`
  * (`palierGold`). Depuis l'etape 15, les PV des monstres ne suivent plus le
  * palier mais le NIVEAU d'equipe (`LEVEL_HP_SCALE`) : cette constante ne
  * regle plus que la recompense.
  */
-export const PALIER_HP_SCALE = 1.12;
+export const PALIER_HP_SCALE = 1.25;
 
 /**
  * Base de la montee des points de vie des monstres : `x 1,10^(niveau - 1)` au
@@ -533,10 +543,10 @@ export const LEVEL_HP_SCALE = 1.1;
  * Or verse a l'equipe quand le boss du palier 0 tombe ; les paliers suivants
  * en recoivent davantage (`palierGold`, `shared/paliers.ts`).
  *
- * Valeur de depart. 100 laisse `palierGold` strictement croissante malgre son
+ * Valeur de depart. 200 laisse `palierGold` strictement croissante malgre son
  * arrondi — a base 1, deux paliers voisins rendraient le meme montant.
  */
-export const GOLD_PER_PALIER_BASE = 100;
+export const GOLD_PER_PALIER_BASE = 200;
 
 /**
  * Part de l'or non securise que l'equipe CONSERVE quand elle est effacee —
@@ -576,7 +586,7 @@ export const PORTAL_WINDOW_TICKS = 600;
  * refuse. Le multiplicateur part de 1 : la premiere extraction ne majore rien.
  *
  * Lineaire, reglage de playtest : quatre paliers de plus doublent la mise.
- * Elle peut rester plate parce que `palierGold` croit deja en `1,12^k` ; une
+ * Elle peut rester plate parce que `palierGold` croit deja en `1,25^k` ; une
  * pente exponentielle ici multiplierait deux courbes et rendrait le reglage
  * illisible.
  *
@@ -826,3 +836,18 @@ export const NAME_MAX_CHARS = 16;
  * ferme pas a zero client — le temps que chacun revienne par `HELLO`.
  */
 export const REPLAY_HOLD_MS = 30_000;
+
+/**
+ * Relever un allie. Un joueur a zero PV devient un FANTOME : il marche et
+ * ramasse, il ne tire pas et rien ne le vise. Sa tombe reste ou il est tombe ;
+ * un allie vivant qui tient ce cercle le releve. Molettes de playtest.
+ */
+export const REVIVE_TICKS = 5 * TICK_HZ;
+/** Rayon du cercle autour de la tombe, en pixels monde. */
+export const REVIVE_RADIUS = 110;
+/** Cercle vide : la progression redescend a cette fraction de la vitesse de montee. */
+export const REVIVE_DECAY = 0.5;
+/** Part des PV maximum rendue au releve. */
+export const REVIVE_HP_RATIO = 0.5;
+/** Le releve ignore contacts et tirs ce temps-la (`contactInvulnTicks`). */
+export const REVIVE_INVULN_TICKS = 2 * TICK_HZ;

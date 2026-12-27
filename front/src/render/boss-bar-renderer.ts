@@ -65,7 +65,7 @@ export const BOSS_BAR_WIDTH_PX = BOSS_BODY_SIZE_PX;
  * Derivee de la longueur et non posee en pixels : le rapport de forme est ce
  * qu'on regle, et il reste le meme si le boss grandit.
  */
-export const BOSS_BAR_HEIGHT_PX = BOSS_BAR_WIDTH_PX / 20;
+export const BOSS_BAR_HEIGHT_PX = BOSS_BAR_WIDTH_PX / 24;
 
 /** Epaisseur du liseré sombre autour du remplissage, de part et d'autre. */
 export const BOSS_BAR_BORDER_PX = BOSS_BAR_HEIGHT_PX / 4;
@@ -102,14 +102,14 @@ export const BOSS_BAR_OFFSET_PX = BOSS_BODY_SIZE_PX / 2 + BOSS_BAR_HEIGHT_PX;
  */
 export const BOSS_BAR_TEXTURE_SIZE = 16;
 
-/** Socle : la meme famille terreuse sombre que le fond de la scene et les rochers. */
-const BOSS_BAR_BASE_TINT = 0x241c17;
+/** Socle : le contour bleu nuit de tous les dessins du jeu. */
+const BOSS_BAR_BASE_TINT = 0x161c2e;
 
-/** Remplissage : le rouge du sang, la seule couleur chaude saturee de l'ecran. */
-const BOSS_BAR_FILL_TINT = 0xc23b22;
+/** Remplissage : le rouge des vies, le meme que dans l'interface. */
+const BOSS_BAR_FILL_TINT = 0xd9463e;
 
-/** Le socle est un peu transparent — c'est du monde, pas de l'interface. */
-const BOSS_BAR_BASE_ALPHA = 0.85;
+/** Plein : c'est le contour qui detache la barre d'une melee. */
+const BOSS_BAR_BASE_ALPHA = 1;
 
 /** Ou la barre se pose, et a quel remplissage — le resultat de `bossBarLayout`. */
 export interface BossBarLayout {

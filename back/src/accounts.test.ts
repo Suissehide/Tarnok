@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { CHALLENGES, type RunFacts, STATS_ZERO } from '@shared/challenges';
 import { GOLD_MAX, TOKEN_BYTES } from '@shared/protocol';
 import { priceOf, SHOP_ITEMS, type ShopItem } from '@shared/shop';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -13,6 +14,8 @@ import {
   newToken,
   prisma,
   purchasesOf,
+  recordRun,
+  statsOf,
   textToToken,
   tokenToText,
 } from './accounts';
@@ -324,5 +327,44 @@ describe('etape 7b tache 4 : acheter', () => {
     // solde passe a decouvert.
     expect(await goldOf(id)).toBe(0n);
     expect((await purchasesOf(id)).size).toBe(1);
+  });
+});
+
+describe('les records et les defis', () => {
+  const RUN: RunFacts = {
+    ticks: 900,
+    level: 4,
+    kills: 120,
+    bosses: 1,
+    gold: GOLD_MAX,
+    extracted: false,
+    pairs: 2,
+    shared: 7,
+    stays: 0,
+    players: 1,
+  };
+  const PREMIER = CHALLENGES.find((c) => c.id === 'premier-butin')?.gold ?? 0;
+
+  it('un compte sans run rend des zeros', async () => {
+    const { id } = await createAccount();
+    expect(await statsOf(id)).toEqual(STATS_ZERO);
+  });
+
+  /**
+   * Deux onglets, un compte : sans le `FOR UPDATE`, les transactions lisent le
+   * meme etat, des runs se perdent et la prime tombe plusieurs fois.
+   */
+  it('des runs finies EN MEME TEMPS comptent toutes, et la prime tombe une fois', async () => {
+    const { id } = await createAccount();
+    const run = { ...RUN, gold: 10, extracted: true };
+    await Promise.all(Array.from({ length: 5 }, () => recordRun(id, run, 0)));
+    expect(await statsOf(id)).toMatchObject({ runs: 5, extractions: 5, kills: 600 });
+    expect(await goldOf(id)).toBe(BigInt(PREMIER));
+  });
+
+  it('une cagnotte au plafond du fil passe, au-dela d un Int PostgreSQL', async () => {
+    const { id } = await createAccount();
+    await recordRun(id, { ...RUN, extracted: true }, 3);
+    expect(await statsOf(id)).toMatchObject({ bestGold: GOLD_MAX, classes: 1 << 3 });
   });
 });

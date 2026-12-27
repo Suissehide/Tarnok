@@ -1,4 +1,11 @@
-import { ARCHETYPES, archetypeIdOf, PORTEUR_ARCHETYPE, PROIE_ARCHETYPE } from '@shared/archetypes';
+import {
+  ARCHETYPES,
+  archetypeIdOf,
+  BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
+  PORTEUR_ARCHETYPE,
+  PROIE_ARCHETYPE,
+} from '@shared/archetypes';
 import { MAP_SIZE, PROJECTILE_HIT_RADIUS } from '@shared/constants';
 import type { Horde } from '@shared/horde';
 import { Assets, type Container, Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
@@ -543,6 +550,17 @@ export class HordeRenderer {
     this.#attackFrames[PROIE_ARCHETYPE] = this.#runFrames[gnoll]?.slice(0, 1) ?? [];
     sizesPx[PROIE_ARCHETYPE] = sizesPx[gnoll] ?? 0;
     this.#anchorX[PROIE_ARCHETYPE] = this.#anchorX[gnoll] ?? 0.5;
+    // ⚠️ **Un boss absent de l'atlas emprunte le troll** : sans ce repli, un
+    // `monsters.png` d'avant (MinIO pas encore a jour) donnerait un boss
+    // INVISIBLE qui blesse.
+    for (const id of BOSS_ARCHETYPES) {
+      if (!this.#runFrames[id]) {
+        this.#runFrames[id] = this.#runFrames[BOSS_ARCHETYPE] ?? [];
+        this.#attackFrames[id] = this.#attackFrames[BOSS_ARCHETYPE] ?? [];
+        sizesPx[id] = sizesPx[BOSS_ARCHETYPE] ?? 0;
+        this.#anchorX[id] = this.#anchorX[BOSS_ARCHETYPE] ?? 0.5;
+      }
+    }
     // Les trous de `sizesPx` valent `undefined` : `archetypeScales` y lit 0,
     // et `spriteScale` rend alors 1 — une echelle jamais utilisee, puisque
     // l'entite est sautee faute de textures.

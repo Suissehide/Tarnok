@@ -43,6 +43,13 @@ function snapshot(
 }
 
 describe('SnapshotBuffer.sample', () => {
+  it('un allie releve reparait sur sa tombe, sans glisser depuis son fantome', () => {
+    const buffer = new SnapshotBuffer();
+    buffer.push(snapshot(1, [{ id: 1, x: 0, y: 0, hp: 0 }]), 0);
+    buffer.push(snapshot(2, [{ id: 1, x: 1000, y: 0, hp: 50 }]), 50);
+    expect(buffer.sample(INTERP_DELAY_MS + 25)[0]?.x).toBe(1000);
+  });
+
   it('rend la position a mi-chemin entre deux snapshots', () => {
     const buffer = new SnapshotBuffer();
     buffer.push(snapshot(1, [{ id: 1, x: 0, y: 100 }]), 0);

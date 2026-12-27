@@ -53,8 +53,11 @@ import {
   findAccountIdByToken,
   goldOf,
   purchasesOf,
+  settleRun,
+  statsOf,
   textToToken,
   tokenToText,
+  withRetry,
 } from './accounts';
 import { FixedStepAccumulator } from './loop';
 import type { AccountGrants, Outbox, Room } from './room';
@@ -682,6 +685,22 @@ class Session {
   }
 
   /**
+   * Les comptes de la run, avec leur slot.
+   *
+   * `remove` retire un slot de `#accounts` en meme temps que de `#clients` :
+   * ses valeurs SONT les comptes encore connectes. Etape 18 : les comptes en
+   * grace sont de la run aussi — une coupure n'est pas un choix, et l'absent
+   * ne gagne jamais plus qu'un present. Un compte peut y figurer deux fois
+   * (deux onglets) : a l'appelant de dedoublonner.
+   */
+  #runAccounts(): (readonly [accountId: string, playerId: number])[] {
+    return [
+      ...[...this.#accounts].map(([id, accountId]) => [accountId, id] as const),
+      ...[...this.#graces].map(([accountId, grace]) => [accountId, grace.id] as const),
+    ];
+  }
+
+  /**
    * Verse la cagnotte sur le compte de CHAQUE joueur encore connecte -- la
    * TOTALITE a chacun, pas une part : diviser ferait toucher a chacun moins
    * qu'en solo, et le jeu ne doit pas punir le regroupement.
@@ -697,42 +716,18 @@ class Session {
     if (montant === 0n) {
       return;
     }
-    // `remove` retire un slot de `#accounts` en meme temps que de `#clients` :
-    // ses valeurs SONT les comptes encore connectes. Etape 18 : les comptes en
-    // grace sont de la run aussi — une coupure n'est pas un choix, et
-    // l'absent ne gagne jamais plus qu'un present. Cle = compte, dedoublonne.
-    const groupes = partsFortune(montant, [
-      ...[...this.#accounts].map(
-        ([id, accountId]) => [accountId, this.room.goldBonusOf(id)] as const,
-      ),
-      ...[...this.#graces].map(
-        ([accountId, grace]) => [accountId, this.room.goldBonusOf(grace.id)] as const,
-      ),
-    ]);
+    const groupes = partsFortune(
+      montant,
+      this.#runAccounts().map(([accountId, id]) => [accountId, this.room.goldBonusOf(id)] as const),
+    );
     // ⚠️ Les essais sont PAR GROUPE : rejouer le tout apres un echec partiel
     // crediterait deux fois les groupes deja passes.
     for (const [du, comptes] of groupes) {
-      await this.#creditGroup(comptes, du);
-    }
-  }
-
-  async #creditGroup(comptes: string[], montant: bigint): Promise<void> {
-    for (let essai = 1; essai <= 3; essai++) {
-      try {
-        await creditAccounts(comptes, montant);
-        return;
-      } catch (err) {
-        if (essai === 3) {
-          console.error(
-            `[credit] ECHEC definitif salon=${this.code} montant=${montant} comptes=${comptes.join(',')}`,
-            err,
-          );
-          return;
-        }
-        // Sans delai, les trois tentatives tapent le MEME pool mort en moins de
-        // 10 ms (ex. Postgres qui redemarre) et n'en valent qu'une.
-        await new Promise((resolve) => setTimeout(resolve, 200 + Math.random() * 300));
-      }
+      await withRetry(
+        'credit',
+        `salon=${this.code} montant=${du} comptes=${comptes.join(',')}`,
+        () => creditAccounts(comptes, du),
+      );
     }
   }
 
@@ -852,6 +847,11 @@ class Session {
       //
       // Pas dans `Room`, qui reste sans I/O pour rester testable sans base.
       void this.#creditAccounts();
+      // Les records et les defis, au meme endroit pour la meme raison. Une
+      // `Map` : un compte ouvert dans deux onglets ne compte qu'une run.
+      for (const [accountId, id] of new Map(this.#runAccounts())) {
+        settleRun(accountId, this.room.runFacts, this.room.classIdOf(id));
+      }
     }
 
     // Etape 18 : le `RESYNC`, APRES tous les drains et AVANT le snapshot du
@@ -1038,6 +1038,16 @@ export async function buildServer(options: ServerOptions = {}): Promise<FastifyI
       gold: (await goldOf(accountId)).toString(),
       purchases: Object.fromEntries(await purchasesOf(accountId)),
     });
+  });
+
+  // A part de `/accounts/me` : si cette table manque ou tombe, la boutique et
+  // le solde restent lisibles.
+  app.get('/accounts/me/stats', async (req, reply) => {
+    const accountId = await accountIdFromHeader(req.headers.authorization);
+    if (accountId === null) {
+      return reply.code(401).send({ error: 'jeton absent ou inconnu' });
+    }
+    return reply.send(await statsOf(accountId));
   });
 
   app.post('/accounts/me/purchases', async (req, reply) => {

@@ -1,54 +1,60 @@
 @import "tailwindcss";
 
 /*
- * Le kit d'interface de la maquette (`design_handoff_tarnok_ui`, ecran 18).
+ * L'interface de Tarnok.
  *
- * Trois regles le portent, toutes du README de la maquette :
  * - **un canevas fixe de 1920 x 1080**, mis a l'echelle uniformement
  *   (`.ui-canvas`, `--ui-scale` pose par `main.ts`) plutot que reflowe ;
- * - **tout le relief vient des sprites** : aucun `border-radius`, aucune
- *   `box-shadow`. Les cadres sont des `border-image` sur les planches
- *   recollees par `ui/skin.ts` (`--k-<cle>`) ;
- * - **encre blanche + contour sombre** sur sprite, bruns sans contour sur
- *   parchemin, jamais de texte semi-transparent.
- *
- * Seul le terrain de jeu reste sombre et desature ; les menus peuvent etre
- * chauds et lisibles.
+ * - **quatre matieres, quatre roles** : le parchemin se lit a l'arret,
+ *   l'ardoise informe pendant le jeu, le ruban titre, l'epee engage (une seule
+ *   par ecran). Toutes viennent des planches du pack, a l'echelle 1 et jamais
+ *   etirees, recollees par `ui/skin.ts` (`--k-<cle>`) ;
+ * - **en combat, rien derriere** : une jauge est une fente sombre cernee de
+ *   nuit, un objet est sa silhouette.
  */
 
-@theme {
-  --color-ink: #4a3728;
-  --color-ink-label: #5b4632;
-  --color-ink-soft: #6b543c;
-  --color-rule: #c3b190;
-  --color-slate-text: #cfc7b4;
-  --color-slate-title: #d8c98a;
-  --color-slate-soft: #c0c6ce;
-  --color-outline: #221111;
-  --color-off-text: #e8dcc0;
-  --font-meta: "Metamorphous", serif;
-  --font-jer: "Jersey 15", sans-serif;
-  /* Jersey 15 est une police pixel : ses tailles sont des multiples de 15
-     (30, 45, 60, 90) partout ou la place le permet, sauf les petits jetons. */
-  --font-ale: "Alegreya Sans", sans-serif;
-  --font-mono: "Space Mono", monospace;
+:root {
+  --mer: #47aba9;
+  --nuit: #1b1a2e;
+  --papier: #efe1c6;
+  --papier-2: #ddcaa4;
+  --regle: #c3ab82;
+  --encre: #3a2b20;
+  --encre-2: #59422f;
+  --creme: #fbf2dc;
+  --ardoise-2: #3f4652;
+  --ardoise-t: #d5dbe2;
+  --or: #e9b44c;
+  --or-clair: #ffe27a;
+  --danger: #b9443f;
+  --soin: #7fd069;
+  --j1: #e3c93f;
+  --j2: #5cb3c6;
+  --j3: #e2706a;
+  --j4: #b98acb;
+  --r0: #aeb6bf;
+  --r1: #5fa8ef;
+  --r2: #c08cff;
+  --r3: #f2be3a;
+  --titre: "Grenze Gotisch", serif;
+  --texte: "Alegreya Sans", sans-serif;
+  --chiffre: "Jersey 15", sans-serif;
 }
 
-/* Hors couche, ces regles ecraseraient les utilitaires Tailwind (`text-[40px]`...). */
+/* Hors couche, ces regles ecraseraient les utilitaires Tailwind. */
 @layer base {
   html,
   body {
     height: 100%;
     margin: 0;
     overflow: hidden;
-    background: #241d20;
+    background: #1b1a2e;
     color: #fff;
-    font-family: var(--font-ale);
+    font-family: var(--texte);
     cursor:
       url("/tinyswords/UI%20Elements/UI%20Elements/Cursors/Cursor_01.png") 22 17,
       auto;
   }
-
   /* La main du pack sur ce qui se clique, l'interdit sur ce qui est eteint. */
   button,
   [role="button"],
@@ -58,1496 +64,2276 @@
       url("/tinyswords/UI%20Elements/UI%20Elements/Cursors/Cursor_02.png") 23 17,
       pointer;
   }
-
   button:disabled {
     cursor:
       url("/tinyswords/UI%20Elements/UI%20Elements/Cursors/Cursor_03.png") 31 31,
       not-allowed;
   }
-
   button {
     font: inherit;
     color: inherit;
     background: none;
     padding: 0;
   }
-
-  /* Focus clavier distinct du survol (README, « Interactions »). */
+  /* Focus clavier distinct du survol. */
   button:focus-visible,
   input:focus-visible {
-    outline: 3px solid #f6e27a;
+    outline: 4px solid var(--or-clair);
     outline-offset: 4px;
+  }
+  /* Le contenu de l'interface garde ses largeurs : Tailwind plafonne les `img`. */
+  img {
+    max-width: none;
   }
 }
 
 @layer components {
-  /* Les cadres (9-slices) restent crenes : leur irregularite se lit comme
-     une texture. Les `img` (icones de 64 px affichees de 28 a 112 px, puis
-     l'echelle du canevas) ne sont a aucune echelle entiere : lissees. */
-  .k,
-  .btn,
-  .bbtn,
-  .rib,
-  .srib,
-  .bar {
-    image-rendering: pixelated;
-  }
-
-  /* --- Canevas ------------------------------------------------------------ */
-
+  /* --- Canevas --- */
   /* Un ecran couvre la fenetre ; son contenu vit dans un canevas 1920 x 1080. */
   .ui-screen {
     position: absolute;
     inset: 0;
     overflow: hidden;
+    background: var(--mer);
   }
-
   .ui-canvas {
     position: absolute;
     left: 50%;
     top: 50%;
     width: 1920px;
     height: 1080px;
-    transform: translate(-50%, -50%) scale(var(--ui-scale, 1));
-    /* ⚠️ Rasterise le canevas en une couche, PUIS la met a l'echelle : sans
-       quoi chaque tranche de `border-image` est reechantillonnee seule, et ses
-       bords anticreneles laissent une ligne de jonction a chaque raccord. */
+    font: 500 24px / 1.3 var(--texte);
+    color: var(--encre);
+    transform: translate(-50%, -50%) scale(var(--ui-scale, 1)); /* ⚠️ Rasterise le canevas en une couche, PUIS la met a l'echelle : sans quoi chaque tranche de `border-image` est reechantillonnee seule, et ses bords laissent une ligne a chaque raccord. */
     will-change: transform;
   }
-
-  /* Les ecrans poses sur le jeu laissent passer la souris ; seuls les blocs
-     marques `pointer-events-auto` la reprennent. */
+  /* Poses sur le jeu : la souris passe, seuls les blocs marques la reprennent. */
   .ui-screen--overlay,
   .ui-screen--overlay .ui-canvas {
+    background: none;
     pointer-events: none;
   }
-
-  /* Le fond des menus (`background.png` du pack, 2496 x 800) : nuages
-     a gauche et a droite, aplat au centre. Un `cover` rognerait les nuages ;
-     chaque moitie est donc ancree a son bord, l'aplat comble l'ecart, et la
-     planche se repete vers le bas. Echelle = hauteur, reduite si les deux
-     parties peintes (768 px chacune) ne tiennent pas dans la largeur. */
-  .bg-menu {
-    --menu-h: min(100vh, 100vw * 800 / 1536);
-    background: #47aba9;
-  }
-
-  .bg-menu::before,
-  .bg-menu::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    z-index: -1;
-    /* Jamais plus large que sa moitie de planche : au-dela, l'autre moitie. */
-    width: min(50%, var(--menu-h) * 1248 / 800);
-    background: url("/tinyswords/UI/MenuBackground.png") 0 0 / auto var(--menu-h) repeat-y;
-  }
-
-  .bg-menu::before {
-    left: 0;
-  }
-
-  .bg-menu::after {
-    right: 0;
-    background-position: right top;
-  }
-
   .veil {
-    background: rgb(18 14 16 / 0.72);
+    background: rgb(27 26 46 / 0.66);
     animation: fade-in 250ms linear both;
   }
-
-  .veil--defeat {
-    background: rgb(28 12 12 / 0.82);
+  .veil--leger {
+    background: rgb(27 26 46 / 0.36);
   }
-
-  .veil--victory {
-    background: rgb(18 16 10 / 0.78);
-  }
-
   .veil > .ui-canvas {
     animation: rise-in 200ms ease-out 120ms both;
   }
-
   @keyframes fade-in {
     from {
       opacity: 0;
     }
   }
-
   @keyframes rise-in {
     from {
       opacity: 0;
       translate: 0 12px;
     }
   }
-
-  /* --- Typographie -------------------------------------------------------- */
-
-  .f-meta {
-    font-family: var(--font-meta);
-    line-height: 1.3;
+  /* Le decor d'un menu couvre la fenetre, meme plus large ou plus haute que 16:9. */
+  .fin {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    image-rendering: pixelated;
+    box-shadow: 0 0 0 100vmax var(--bord, transparent);
+  }
+  .nuage {
+    width: 576px;
+    height: 256px;
+    background: url("/tinyswords/Terrain/Decorations/Clouds/Clouds_01.png");
+  }
+  .nuage--2 {
+    background-image: url("/tinyswords/Terrain/Decorations/Clouds/Clouds_03.png");
   }
 
-  .f-jer {
-    font-family: var(--font-jer);
+  /* --- Typographie --- */
+  .titre {
+    font-family: var(--titre);
+    font-weight: 600;
+    line-height: 1;
+  }
+  .num {
+    font-family: var(--chiffre);
+    font-weight: 400;
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
-
-  .f-mono {
-    font-family: var(--font-mono);
-  }
-
   .ol {
+    word-spacing: 0.14em;
     color: #fff;
     text-shadow:
-      2px 2px 0 var(--color-outline),
-      -2px 2px 0 var(--color-outline),
-      2px -2px 0 var(--color-outline),
-      -2px -2px 0 var(--color-outline);
+      2px 2px 0 var(--nuit),
+      -2px 2px 0 var(--nuit),
+      2px -2px 0 var(--nuit),
+      -2px -2px 0 var(--nuit),
+      0 3px 0 var(--nuit);
   }
-
-  .ol3 {
-    color: #fff;
+  .ol4 {
+    color: var(--creme);
     text-shadow:
-      3px 3px 0 var(--color-outline),
-      -3px 3px 0 var(--color-outline),
-      3px -3px 0 var(--color-outline),
-      -3px -3px 0 var(--color-outline);
+      4px 4px 0 var(--nuit),
+      -4px 4px 0 var(--nuit),
+      4px -4px 0 var(--nuit),
+      -4px -4px 0 var(--nuit),
+      0 -4px 0 var(--nuit),
+      4px 0 0 var(--nuit),
+      -4px 0 0 var(--nuit),
+      0 10px 0 var(--nuit);
   }
-
-  /* --- Cadres 9-slice ----------------------------------------------------- */
-
-  /*
-   * ⚠️ **Echelle 1, toujours, et pavage — jamais d'etirement.** Les planches
-   * sont deja a la bonne taille : une bordure rendue fait exactement la marge
-   * source, et bords comme centre sont DUPLIQUES comme des tuiles
-   * (`border-image-repeat: repeat`). Un element trop petit pour une bordure
-   * native prend un sprite fait pour sa taille (3-slices de 64 px de haut,
-   * cases de 64 x 64), jamais un 9-slice reduit.
-   * Sans `data-skin`, chaque cadre garde un aplat lisible.
-   */
-  .k {
-    position: relative;
-    box-sizing: border-box;
-    border-style: solid;
-    border-color: transparent;
-  }
-
-  .k-paperx {
-    border-width: 44px 55px 43px 55px;
-    background: #4e5664;
-    color: var(--color-slate-text);
-  }
-
-  .k-banner {
-    border-width: 68px 84px 111px 100px;
-    background: #e6dcae;
-    color: var(--color-ink-label);
-  }
-
-  .k-scroll {
-    border-width: 64px;
-    background: #e6dcae;
-    color: var(--color-ink-label);
-  }
-
-  .k-carved {
-    border-width: 64px;
-    background: #c9a985;
-  }
-
-  /* Le meme bois sculpte en 3-slice : une bande de 64 px de haut. */
-  .k-carved3 {
-    height: 64px;
-    border-width: 0 64px;
-    background: #c9a985;
-  }
-
-  html[data-skin] .k-paperx {
-    background: none;
-    border-image: var(--k-paperx) 44 55 43 55 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .k-banner {
-    background: none;
-    border-image: var(--k-banner) 68 84 111 100 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .k-scroll {
-    background: none;
-    border-image: var(--k-scroll) 64 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .k-carved {
-    background: none;
-    border-image: var(--k-carved) 64 fill / 1 / 0 repeat;
-  }
-
-  /* Le bois de la mini-carte : marges natives 85 / 84 / 103 / 84. */
-  .k-wood {
-    border-width: 85px 84px 103px 84px;
-    background: #7a4f3a;
-  }
-
-  html[data-skin] .k-wood {
-    background: none;
-    border-image: var(--k-wood) 85 84 103 84 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .k-carved3 {
-    background: none;
-    border-image: url("/tinyswords/UI/Banners/Carved_3Slides.png") 0 64 fill / 1 / 0 repeat;
-  }
-
-  /* --- Boutons ------------------------------------------------------------ */
-
-  /* Le bouton 9-slice : coins de 64, donc au moins 128 x 128. */
-  .btn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    box-sizing: border-box;
-    border-style: solid;
-    border-color: transparent;
-    border-width: 64px;
-    background: #6fb3bd;
-    font-family: var(--font-meta);
-    /* Une seule taille de texte par famille de bouton, partout. */
-    font-size: 30px;
-    line-height: 1.3;
-    white-space: nowrap;
-    transition: transform 60ms steps(2);
-  }
-
-  /* Le petit bouton : le 3-slice du pack, 64 px de haut, centre pave. */
-  .btn--tab {
-    height: 64px;
-    border-width: 0 64px;
-    /* La face du sprite s'arrete 8 px au-dessus de son ombre : le texte se
-       centre sur la face, pas sur la tuile. */
-    padding-bottom: 8px;
-    font-size: 18px;
-  }
-
-  .btn--red {
-    background: #c9645c;
-  }
-
-  .btn:disabled {
-    background: #b29c80;
-    color: var(--color-off-text);
-  }
-
-  /* Les etats generiques d'abord, les habillages du kit ensuite : la
-     specificite va croissant (Biome, noDescendingSpecificity). */
-  .btn:not(:disabled):hover,
-  .bbtn:not(:disabled):hover {
-    filter: brightness(1.06);
-  }
-
-  .btn:not(:disabled):active,
-  .bbtn:not(:disabled):active {
-    transform: translateY(2px);
-  }
-
-  html[data-skin] .btn {
-    background: none;
-    border-image: var(--k-pbblue) 64 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .btn--red {
-    border-image-source: var(--k-pbred);
-  }
-
-  html[data-skin] .btn:not(:disabled):hover,
-  html[data-skin] .btn[aria-pressed="true"] {
-    border-image-source: var(--k-pbhov);
-  }
-
-  html[data-skin] .btn:not(:disabled):active {
-    border-image-source: var(--k-pbblueP);
-  }
-
-  html[data-skin] .btn--red:not(:disabled):active {
-    border-image-source: var(--k-pbredP);
-  }
-
-  html[data-skin] .btn:disabled {
-    border-image-source: var(--k-pboff);
-  }
-
-  html[data-skin] .btn.btn--tab {
-    border-image: url("/tinyswords/UI/Buttons/Button_Blue_3Slides.png") 0 64 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .btn.btn--tab.btn--red {
-    border-image-source: url("/tinyswords/UI/Buttons/Button_Red_3Slides.png");
-  }
-
-  html[data-skin] .btn.btn--tab:not(:disabled):hover,
-  html[data-skin] .btn.btn--tab[aria-pressed="true"] {
-    border-image-source: url("/tinyswords/UI/Buttons/Button_Hover_3Slides.png");
-  }
-
-  html[data-skin] .btn.btn--tab:not(:disabled):active {
-    border-image-source: url("/tinyswords/UI/Buttons/Button_Blue_3Slides_Pressed.png");
-  }
-
-  html[data-skin] .btn.btn--tab.btn--red:not(:disabled):active {
-    border-image-source: url("/tinyswords/UI/Buttons/Button_Red_3Slides_Pressed.png");
-  }
-
-  html[data-skin] .btn.btn--tab:disabled {
-    border-image-source: url("/tinyswords/UI/Buttons/Button_Disable_3Slides.png");
-  }
-
-  /* Les grands boutons du pack : actions majeures des pieds d'ecran. */
-  .bbtn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    border-style: solid;
-    border-color: transparent;
-    border-width: 47px 45px;
-    background: #3e8fa0;
-    font-family: var(--font-meta);
-    font-size: 30px;
-    line-height: 1.3;
-    white-space: nowrap;
-    transition: transform 60ms steps(2);
-  }
-
-  .bbtn--red {
-    background: #e05252;
-  }
-
-  .bbtn:disabled {
-    filter: grayscale(1) brightness(0.8);
-  }
-
-  html[data-skin] .bbtn {
-    background: none;
-    border-image: var(--k-bbblue) 47 45 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .bbtn--red {
-    border-image-source: var(--k-bbred);
-  }
-
-  /* Le sprite presse a ses propres marges : la bordure les suit, a l'echelle 1. */
-  html[data-skin] .bbtn:not(:disabled):active {
-    border-width: 36px 50px 49px;
-    border-image: var(--k-bbblueP) 36 50 49 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .bbtn--red:not(:disabled):active {
-    border-image-source: var(--k-bbredP);
-  }
-
-  /* --- Rubans ------------------------------------------------------------- */
-
-  .rib,
-  .srib {
-    position: relative;
+  .row {
     display: flex;
     align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    border-style: solid;
-    border-color: transparent;
-    white-space: nowrap;
   }
-
-  /* Hauteur native de la tranche : le ruban ne s'etire jamais, il s'allonge. */
-  .rib {
-    height: 103px;
-    border-width: 0 97px 0 98px;
-    /* La face peinte du ruban est un peu au-dessus du centre de sa tranche. */
-    padding-bottom: 8px;
-    background: #3a8fa8;
-  }
-
-  .srib {
-    height: 54px;
-    border-width: 0 62px;
-    background: #3a8fa8;
-  }
-
-  .rib--red,
-  .srib--red {
-    background: #c4554d;
-  }
-
-  .rib--yellow,
-  .srib--yellow {
-    background: #c9b54a;
-  }
-
-  html[data-skin] .rib {
-    background: none;
-    border-image: var(--k-rib0) 0 97 0 98 fill / 1 / 0 repeat;
-  }
-
-  html[data-skin] .rib--red {
-    border-image-source: var(--k-rib1);
-  }
-
-  html[data-skin] .rib--yellow {
-    border-image-source: var(--k-rib2);
-  }
-
-  /* Le ruban ardoise (ligne 4 de `BigRibbons`), ecran de chargement. */
-  .rib--slate {
-    background: #5d6670;
-  }
-
-  html[data-skin] .rib--slate {
-    border-image-source: var(--k-rib4);
-  }
-
-  /* --- Options (ecran 07) ------------------------------------------------- */
-
-  .options-panel:not(.hidden) {
+  .col {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .px {
+    image-rendering: pixelated;
+  }
+  .element-badge {
+    display: inline-flex;
+    flex: none;
   }
 
-  .options-row {
+  /* Quatre matières, quatre rôles. */
+  .k {
+    position: relative;
+    border: 0 solid transparent;
+    image-rendering: pixelated;
+  }
+  .k-papier {
+    padding: 34px 42px;
+    isolation: isolate;
+    --encre-2: #59422f;
+  }
+  .k-papier::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -2px -4px -38px -20px;
+    border: 0 solid transparent;
+    border-width: 64px 168px 98px 188px;
+    border-image: var(--k-parch) 64 168 98 188 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+  /* Fente : l'incrustation plus sombre du parchemin, bord déchiré. */
+  .fente {
+    position: relative;
+    isolation: isolate;
+    padding: 18px 22px;
+  }
+  .fente::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border: 32px solid transparent;
+    border-image: var(--k-fente) 32 fill / 32px / 0 round;
+    image-rendering: pixelated;
+  }
+  /* Rouleau : un joueur, une fiche. */
+  .rouleau {
+    position: relative;
+    isolation: isolate;
+    padding: 44px 30px 34px;
+  }
+  .rouleau::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border: 0 solid transparent;
+    border-width: 44px 26px 30px;
+    border-image: var(--k-rouleau) 44 26 30 fill / 1 / 0 round;
+    image-rendering: pixelated;
+  }
+  .k-ardoise {
+    border-width: 44px 55px 43px;
+    border-image: var(--k-paperx) 44 55 43 fill / 1 / 0 repeat;
+    color: var(--ardoise-t);
+  }
+  .k-ardoise > .in {
+    margin: -22px -30px;
+    position: relative;
+  }
+  .k-creux {
+    height: 64px;
+    border-width: 0 64px;
+    border-image: url("/tinyswords/UI/Banners/Carved_3Slides.png") 0 64 fill / 1 / 0 repeat;
+  }
+  .k-creux > .in {
+    margin: 0 -40px;
+    height: 100%;
+  }
+  /* Ruban : un titre par écran. */
+  .rib {
+    height: 103px;
+    border: 0 solid transparent;
+    border-width: 0 97px 0 98px;
+    border-image: var(--k-rib0) 0 97 0 98 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
     display: flex;
     align-items: center;
-    gap: 28px;
+    justify-content: center;
+    padding-bottom: 10px;
+    white-space: nowrap;
+    font: 600 60px / 1 var(--titre);
   }
-
-  .options-label {
-    width: 330px;
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--color-ink-label);
+  .rib-r {
+    border-image-source: var(--k-rib1);
   }
-
-  /*
-   * Le curseur de volume de la maquette : une cuvette sombre (la tranche
-   * `barsml` ne s'etire pas, jamais) et la poignee `TinyRoundBlueButton` du
-   * pack a l'echelle 1.
-   */
-  .options-range {
-    flex: 1;
-    height: 52px;
-    margin: 0;
-    background: transparent;
-    appearance: none;
-    cursor: pointer;
+  .rib-j {
+    border-image-source: var(--k-rib2);
   }
-
-  .options-range::-webkit-slider-runnable-track {
-    height: 19px;
-    background: #3b2e2a;
-    border: 3px solid var(--color-outline);
-    box-sizing: border-box;
+  .rib-a {
+    border-image-source: var(--k-rib4);
   }
-
-  .options-range::-webkit-slider-thumb {
-    appearance: none;
-    width: 52px;
-    height: 52px;
-    margin-top: -17px;
-    border: none;
-    background:
-      url("/tinyswords/UI%20Elements/UI%20Elements/Buttons/TinyRoundBlueButton.png") center / 52px
-      52px no-repeat;
-  }
-
-  .options-range::-moz-range-track {
-    height: 19px;
-    background: #3b2e2a;
-  }
-
-  .options-range::-moz-range-thumb {
-    width: 52px;
-    height: 52px;
-    border: none;
-    background:
-      url("/tinyswords/UI%20Elements/UI%20Elements/Buttons/TinyRoundBlueButton.png") center / 52px
-      52px no-repeat;
-  }
-
-  .options-value {
-    width: 90px;
-    text-align: right;
-    font-size: 38px;
-    color: var(--color-ink);
-  }
-
-  .options-toggle {
-    display: flex;
-    gap: 12px;
-  }
-
-  /* Le degrade de la maquette 03 : sombre en haut, tres sombre en bas. */
-  .loading-shade {
-    background: linear-gradient(
-      180deg,
-      rgb(20 28 30 / 0.5) 0%,
-      rgb(20 28 30 / 0) 30%,
-      rgb(20 28 30 / 0.85) 100%
-    );
-  }
-
-  html[data-skin] .srib {
-    background: none;
+  .srib {
+    height: 54px;
+    border: 0 solid transparent;
+    border-width: 0 62px;
     border-image: var(--k-srib0) 0 62 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    font: 800 25px / 1 var(--texte);
+    padding-bottom: 4px;
   }
-
-  html[data-skin] .srib--red {
-    border-image-source: var(--k-srib1);
+  .srib > * {
+    margin: 0 -24px;
   }
-
-  html[data-skin] .srib--yellow {
+  .s1 {
     border-image-source: var(--k-srib2);
   }
-
-  /* --- Jauges ------------------------------------------------------------- */
-
-  /*
-   * Cuvette en 3-slice a sa hauteur native, remplissage pose dedans et pave
-   * au pas de 64 (geometrie mesuree du README). `--v` est la valeur, deja
-   * bornee dans [0, 1] par le module qui la pose.
-   */
-  .bar {
-    --v: 0;
-    position: relative;
-    box-sizing: border-box;
-    height: 51px;
-    border-style: solid;
-    border-color: transparent;
-    border-width: 0 24px;
-    background: #3b2e2a;
+  .s3 {
+    border-image-source: var(--k-srib1);
   }
-
-  /* Retrait de 11 px depuis le bord exterieur, donc 13 dans la bordure. */
-  .bar__fill {
+  .s4 {
+    border-image-source: var(--k-srib3);
+  }
+  .s5 {
+    border-image-source: var(--k-srib4);
+  }
+  /* Boutons */
+  .btn {
+    height: 64px;
+    border: 0 solid transparent;
+    border-width: 0 64px;
+    border-image: url("/tinyswords/UI/Buttons/Button_Blue_3Slides.png") 0 64 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    padding-bottom: 10px;
+    font: 700 26px / 1 var(--texte);
+  }
+  .btn > span {
+    margin: 0 -44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  button.btn {
+    color: var(--nuit);
+  }
+  .btn:hover,
+  .btn.on {
+    border-image-source: url("/tinyswords/UI/Buttons/Button_Hover_3Slides.png");
+  }
+  .btn:active {
+    border-image-source: url("/tinyswords/UI/Buttons/Button_Blue_3Slides_Pressed.png");
+    padding-bottom: 0;
+  }
+  .btn.r {
+    border-image-source: url("/tinyswords/UI/Buttons/Button_Red_3Slides.png");
+  }
+  .btn.r:hover {
+    filter: brightness(1.12);
+  }
+  .btn[disabled] {
+    border-image-source: url("/tinyswords/UI/Buttons/Button_Disable_3Slides.png");
+    color: #4c4438;
+  }
+  /* L'épée : l'action qui engage. Une seule par écran. */
+  .epee {
+    height: 128px;
+    border: 0 solid transparent;
+    border-width: 0 92px 0 105px;
+    border-image: var(--k-sword2) 0 92 0 105 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 52px / 1 var(--titre);
+    color: var(--nuit);
+    white-space: nowrap;
+    transition: translate 90ms steps(3);
+    padding-bottom: 12px;
+  }
+  .epee > span {
+    margin: 0 -40px 0 -20px;
+  }
+  .epee:hover {
+    translate: 14px 0;
+  }
+  .epee.b {
+    border-image-source: var(--k-sword0);
+  }
+  .epee.g {
+    border-image-source: var(--k-sword4);
+  }
+  /* Cases */
+  .case {
+    width: 88px;
+    height: 87px;
+    background: var(--k-paperxs);
+    image-rendering: pixelated;
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .case.vide {
+    filter: brightness(0.72) saturate(0.7);
+  }
+  .case > .n {
+    position: absolute;
+    right: -2px;
+    bottom: -6px;
+    font-size: 34px;
+  }
+  .case > .el {
+    position: absolute;
+    left: -8px;
+    top: -8px;
+  }
+  .tuile {
+    width: 64px;
+    height: 64px;
+    background: url("/tinyswords/UI/Banners/Carved_Regular.png");
+    display: grid;
+    place-items: center;
+    position: relative;
+    flex: none;
+  }
+  .tuile > .n {
+    position: absolute;
+    right: -4px;
+    bottom: -8px;
+    font-size: 30px;
+  }
+  /* Jauges */
+  .bar {
+    height: 51px;
+    border: 0 solid transparent;
+    border-width: 0 24px;
+    border-image: var(--k-barbig) 0 24 fill / 1 / 0 repeat;
+    image-rendering: pixelated;
+    position: relative;
+  }
+  .bar > i {
     position: absolute;
     left: -13px;
     top: 11px;
     height: 24px;
     width: calc((100% + 26px) * var(--v));
-    background: #d23c3c;
+    background: linear-gradient(#ff8d7a 0 5px, #d2453f 5px 17px, #8f2c35 17px);
   }
-
-  .bar--sml {
+  .bar > i.dor {
+    background: linear-gradient(#ffe27a 0 5px, #e9b44c 5px 17px, #a8702a 17px);
+  }
+  .bar > b {
+    position: absolute;
+    inset: 11px 0 auto;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    font: 400 30px / 1 var(--chiffre);
+  }
+  .bar > i.fant {
+    background: #fff3c0;
+    opacity: 0.9;
+  }
+  .bar.s {
     height: 19px;
     border-width: 0 15px;
+    border-image: var(--k-barsml) 0 15 fill / 1 / 0 repeat;
   }
-
-  .bar--sml .bar__fill {
+  .bar.s > i {
     left: -5px;
     top: 7px;
     height: 5px;
     width: calc((100% + 10px) * var(--v));
+    background: #ff6a58;
   }
-
-  html[data-skin] .bar {
-    background: none;
-    border-image: var(--k-barbig) 0 24 fill / 1 / 0 repeat;
+  .bar.s > i.xp {
+    background: #6fc7ff;
   }
-
-  html[data-skin] .bar--sml {
-    border-image: var(--k-barsml) 0 15 fill / 1 / 0 repeat;
+  .bar.s > i.or {
+    background: var(--or-clair);
   }
-
-  html[data-skin] .bar__fill {
-    background: var(--k-fillbig) 0 0 repeat-x;
+  .bar.s > i.vert {
+    background: var(--soin);
   }
-
-  /* La jauge d'XP en BLEU : le remplissage rouge du pack, tourne au bleu. */
-  .bar__fill--xp {
-    background: #3a8fd8;
-  }
-
-  html[data-skin] .bar__fill--xp {
-    filter: hue-rotate(205deg) saturate(1.3) brightness(1.1);
-  }
-
-  /*
-   * Le bouclier (Transcendance), PAR-DESSUS le remplissage des PV : meme
-   * formule `--v`, mais plus loin dans le DOM que `#hud-hp-fill`. Cyan, pour
-   * ne se confondre ni avec le rouge des PV ni avec le bleu de l'XP.
-   */
-  .bar__fill--shield {
-    background: #5fd0d6;
-  }
-
-  html[data-skin] .bar__fill--shield {
-    filter: hue-rotate(150deg) saturate(1.3) brightness(1.1);
-  }
-
-  html[data-skin] .bar--sml .bar__fill {
-    background: var(--k-fillsml) 0 0 repeat-x;
-  }
-
-  /* --- Elements communs --------------------------------------------------- */
-
-  /* Centre une icone dans un cadre. */
-  .slot {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  /* A l'echelle 1, l'interieur d'un petit cadre est plus etroit que son
-     icone : l'icone garde sa taille et deborde sur la bordure peinte. */
-  .slot > img,
-  .slot-tile > img,
-  .room-player__portrait > img {
-    flex: none;
-    max-width: none;
-  }
-
-  .element-badge svg {
-    display: block;
-  }
-
-  /* La case du pack, a sa taille native : 64 x 64, un seul sprite. */
-  .slot-tile {
-    position: relative;
-    width: 64px;
-    height: 64px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: url("/tinyswords/UI/Banners/Carved_Regular.png") 0 0 / 64px 64px no-repeat;
-  }
-
-  /* La case d'arme : les quatre coins du papier ardoise, 88 x 87, a l'echelle 1. */
-  .slot-x {
-    position: relative;
-    width: 88px;
-    height: 87px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #4e5664;
-  }
-
-  html[data-skin] .slot-x {
-    background: var(--k-paperxs) 0 0 / 88px 87px no-repeat;
-  }
-
-  .slot-x > img {
-    flex: none;
-    max-width: none;
-  }
-
-  /* L'element de l'arme, en coin haut gauche de sa case. */
-  .slot-x > .element-badge {
-    position: absolute;
-    left: -6px;
-    top: -6px;
-  }
-
-  /* La case du verbe : icone assombrie et secondes restantes pendant la recharge. */
-  #hud-ability:not(.hidden) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-  }
-
-  #hud-ability[data-ready="false"] .ability-slot > img {
-    filter: grayscale(1) brightness(0.55);
-  }
-
-  .ability-cooldown {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 44px;
-  }
-
-  /* Le badge de niveau : le petit bouton carre du pack, 64 x 64. */
-  .badge-tile {
-    width: 64px;
-    height: 64px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background:
-      url("/tinyswords/UI%20Elements/UI%20Elements/Buttons/TinySquareBlueButton.png") 0 0 / 64px
-      64px no-repeat;
-  }
-
-  .slot__count {
-    position: absolute;
-    right: -8px;
-    bottom: -12px;
-    font-size: 26px;
-  }
-
-  /* Ligne libelle / valeur d'un bilan, filet pointille entre deux lignes. */
-  .stat-row {
+  /* Lignes */
+  .lig {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 24px;
-    padding: 8px 0;
-    border-bottom: 2px dotted var(--color-rule);
+    gap: 20px;
+    padding: 9px 0;
+    border-bottom: 2px dotted var(--regle);
+    color: var(--encre-2);
+  }
+  .lig:last-child {
+    border: 0;
+  }
+  .lig b {
+    font: 400 38px / 1 var(--chiffre);
+    color: var(--encre);
+  }
+  .sur {
+    font: 700 19px / 1.2 var(--texte);
+    letter-spacing: 0.02em;
+    color: var(--encre-2);
+  }
+  .k-ardoise .sur {
+    color: var(--ardoise-t);
+  }
+  kbd {
+    font: 400 24px / 1 var(--chiffre);
+    display: inline-grid;
+    place-items: center;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 8px;
+    background: var(--creme);
+    color: var(--nuit);
+    box-shadow:
+      0 0 0 3px var(--nuit),
+      0 6px 0 var(--nuit),
+      inset 0 -5px 0 #cdb98f;
+  }
+  /* Unités animées */
+  .u {
+    position: absolute;
+    width: var(--w, 192px);
+    height: var(--w, 192px);
+    margin: calc((192px - var(--w, 192px)) / 2);
+    image-rendering: pixelated;
+    background-image: var(--i);
+    background-size: auto 100%;
+    animation: u var(--d, 1s) steps(var(--n)) infinite;
+  }
+  @keyframes u {
+    to {
+      background-position-x: calc(var(--n) * var(--w, 192px) * -1);
+    }
+  }
+  .nuage {
+    position: absolute;
+    image-rendering: pixelated;
+    animation: nu 90s linear infinite alternate;
+  }
+  @keyframes nu {
+    to {
+      translate: 160px 0;
+    }
+  }
+  .voile {
+    position: absolute;
+    inset: 0;
+    background: rgb(27 26 46 / 0.66);
+  }
+  .voile.leger {
+    background: rgb(27 26 46 / 0.36);
+  }
+  .voile.mort {
+    background: rgb(40 14 22 / 0.74);
+  }
+  .jet {
+    position: absolute;
+    top: -66px;
+    z-index: 2;
+    display: flex;
+    gap: 8px;
+    left: 0;
+    right: 0;
+    justify-content: center;
+  }
+  .jet > img {
+    width: 64px;
+    height: 64px;
+    filter: drop-shadow(0 4px 0 var(--nuit));
+  }
+  /* Plaque d'allié */
+  .plq {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    column-gap: 12px;
+    align-items: center;
+    width: 330px;
+  }
+  .plq > img {
+    width: 72px;
+    height: 72px;
+    image-rendering: auto;
+  }
+  .plq .nom {
+    font: 700 24px / 1 var(--texte);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .plq .nom img {
+    width: 26px;
+    height: 26px;
+  }
+  .plq.ko {
+    opacity: 1;
+    filter: grayscale(0.85) brightness(0.8);
+  }
+  .ongl {
+    display: flex;
+    gap: 6px;
+  }
+  .scr {
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--encre-2) transparent;
+  }
+  .hx {
+    display: block;
+    overflow: visible;
+  }
+  .hx .new {
+    animation: hx 0.8s steps(2) infinite;
+  }
+  @keyframes hx {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  .hx image {
+    image-rendering: auto;
+  }
+  .hx [data-re] {
+    cursor:
+      url("/tinyswords/UI%20Elements/UI%20Elements/Cursors/Cursor_02.png") 23 17,
+      pointer;
+    outline: none;
+  }
+  .hx [data-re] .m {
+    transition: scale 90ms steps(3);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .hx [data-re]:hover .m,
+  .hx [data-re].on .m,
+  .hx [data-re]:focus-visible .m {
+    scale: 1.22;
+  }
+  .hx.vise [data-re]:not(.on):not(:hover) .tr {
+    opacity: 0.5;
+  }
+  .hx [data-re].on .bd,
+  .hx [data-re]:hover .bd,
+  .hx [data-re]:focus-visible .bd {
+    stroke: #fff;
+  }
+  .pulse {
+    animation: pu 1.1s steps(6) infinite alternate;
+  }
+  @keyframes pu {
+    to {
+      scale: 1.08;
+    }
+  }
+  /* Signets du guide : des rubans glissés sous le parchemin. */
+  .signets {
+    position: absolute;
+    left: 34px;
+    top: 176px;
+    width: 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+  .signets button {
+    display: block;
+    width: 290px;
+    translate: 0 0;
+    transition: translate 90ms steps(3);
+  }
+  .signets .srib {
+    height: 54px;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .signets button:hover {
+    translate: -12px 0;
+  }
+  .signets .on {
+    translate: -22px 0;
+    scale: 1.12;
+    transform-origin: right;
+  }
+  /* Râtelier : un meuble de bois, quatre tablettes, un étendard par élément. */
+  .tablette {
+    position: absolute;
+    left: 34px;
+    right: 34px;
+    height: 170px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding: 0 2px;
+  }
+  .lot {
+    display: flex;
+    align-items: flex-end;
+  }
+  .etd {
+    width: 56px;
+    height: 120px;
+    align-self: flex-start;
+    margin-top: 2px;
+    background: url("../assets/ui/etendards.png");
+    display: grid;
+    justify-items: center;
+    padding-top: 26px;
+    flex: none;
+  }
+  .tablette {
+    align-items: stretch;
+  }
+  .arme {
+    position: relative;
+    height: 110px;
+    display: grid;
+    place-items: end center;
+  }
+  .arme img {
+    margin: 0 -7px;
+    filter: drop-shadow(5px 4px 0 rgb(18 14 28 / 0.55));
+    transition: translate 90ms steps(3);
+  }
+  .arme:hover img {
+    translate: 0 -8px;
+  }
+  .arme[aria-pressed="true"] img {
+    translate: 0 -20px;
+    filter: drop-shadow(0 26px 0 rgb(18 14 28 / 0.35));
+  }
+  .arme[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -20px;
+    width: 124px;
+    height: 124px;
+    translate: -50% 0;
+    background: var(--k-vise) center / 118px no-repeat;
+    image-rendering: pixelated;
+    animation: pu 0.7s steps(3) infinite alternate;
+    pointer-events: none;
+  }
+  .grande {
+    width: 208px;
+    height: 208px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    filter: drop-shadow(8px 8px 0 rgb(27 26 46 / 0.22));
+  }
+  .stat {
+    display: grid;
+    grid-template-columns: 96px 1fr 128px;
+    align-items: center;
+    gap: 12px;
+    height: 34px;
+    font-weight: 700;
     font-size: 22px;
-    color: var(--color-ink-label);
   }
-
-  .stat-row:last-child {
-    border-bottom: none;
+  .stat .cr {
+    display: flex;
+    gap: 4px;
   }
-
-  .stat-row b {
-    font-family: var(--font-jer);
-    font-size: 45px;
-    font-weight: normal;
-    color: var(--color-ink);
+  .stat .cr i {
+    flex: 1;
+    height: 16px;
+    background: var(--papier-2);
+    box-shadow: 0 0 0 3px var(--nuit);
   }
-
-  .ui-input {
-    box-sizing: border-box;
-    background: none;
-    border: none;
-    /* Le focus clavier de la couche `base` reste visible, dans le cadre. */
-    outline-offset: -8px;
-    font-family: var(--font-jer);
-    font-size: 45px;
-    letter-spacing: 0.3em;
-    text-align: center;
-    text-transform: uppercase;
+  .stat .cr i.on {
+    background: var(--or);
+    box-shadow:
+      0 0 0 3px var(--nuit),
+      inset 0 -5px 0 #b27a2a;
+  }
+  .stat .num {
+    font-size: 30px;
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .forme {
+    flex: none;
+  }
+  .pip {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    rotate: 45deg;
+    background: var(--nuit);
+    margin-right: 7px;
+    vertical-align: 2px;
+  }
+  .plq {
+    position: relative;
+  }
+  .alerte {
+    position: absolute;
+    left: 0;
+    top: -8px;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    background: var(--danger);
     color: #fff;
-    text-shadow:
-      2px 2px 0 var(--color-outline),
-      -2px 2px 0 var(--color-outline),
-      2px -2px 0 var(--color-outline),
-      -2px -2px 0 var(--color-outline);
+    font-size: 32px;
+    box-shadow: 0 0 0 3px var(--nuit);
+    animation: bat 0.5s steps(2) infinite alternate;
+  }
+  @keyframes bat {
+    to {
+      scale: 1.18;
+    }
+  }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse at center,
+      transparent 56%,
+      rgb(150 20 28 / 0.26) 74%,
+      rgb(130 12 24 / 0.72) 100%
+    );
+    animation: vig 0.8s steps(4) infinite alternate;
+  }
+  @keyframes vig {
+    from {
+      opacity: 0.55;
+    }
+  }
+  .bas .bar.pv > i {
+    animation: cli 0.4s steps(2) infinite alternate;
+  }
+  @keyframes cli {
+    to {
+      filter: brightness(1.6);
+    }
+  }
+  /* Recharge : une aiguille balaie la case, un chiffre compte, un éclat dit « prêt ». */
+  .sweep {
+    position: absolute;
+    inset: 8px;
+    background: conic-gradient(rgb(27 26 46 / 0.72) calc(var(--p, 0) * 1turn), transparent 0);
+    scale: -1 1;
+  }
+  .verbeC .sec {
+    z-index: 1;
+  }
+  .verbeC kbd {
+    z-index: 2;
+  }
+  .verbeC.eclat {
+    animation: ecl 0.28s steps(4);
+  }
+  @keyframes ecl {
+    from {
+      filter: brightness(2.6);
+      scale: 1.16;
+    }
+  }
+  /* Maintenir pour confirmer. */
+  .tenir {
+    position: relative;
+  }
+  .tenir::after {
+    content: "";
+    position: absolute;
+    left: -48px;
+    right: -48px;
+    bottom: 4px;
+    height: 9px;
+    background: linear-gradient(
+      90deg,
+      var(--or-clair) calc(var(--h, 0) * 100%),
+      rgb(27 26 46 / 0.55) 0
+    );
+  }
+  /* Loupe : une vue du monde découpée dans le parchemin. */
+  .loupe {
+    position: relative;
+    aspect-ratio: 16 / 9;
+  }
+  .loupe canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    image-rendering: pixelated;
+    -webkit-mask: url("../assets/ui/loupe.png") 0 0 / 100% 100%;
+    mask: url("../assets/ui/loupe.png") 0 0 / 100% 100%;
+  }
+  .loupe::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: url("../assets/ui/loupe-c.png") 0 0 / 100% 100%;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+  .loupe.l2 {
+    aspect-ratio: 12 / 11;
+  }
+  .loupe.l2 canvas {
+    -webkit-mask-image: url("../assets/ui/loupe2.png");
+    mask-image: url("../assets/ui/loupe2.png");
+  }
+  .loupe.l2::after {
+    background-image: url("../assets/ui/loupe2-c.png");
+  }
+  /* Fins de partie : le parchemin se déroule, les chiffres montent. */
+  .fin {
+    position: absolute;
+    inset: 0;
+    background-size: 1920px 1080px;
+    image-rendering: pixelated;
+  }
+  .deroule {
+    animation: der 0.3s steps(6) both;
+    animation-delay: var(--d, 0s);
+  }
+  @keyframes der {
+    from {
+      clip-path: inset(0 -20px 92% -20px);
+    }
+    to {
+      clip-path: inset(-140px -20px -60px -20px);
+    }
+  }
+  .tombe {
+    animation: tom 0.28s steps(6) both;
+    animation-delay: var(--d, 0s);
+  }
+  @keyframes tom {
+    from {
+      translate: 0 -60px;
+      opacity: 0;
+    }
+    70% {
+      translate: 0 8px;
+      opacity: 1;
+    }
+    to {
+      translate: 0 0;
+    }
+  }
+  .tampon {
+    animation: tam 0.25s steps(4) both;
+    animation-delay: var(--d, 0s);
+  }
+  @keyframes tam {
+    from {
+      scale: 2.4;
+      opacity: 0;
+    }
+    to {
+      scale: 1;
+      opacity: 1;
+    }
+  }
+  .flt {
+    animation: flt 2.4s steps(6) infinite alternate;
+  }
+  @keyframes flt {
+    to {
+      translate: 0 -10px;
+    }
   }
 
-  .ui-input::placeholder {
-    color: var(--color-off-text);
-    letter-spacing: 0.2em;
+  /* En jeu : rien derrière. Une jauge est une fente sombre cernée de nuit, un objet est sa silhouette. */
+  .jau {
+    position: relative;
+    height: 26px;
+    background: rgb(27 26 46 / 0.66);
+    box-shadow: 0 0 0 3px var(--nuit);
+    clip-path: polygon(
+      0 -3px,
+      100% -3px,
+      100% 1px,
+      calc(100% + 3px) 1px,
+      calc(100% + 3px) calc(100% - 1px),
+      100% calc(100% - 1px),
+      100% calc(100% + 3px),
+      0 calc(100% + 3px),
+      0 calc(100% - 1px),
+      -3px calc(100% - 1px),
+      -3px 1px,
+      0 1px
+    );
+  }
+  .jau > i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(100% * var(--v));
+    background: linear-gradient(#ffa08c 0 20%, #dc4a42 20% 72%, #96293a 72%);
+  }
+  .jau > b {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font: 400 25px / 1 var(--chiffre);
+    white-space: nowrap;
+  }
+  .jau.vert > i {
+    background: linear-gradient(#b0e472 0 25%, #57b455 25% 75%, #2c7850 75%);
+  }
+  .jau.xp {
+    height: 9px;
+  }
+  .jau.xp > i {
+    background: linear-gradient(#c4f1ff 0 34%, #5fb4ea 34%);
+  }
+  .jau.s {
+    height: 10px;
+  }
+  .jau.or > i {
+    background: linear-gradient(#fff0a4 0 34%, #f2b63a 34%);
+  }
+  .jau.boss {
+    height: 20px;
+  }
+  .hb {
+    left: 50%;
+    translate: -50% 0;
+    bottom: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+  }
+  .hb .vies {
+    width: 270px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding-bottom: 12px;
+  }
+  .hb .niv {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    font-size: 30px;
+  }
+  .hb .bas .jau.pv > i {
+    animation: cli 0.4s steps(2) infinite alternate;
+  }
+  .nu {
+    position: relative;
+    display: block;
+    flex: none;
+  }
+  .nu > b {
+    position: absolute;
+    right: -4px;
+    bottom: -6px;
+    font-size: 28px;
+    font-weight: 400;
+  }
+  .hb .verbeC {
+    position: relative;
+    display: block;
+    width: 64px;
+    height: 64px;
+    margin: 0 6px 0 4px;
+  }
+  .hb .verbeC .sweep {
+    inset: -2px;
+    border-radius: 50%;
+  }
+  .hb .verbeC .sec {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 44px;
+    font-weight: 400;
+  }
+  .hb .verbeC kbd {
+    position: absolute;
+    left: 50%;
+    bottom: -12px;
+    translate: -50% 0;
+    font-size: 16px;
+    height: 21px;
+    min-width: 0;
+    padding: 0 6px;
+    box-shadow:
+      0 0 0 2px var(--nuit),
+      inset 0 -3px 0 #cdb98f;
+  }
+  .surs .plq {
+    grid-template-columns: 48px 1fr;
+    width: 226px;
+    column-gap: 10px;
+  }
+  .surs .plq > img {
+    width: 48px;
+    height: 48px;
+  }
+  .surs .plq .nom {
+    font-size: 20px;
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+  .surs .plq .nom img {
+    width: 24px;
+    height: 24px;
+  }
+  .surs .alerte {
+    width: 26px;
+    height: 26px;
+    font-size: 25px;
+    left: -4px;
+    top: -6px;
+  }
+  .surs kbd {
+    font-size: 19px;
+    height: 26px;
+    min-width: 26px;
+    padding: 0 7px;
+    box-shadow:
+      0 0 0 2px var(--nuit),
+      inset 0 -4px 0 #cdb98f;
+  }
+  .mca {
+    width: 196px;
+    height: 196px;
+    filter: drop-shadow(3px 0 0 var(--nuit)) drop-shadow(-3px 0 0 var(--nuit))
+      drop-shadow(0 3px 0 var(--nuit)) drop-shadow(0 -3px 0 var(--nuit));
+  }
+  .mca canvas {
+    width: 196px;
+    height: 196px;
+    display: block;
+    border-radius: 50%;
+    opacity: 0.94;
+  }
+  /* Étal : un comptoir, sept objets, une étiquette chacun. */
+  .etal {
+    left: 60px;
+    top: 446px;
+    width: 1800px;
+    height: 176px;
+    background: url("../assets/ui/etal.png");
+    image-rendering: pixelated;
+    filter: drop-shadow(0 10px 0 rgb(18 14 28 / 0.5));
+  }
+  .objets {
+    left: 76px;
+    right: 76px;
+    top: 212px;
+    justify-content: center;
+    gap: 4px;
+    align-items: flex-start;
+  }
+  .obj {
+    position: relative;
+    width: 250px;
+    height: 630px;
+    display: block;
+    --rr: var(--r0);
+    isolation: isolate;
+  }
+  .obj[data-rarity="1"] {
+    --rr: var(--r1);
+  }
+  .obj[data-rarity="2"] {
+    --rr: var(--r2);
+  }
+  .obj[data-rarity="3"] {
+    --rr: var(--r3);
+  }
+  .obj .pose {
+    position: absolute;
+    left: 33px;
+    top: 92px;
+    width: 184px;
+    height: 184px;
+    transition:
+      translate 120ms steps(4),
+      scale 120ms steps(4);
+    z-index: 2;
+  }
+  .obj::before {
+    content: "";
+    position: absolute;
+    left: 45px;
+    top: 262px;
+    width: 160px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgb(27 16 30 / 0.5);
+    z-index: 1;
+  }
+  .obj:hover .pose,
+  .obj:focus-visible .pose {
+    translate: 0 -12px;
+  }
+  .obj[data-mine="true"] .pose {
+    translate: 0 -34px;
+    scale: 1.1;
+  }
+  .obj[data-mine="true"]::before {
+    scale: 0.72;
+  }
+  .obj[data-mine="true"]::after {
+    content: "";
+    position: absolute;
+    left: -15px;
+    top: -96px;
+    width: 280px;
+    height: 374px;
+    z-index: 0;
+    background: linear-gradient(rgb(255 240 164 / 0.06), rgb(255 226 122 / 0.62));
+    clip-path: polygon(36% 0, 64% 0, 100% 100%, 0 100%);
+  }
+  .gloire {
+    position: absolute;
+    left: -15px;
+    top: 44px;
+    width: 280px;
+    height: 280px;
+    z-index: 0;
+    background: repeating-conic-gradient(
+      from 8deg,
+      color-mix(in srgb, var(--rr) 62%, transparent) 0 15deg,
+      transparent 15deg 30deg
+    );
+    -webkit-mask: radial-gradient(circle, #000 34%, transparent 35% 100%);
+    mask: radial-gradient(circle, #000 0 38%, rgb(0 0 0 / 0.5) 38% 50%, transparent 50%);
+    animation: glo 16s linear infinite;
+  }
+  @keyframes glo {
+    to {
+      rotate: 360deg;
+    }
+  }
+  .obj .jet {
+    top: 272px;
+    left: 0;
+    right: 0;
+    gap: 4px;
+    z-index: 3;
+  }
+  .jeton {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle, #a25a28 0 58%, #ffd960 58% 66%, #d3892a 66%);
+    box-shadow:
+      0 0 0 3px var(--nuit),
+      0 0 0 7px var(--c),
+      0 0 0 10px var(--nuit),
+      0 13px 0 2px rgb(27 16 30 / 0.5);
+    scale: 0.82;
+  }
+  .jeton img {
+    width: 46px;
+    height: 46px;
+  }
+  .etiq {
+    position: absolute;
+    left: 5px;
+    top: 356px;
+    width: 240px;
+    height: 268px;
+    background: url("../assets/ui/etiquette.png");
+    image-rendering: pixelated;
+    padding: 40px 22px 30px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    transform-origin: 50% 20px;
+    transition: rotate 120ms steps(3);
+    z-index: 2;
+  }
+  .obj:nth-child(odd) .etiq {
+    rotate: -1.2deg;
+  }
+  .obj:nth-child(even) .etiq {
+    rotate: 1deg;
+  }
+  .obj:hover .etiq,
+  .obj[data-mine="true"] .etiq {
+    rotate: 0deg;
+  }
+  .obj[data-mine="true"] .etiq {
+    filter: drop-shadow(5px 0 0 var(--token-color, var(--j1)))
+      drop-shadow(-5px 0 0 var(--token-color, var(--j1)))
+      drop-shadow(0 5px 0 var(--token-color, var(--j1)))
+      drop-shadow(0 -4px 0 var(--token-color, var(--j1)));
+  }
+  .etiq .rar {
+    align-self: stretch;
+    margin: 0 -14px;
+    background: var(--rr);
+    box-shadow: 0 0 0 3px var(--nuit);
+    font: 700 18px / 27px var(--texte);
+    color: var(--nuit);
+  }
+  .etiq .nom {
+    font: 600 31px / 1 var(--titre);
+    margin: 12px -8px 4px;
+    min-height: 40px;
+    display: grid;
+    place-items: center;
+  }
+  .vers {
+    width: 0;
+    height: 0;
+    border: 9px solid transparent;
+    border-left: 14px solid #2d6f3a;
+    border-right: 0;
+  }
+  .etiq .des {
+    font-size: 20px;
+    line-height: 1.15;
+    font-weight: 600;
+    margin-top: 4px;
+  }
+  .etiq .mal {
+    color: #a02f2b;
+    font-weight: 800;
+    font-size: 20px;
+    margin-top: 4px;
+  }
+  .etiq .touche {
+    position: absolute;
+    bottom: 14px;
+    font-size: 22px;
+    height: 28px;
+    min-width: 30px;
+  }
+  .meuble.m2 {
+    width: 716px;
+    height: 584px;
+    background-image: url("../assets/ui/ratelier2.png");
+  }
+  .sagr {
+    width: 128px;
+    flex: none;
+  }
+  kbd {
+    text-shadow: none;
+    -webkit-text-stroke: 0;
+    paint-order: normal;
+    filter: none;
+    color: var(--nuit);
+  }
+  .m2 .arme img {
+    width: 92px;
+    height: 92px;
+  }
+  .m2 .tablette {
+    justify-content: space-evenly;
+    gap: 0;
+  }
+  .m2 .arme[aria-pressed="true"] {
+    z-index: 3;
   }
 
-  /* --- Boutique (ecran 10) ------------------------------------------------ */
+  /* Sans les planches du pack, chaque matiere garde un aplat lisible. */
+  html:not([data-skin]) :is(.k-papier, .fente, .rouleau, .etiq) {
+    background: var(--papier);
+  }
+  html:not([data-skin]) :is(.k-ardoise, .case) {
+    background: var(--ardoise-2);
+  }
+  html:not([data-skin]) :is(.rib, .srib, .epee) {
+    background: #43919e;
+  }
 
+  /* --- Menu --- */
+  /* Le code du salon : quatre tuiles de bois, une lettre chacune ; le champ,
+   transparent, est pose par-dessus. */
+  .codes {
+    position: relative;
+    display: flex;
+    gap: 6px;
+  }
+  .codes i {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    padding-bottom: 4px;
+    background: url("/tinyswords/UI/Banners/Carved_Regular.png");
+    image-rendering: pixelated;
+    font: 400 45px / 1 var(--chiffre);
+    color: var(--encre);
+  }
+  .codes i[data-on="true"] {
+    box-shadow: inset 0 -5px 0 var(--or);
+  }
+  .codes input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    border: 0;
+    background: none;
+    color: transparent;
+    caret-color: transparent;
+    text-transform: uppercase;
+  }
+
+  /* --- Salon --- */
+  .plaque {
+    position: absolute;
+    top: 528px;
+    width: 252px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .plaque .srib {
+    min-width: 236px;
+    max-width: 262px;
+    z-index: 1;
+  }
+  .plaque .srib > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .plaque .rouleau {
+    width: 246px;
+    margin-top: -34px;
+    padding: 46px 20px 34px;
+    text-align: center;
+  }
+  .plaque[data-empty="true"] .rouleau {
+    opacity: 0.82;
+    min-height: 206px;
+    display: grid;
+    place-items: center;
+  }
+  .plaque__unite {
+    position: absolute;
+    left: 30px;
+    top: -218px;
+    width: 192px;
+    height: 192px;
+    scale: 1.35;
+  }
+  .room-player__name {
+    white-space: nowrap;
+  }
+  .room-player__name-input {
+    width: 124px;
+    border: 0;
+    border-bottom: 2px dotted #fff;
+    background: none;
+    font: inherit;
+    color: #fff;
+    text-shadow: inherit;
+    outline-offset: 4px;
+  }
+  .room-player__name-input::placeholder {
+    color: #fff;
+    opacity: 0.8;
+  }
+  .class-grid:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .class-card {
+    height: 152px;
+    width: 100%;
+    text-align: left;
+  }
+  .class-card > .in {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    height: 108px;
+  }
+  .class-card[data-choisie="true"] {
+    outline: 6px solid var(--or);
+    outline-offset: -2px;
+  }
+  .class-card:hover {
+    filter: brightness(1.12);
+  }
+  .class-card__name {
+    font: 600 40px / 1 var(--titre);
+  }
+  .class-card__verb {
+    display: block;
+    margin: 4px 0;
+    font-size: 22px;
+    line-height: 1.2;
+    color: #fff;
+  }
+  .class-card__trait {
+    display: block;
+    font-size: 19px;
+    line-height: 1.15;
+  }
+  .weapon-families {
+    padding: 0;
+  }
+  .weapon-family {
+    display: flex;
+    align-items: flex-end;
+  }
+  .weapon-family .etd {
+    align-self: flex-start;
+  }
+
+  /* --- Boutique --- */
   .shop-card {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 10px 14px 4px;
+    height: 238px;
+    padding: 14px 20px 8px;
   }
-
   .shop-card__name {
-    font-family: var(--font-meta);
-    font-size: 28px;
-    line-height: 1.3;
+    font: 600 40px / 1 var(--titre);
   }
-
   .shop-card__effect {
-    font-size: 20px;
-    color: var(--color-ink-label);
+    color: var(--encre-2);
   }
-
-  .shop-card__level {
-    font-family: var(--font-jer);
-    font-size: 30px;
-    color: var(--color-ink);
-  }
-
-  .shop-card__buy {
-    /* « Confirmer ? » doit tenir entre les deux bouts du 3-slice. */
-    min-width: 250px;
-  }
-
-  /* --- Salon (ecran 14) --------------------------------------------------- */
-
-  .room-player {
+  .paliers {
     display: flex;
-    align-items: center;
-    gap: 24px;
-    min-height: 350px;
-    padding: 0 8px;
-  }
-
-  /* La bordure gauche du ruban (100 px) porte surtout du papier : le contenu
-     s'y aligne a gauche, l'image garde sa tranche native de 100 px. */
-  .room-player {
-    border-left-width: 40px;
-  }
-
-  html[data-skin] .k-banner.room-player {
-    border-image-width: 68px 84px 111px 100px;
-  }
-
-  .room-player__portrait {
-    width: 120px;
-    height: 120px;
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .room-player__name {
-    font-family: var(--font-meta);
-    font-size: 26px;
-    white-space: nowrap;
-    line-height: 1.3;
-  }
-
-  /* Mon pseudo : le meme rendu que le nom des autres, un trait dessous pour dire qu'il se tape. */
-  .room-player__name-input {
-    font-family: var(--font-meta);
-    font-size: 26px;
-    letter-spacing: 0;
-    text-align: left;
-    text-transform: none;
-    text-shadow: none;
-    padding: 0;
-    width: 100%;
-    border-bottom: 2px dotted currentColor;
-    outline-offset: 2px;
-  }
-
-  .room-player__weapon {
-    font-size: 22px;
-    color: var(--color-ink-label);
-  }
-
-  .room-player__tag {
-    margin-top: 6px;
-    width: 220px;
-    font-weight: 700;
-    font-size: 18px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-  }
-
-  .room-player[data-empty="true"] {
-    flex-direction: column;
-    justify-content: center;
     gap: 8px;
-    color: var(--color-ink-soft);
-    font-size: 24px;
+    margin-top: 10px;
+  }
+  .paliers i {
+    width: 52px;
+    height: 20px;
+    background: var(--papier-2);
+    box-shadow: 0 0 0 3px var(--nuit);
+  }
+  .paliers .on {
+    background: var(--or);
+    box-shadow:
+      0 0 0 3px var(--nuit),
+      inset 0 -6px 0 #b27a2a;
+  }
+  .paliers--long i {
+    width: 44px;
+  }
+  .shop-card__buy {
+    width: 100%;
+    margin-top: auto;
   }
 
-  .room-player__class {
-    font-size: 24px;
-    color: var(--color-ink);
+  /* --- Defis et records --- */
+  .defis__titre {
+    margin: 0 0 6px;
+    font-size: 38px;
   }
-
-  /* Etape 1 du salon : les classes, une carte ardoise chacune. */
-  .class-grid:not(.hidden) {
+  .lig + .defis__titre {
+    margin-top: 26px;
+  }
+  #challenges {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px 18px;
+  }
+  .defi {
+    display: flex;
+    flex-direction: column;
+    height: 168px;
+    padding: 14px 20px 18px;
+  }
+  .defi__haut {
+    justify-content: space-between;
     gap: 10px;
   }
-
-  .class-card {
-    display: flex;
-    flex-direction: column;
+  .defi__nom {
+    font: 600 30px / 1 var(--titre);
+  }
+  .defi__prime {
     gap: 6px;
-    min-height: 210px;
-    text-align: left;
-    transition: transform 80ms linear;
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .defi__prime .num {
+    font-size: 32px;
+  }
+  .defi__texte {
+    margin-top: 6px;
+    font-size: 20px;
+    line-height: 1.15;
+    color: var(--encre-2);
+  }
+  .defi .jau {
+    margin-top: auto;
+  }
+  #summary-news {
+    left: 46px;
+    top: 44px;
+    margin: 0;
+    padding: 20px 28px;
+    list-style: none;
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  #summary-news.hidden {
+    display: none;
   }
 
-  .class-card:hover {
-    transform: translateY(-3px);
-  }
-
-  .class-card__name {
-    font-size: 30px;
-  }
-
-  .class-card[data-choisie="true"] .class-card__name {
-    color: var(--color-slate-title);
-  }
-
-  .class-card[data-choisie="false"] {
-    filter: brightness(0.85);
-  }
-
-  .class-card__verb {
-    font-size: 21px;
-    line-height: 1.35;
-    color: #fff;
-  }
-
-  .class-card__trait {
-    font-size: 18px;
-    line-height: 1.35;
-    color: var(--color-slate-soft);
-  }
-
-  /* Etape 2 du salon : les armes, une rangee par element. */
-  .weapon-families:not(.hidden) {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  /* Une famille par ligne : son nom a gauche, ses armes sur deux colonnes. */
-  .weapon-family {
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
-    align-items: center;
-    gap: 8px;
-  }
-
-  .weapon-family__head {
+  /* --- Options --- */
+  .reglage {
     display: flex;
     align-items: center;
-    gap: 8px;
-    /* 18 px : « Vif-argent » et son badge tiennent dans la colonne de 160 px. */
-    font-size: 18px;
+    gap: 20px;
+    min-height: 62px;
+  }
+  .reglage--bas {
+    min-height: 72px;
+  }
+  .options-label {
+    width: 236px;
+    font-weight: 700;
+    font-size: 25px;
+    line-height: 1.05;
+  }
+  .options-toggle {
+    display: flex;
+    gap: 6px;
+  }
+  .options-toggle .btn {
+    width: 190px;
+  }
+  .options-range {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    height: 52px;
+    margin: 0;
+    background: transparent;
+  }
+  .options-range::-webkit-slider-runnable-track {
+    height: 19px;
+    background: #3b2e2a;
+    box-shadow: 0 0 0 3px var(--nuit);
+  }
+  .options-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 64px;
+    height: 64px;
+    margin-top: -23px;
+    background: url("/tinyswords/UI%20Elements/UI%20Elements/Buttons/TinyRoundBlueButton.png");
+  }
+  .options-range::-moz-range-track {
+    height: 19px;
+    background: #3b2e2a;
+  }
+  .options-range::-moz-range-thumb {
+    width: 64px;
+    height: 64px;
+    border: 0;
+    background: url("/tinyswords/UI%20Elements/UI%20Elements/Buttons/TinyRoundBlueButton.png");
+  }
+  .options-value {
+    width: 96px;
+    text-align: right;
+    font-size: 40px;
+  }
+
+  /* --- En jeu --- */
+  /* La marge de l'ecran et la taille de l'interface sont des reglages du joueur. */
+  .surs {
+    position: absolute;
+    inset: calc(10.8px * var(--bord-ecran, 3.5)) calc(19.2px * var(--bord-ecran, 3.5));
+    zoom: calc(var(--taille-ui, 100) / 100);
+  }
+  .jau > i.bouclier {
+    background: linear-gradient(#d8fbff 0 25%, #5fd0d6 25% 75%, #2f8a9c 75%);
+  }
+  .jau.syn > i {
+    background: linear-gradient(#ffd6ee 0 34%, #d977b0 34%);
+  }
+  #hud-ability[data-ready="false"] img {
+    filter: grayscale(0.8) brightness(0.6);
+  }
+  .annonce {
+    padding: 4px 18px 7px;
+    background: rgb(27 26 46 / 0.72);
+    box-shadow: 0 0 0 3px var(--nuit);
+    font-size: 24px;
+    font-weight: 700;
     white-space: nowrap;
   }
-
-  .weapon-family__head .f-meta {
-    color: var(--tint);
-  }
-
-  .weapon-family[data-dark="true"] .weapon-family__head .f-meta {
-    text-shadow:
-      2px 2px 0 var(--color-cream, #f3e6c4),
-      -2px 2px 0 var(--color-cream, #f3e6c4),
-      2px -2px 0 var(--color-cream, #f3e6c4),
-      -2px -2px 0 var(--color-cream, #f3e6c4);
-  }
-
-  .weapon-family__note {
-    grid-column: 1 / -1;
-    font-size: 18px;
-    color: var(--color-ink-soft);
-  }
-
-  .weapon-family__list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 8px;
-  }
-
-  /* La colonne fixe la largeur, pas le nom : un nom long mord sur les bouts
-     arrondis du bouton plutot que d'elargir la grille hors du parchemin.
-     « Homoncule de mercure » a 18 px depasse le bouton (223 px). */
-  .room-weapon {
-    width: 100%;
-    min-width: 0;
-    font-size: 16px;
-  }
-
-  /* --- Guide (ecran 18) ---------------------------------------------------- */
-
-  /* Le nombre de colonnes est porte par chaque panneau (`--cols` en ligne) :
-     dix-neuf armes ne se lisent pas sur le meme peigne que quatre classes. */
-  /* ⚠️ **Il DEFILE, et ce n'est pas de la prudence gratuite** : le canevas est
-     fige a 1920 x 1080 et `.ui-screen` coupe ce qui depasse, donc une arme de
-     plus au catalogue effacerait silencieusement la derniere rangee. Avec
-     `overflow-y`, le contenu grandit sans que la page mente. */
-  .guide-panel:not(.hidden) {
-    display: grid;
-    grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
-    align-content: start;
-    gap: 2px 28px;
-    height: 100%;
-    overflow-y: auto;
-    padding-right: 8px;
-    scrollbar-width: thin;
-  }
-
-  .guide-entry {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 6px 0;
-    border-bottom: 2px dotted var(--color-rule);
-  }
-
-  .guide-entry__head {
+  .combo {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 24px;
-    line-height: 1.15;
-    color: var(--color-ink);
+    height: 34px;
+    font-size: 20px;
+    line-height: 1;
+    color: #fff;
+    white-space: nowrap;
+  }
+  .combo[data-active="false"] {
+    opacity: 0.5;
+  }
+  .combo[data-partial="true"] {
+    opacity: 0.78;
+  }
+  .combo[data-active="true"] .combo__nom {
+    color: var(--or-clair);
+    font-weight: 700;
+  }
+  .combo-neutre {
+    margin-top: 6px;
+    font-size: 18px;
+    color: var(--ardoise-t);
+  }
+  .vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      ellipse at center,
+      transparent 56%,
+      rgb(150 20 28 / 0.26) 74%,
+      rgb(130 12 24 / 0.72) 100%
+    );
+    animation: vig 0.8s steps(4) infinite alternate;
+  }
+  @keyframes vig {
+    from {
+      opacity: 0.55;
+    }
   }
 
-  .guide-entry__meta {
-    font-size: 17px;
-    line-height: 1.25;
-    color: var(--color-ink-soft);
+  /* --- Etal --- */
+  .obj[data-blocked="true"] .pose,
+  .obj[data-blocked="true"] .etiq {
+    filter: grayscale(1) brightness(0.72);
   }
-
-  .guide-entry__line {
-    font-size: 19px;
-    line-height: 1.25;
-    color: var(--color-ink-label);
+  .obj:disabled {
+    cursor: inherit;
   }
-
-  /* --- Montee de niveau (ecran 05) ---------------------------------------- */
-
-  .draft-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-    width: 420px;
-    min-height: 520px;
-    padding: 26px 12px 40px;
-    text-align: center;
-    /* Le cadre a la couleur du joueur qui vise (`--token-color`, posee par
-       `ui/draft.ts`), juste au-dela de l'anneau de rarete. */
-    outline: 5px solid var(--token-color, transparent);
-    outline-offset: 5px;
-    transition:
-      transform 80ms linear,
-      opacity 300ms ease-out;
+  .obj[data-contested="true"]:not(:disabled) .pose {
+    animation: conteste 300ms ease-in-out 2;
   }
-
-  .draft-card:focus-visible {
-    outline-color: #fff;
-  }
-
-  /* Ma carte se souleve ; contestee (deux jetons), elle vibre une fois. */
-  .draft-card[data-mine="true"] {
-    transform: translateY(-10px);
-  }
-
-  .draft-card[data-contested="true"] {
-    animation: draft-conteste 300ms ease-in-out 2;
-  }
-
-  .draft-card[data-rarity="3"][data-contested="true"] {
-    animation:
-      draft-conteste 300ms ease-in-out 2,
-      draft-legendaire 1800ms ease-in-out infinite;
-  }
-
-  @keyframes draft-conteste {
+  @keyframes conteste {
     25% {
-      translate: -2px 0;
+      translate: -4px 0;
     }
     75% {
-      translate: 2px 0;
+      translate: 4px 0;
     }
   }
-
-  /* `joueurs + SPREAD_BONUS` cartes : a cinq et plus, elles sont reduites
-     pour tenir sur UNE ligne (1840 px), plutot que de passer SOUS l'ecran. */
-  #draft-cards:has(> :nth-child(5)) .draft-card {
-    zoom: 0.8;
-  }
-
-  #draft-cards:has(> :nth-child(6)) .draft-card {
-    zoom: 0.66;
-  }
-
-  #draft-cards:has(> :nth-child(7)) {
-    gap: 20px;
-  }
-
-  #draft-cards:has(> :nth-child(7)) .draft-card {
-    zoom: 0.58;
-  }
-
-  .draft-card:not(:disabled):hover {
-    transform: translateY(-6px);
-  }
-
-  .draft-card__element {
-    position: absolute;
-    right: -14px;
-    top: -14px;
-  }
-
-  .draft-card__nature {
-    font-size: 20px;
-    letter-spacing: 4px;
-    text-transform: uppercase;
-    color: var(--color-ink-soft);
-  }
-
-  .draft-card__name {
-    font-family: var(--font-meta);
-    font-size: 34px;
-    line-height: 1.3;
-  }
-
-  /* Les noms de passifs du catalogue sont en minuscules. */
-  .draft-card__name::first-letter {
-    text-transform: uppercase;
-  }
-
-  .draft-card__stacks {
-    font-family: var(--font-jer);
-    font-size: 30px;
-    color: var(--color-ink);
-  }
-
-  .draft-card__detail {
-    font-size: 24px;
-    line-height: 1.4;
-    color: var(--color-ink-label);
-  }
-
-  /* Les jetons visibles des autres joueurs, au-dessus de la carte. */
-  .draft-card__tokens {
-    position: absolute;
-    top: -70px;
-    left: 0;
-    right: 0;
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    min-height: 34px;
-  }
-
-  .draft-token {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 34px;
-    height: 34px;
-    border: 3px solid var(--color-outline);
-    font-family: var(--font-jer);
-    font-size: 24px;
+  .jeton {
     font-style: normal;
-    color: var(--color-outline);
-    /* Le rebond a la pose : joue a l'insertion, et `ui/draft.ts` n'insere
-       qu'un jeton NOUVEAU. */
-    animation: draft-pose 220ms ease-out;
+    animation: jeton 260ms steps(7);
   }
-
-  .draft-token[data-local="true"] {
-    border-color: #fff;
-  }
-
-  @keyframes draft-pose {
+  @keyframes jeton {
     from {
-      transform: scale(0.6);
+      translate: 0 -120px;
+      scale: 1.2;
     }
-    60% {
-      transform: scale(1.1);
-    }
-    to {
-      transform: scale(1);
+    70% {
+      translate: 0 0;
+      scale: 0.74;
     }
   }
-
-  /* Le jeton garde ses 34 px quelle que soit la reduction de la carte. */
-  #draft-cards:has(> :nth-child(5)) .draft-token {
-    zoom: calc(1 / 0.8);
-  }
-
-  #draft-cards:has(> :nth-child(6)) .draft-token {
-    zoom: calc(1 / 0.66);
-  }
-
-  #draft-cards:has(> :nth-child(7)) .draft-token {
-    zoom: calc(1 / 0.58);
-  }
-
-  /* Le bandeau du gagnant, en bas de toute carte prise : portrait et numero
-     sur sa couleur. Vide tant que rien n'est decide. */
   .draft-card__winner {
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -100px;
+    left: 50%;
+    top: 280px;
+    z-index: 4;
+    translate: -50% 0;
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 4px 10px;
-    border: 3px solid var(--color-outline);
-    font-family: var(--font-jer);
-    font-size: 26px;
-    color: #fff;
+    gap: 8px;
+    padding: 4px 14px 6px 6px;
+    box-shadow: 0 0 0 4px var(--nuit);
+    font: 700 22px / 1 var(--texte);
+    white-space: nowrap;
   }
-
   .draft-card__winner:empty {
     display: none;
   }
-
   .draft-card__winner img {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
-
-  /* Sur MA carte perdue, le bandeau monte a la place des jetons (retires a la
-     revelation) : la consomption efface tout ce qui est sous le haut de la carte. */
-  .draft-card[data-state="lost"] .draft-card__winner {
-    bottom: auto;
-    top: -70px;
+  /* La revelation : la mienne s'illumine, ma perte se consume, le reste s'efface. */
+  #draft[data-settled="true"] {
+    background: rgb(27 26 46 / 0.2);
+    transition: background 250ms linear;
   }
-
-  /* Les cendres : trois etincelles qui montent et s'effacent, sous `lost` seul. */
-  .draft-card__cendre {
-    position: absolute;
-    display: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: #ff9a3c;
-    box-shadow: 0 0 8px 2px rgb(255 120 40 / 0.8);
-    pointer-events: none;
-  }
-
-  .draft-card[data-state="lost"] .draft-card__cendre {
-    display: block;
-    top: 30%;
-    left: 20%;
-    animation: draft-cendre 800ms ease-out forwards;
-  }
-
-  .draft-card[data-state="lost"] .draft-card__cendre + .draft-card__cendre {
-    top: 45%;
-    left: 70%;
-    animation-delay: 120ms;
-  }
-
-  .draft-card[data-state="lost"] .draft-card__cendre + .draft-card__cendre + .draft-card__cendre {
-    top: 20%;
-    left: 50%;
-    animation-delay: 240ms;
-  }
-
-  @keyframes draft-cendre {
-    to {
-      transform: translateY(-280px) translateX(12px);
-      opacity: 0;
-    }
-  }
-
-  /* La rarete, quatre paliers : gris, bleu, violet, or. Declaree AVANT les
-     etats : l'illumination et la consomption d'une carte gagnee ou perdue
-     portent la meme propriete `animation` que le reflet legendaire, et
-     doivent primer. */
-  .draft-card[data-rarity="0"] {
-    box-shadow: 0 0 0 5px #8f8f8f;
-  }
-
-  .draft-card[data-rarity="1"] {
-    box-shadow: 0 0 0 5px #4a8fe0;
-  }
-
-  /* L'epique, palier de regle reserve (voir `Passive.tier`). */
-  .draft-card[data-rarity="2"] {
-    box-shadow: 0 0 0 5px #9b5de0;
-  }
-
-  .draft-card[data-rarity="3"] {
-    box-shadow: 0 0 0 5px #e8b830;
-    animation: draft-legendaire 1800ms ease-in-out infinite;
-  }
-
-  .draft-card__rarity {
-    min-height: 1em;
-    font-family: var(--font-jer);
-    font-size: 30px;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-  }
-
-  .draft-card[data-rarity="1"] .draft-card__rarity {
-    color: #4a8fe0;
-  }
-
-  .draft-card[data-rarity="2"] .draft-card__rarity {
-    color: #9b5de0;
-  }
-
-  .draft-card[data-rarity="3"] .draft-card__rarity {
-    color: #e8b830;
-  }
-
-  @keyframes draft-legendaire {
-    50% {
-      box-shadow:
-        0 0 0 5px #f5d76e,
-        0 0 26px 6px rgb(245 215 110 / 0.75);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .draft-card[data-rarity="3"],
-    .draft-card[data-contested="true"],
-    .draft-token {
-      animation: none;
-    }
-  }
-
-  /* Ce que la carte COUTE, en rouge — meme teinte que `.btn--red`. */
-  .draft-card__malus {
-    font-size: 24px;
-    line-height: 1.4;
-    color: #c9645c;
-  }
-
-  .draft-card[data-state="taken"] {
-    opacity: 0.35;
-  }
-
-  #draft[data-settled="true"] .draft-card[data-state="idle"] {
+  #draft[data-settled="true"] .obj[data-state="idle"] {
     opacity: 0.3;
   }
-
-  .draft-card[data-state="won"] {
-    animation: draft-illumine 500ms ease-out 2;
+  .obj[data-state="taken"] {
+    opacity: 0.5;
   }
-
-  /* La consomption, de bas en haut : la decoupe monte jusqu'a effacer la
-     carte ; la marge negative en haut laisse visibles le bandeau et les
-     cendres qui s'elevent au-dessus. */
-  .draft-card[data-state="lost"] {
-    animation: draft-consume 900ms ease-in forwards;
+  .obj[data-state="won"] .pose {
+    animation: illumine 500ms ease-out 2;
   }
-
-  @keyframes draft-illumine {
+  .obj[data-state="lost"] :is(.pose, .etiq) {
+    animation: consume 900ms steps(9) forwards;
+  }
+  @keyframes illumine {
     50% {
-      filter: brightness(1.35) saturate(1.2);
-      transform: translateY(-10px);
+      filter: brightness(1.5);
+      translate: 0 -54px;
     }
   }
-
-  @keyframes draft-consume {
+  @keyframes consume {
     from {
-      clip-path: inset(-300px 0 0 0);
+      clip-path: inset(0);
     }
     40% {
       filter: sepia(1) hue-rotate(-30deg) saturate(3);
     }
     to {
-      clip-path: inset(-300px 0 100% 0);
-      filter: grayscale(1) brightness(0.5);
+      clip-path: inset(0 0 100%);
+      filter: grayscale(1) brightness(0.4);
+    }
+  }
+  .draft-card__cendre {
+    position: absolute;
+    display: none;
+    width: 8px;
+    height: 8px;
+    background: #ff9a3c;
+    box-shadow: 0 0 0 3px var(--nuit);
+    pointer-events: none;
+  }
+  .obj[data-state="lost"] .draft-card__cendre {
+    display: block;
+    left: calc(60px + 40px * var(--c));
+    top: 380px;
+    animation: cendre 800ms steps(10) calc(120ms * var(--c)) forwards;
+  }
+  @keyframes cendre {
+    to {
+      translate: 12px -280px;
+      opacity: 0;
     }
   }
 
-  /* Le voile du draft s'efface a la revelation, pour laisser voir le monde. */
-  #draft[data-settled="true"] {
-    background: rgb(18 14 16 / 0.15);
-    transition: background 250ms linear;
-  }
-
-  /* Une carte que MON inventaire refuse (`blockedReason`, ui/draft.ts) : grisee,
-     sans bandeau (raison au survol). Les jetons des autres restent nets : la
-     carte reste disputable par eux. */
-  .draft-card[data-blocked="true"] {
-    filter: grayscale(1) brightness(0.85);
-  }
-
-  .draft-card[data-blocked="true"] > :not(.draft-card__tokens) {
-    opacity: 0.55;
-  }
-
-  /* --- Aide des combinaisons (HUD, haut gauche) ---------------------------- */
-
-  /* Trois etats : tenue par l'equipe (nom dore), a completer par un allie
-     (lisible), hors de portee (attenuee). */
-  #hud-combos .combo[data-active="false"][data-partial="false"] {
-    opacity: 0.45;
-  }
-
-  /* Une reaction par ligne : le panneau reste au-dessus des cases d'armes. */
-  #hud-combos .combo {
-    white-space: nowrap;
-  }
-
-  #hud-combos .combo[data-active="true"] .f-meta {
-    color: var(--color-slate-title);
-  }
-
-  /* --- Vote d'extraction (etape 17 : une carte au centre, le monde gele) --- */
-
-  /* Un voile LEGER, plus clair que celui de l'etalage : le monde gele reste
-     lisible derriere la carte. */
-  #portal.veil {
-    background: rgb(18 14 16 / 0.35);
-  }
-
+  /* --- Vote d'extraction --- */
   .portal-option {
+    height: 372px;
+  }
+  .portal-option > .in {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    min-width: 200px;
+    gap: 8px;
+    height: 326px;
   }
-
-  .portal-choice[data-mine="true"] {
-    filter: brightness(1.15);
-  }
-
-  .portal-choice__key {
-    margin-left: 10px;
-    font-family: inherit;
-    opacity: 0.75;
-  }
-
   .portal-option__gold {
-    font-size: 32px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 75px;
   }
-
   .portal-option__note {
-    font-size: 16px;
-    color: var(--color-slate-soft);
+    font-size: 23px;
+    color: #fff;
   }
-
+  .portal-choice {
+    width: 320px;
+    margin: 8px 0 10px;
+  }
+  .portal-voters {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    min-height: 84px;
+  }
   .portal-voter {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 2px 10px 2px 2px;
-    border: 3px solid;
-    border-radius: 999px;
-    font-size: 18px;
+    font-size: 20px;
+    font-weight: 700;
   }
-
-  /* Pas encore vote : une pastille CREUSE, distincte de « reste » sans lire le mot. */
   .portal-voter[data-choice="none"] {
-    border-style: dashed;
-    opacity: 0.7;
+    flex-direction: row;
+    gap: 12px;
+    font-weight: 500;
+  }
+  .portal-voter[data-choice="none"] img {
+    filter: grayscale(0.8);
+  }
+  .portal-voter[data-local="true"] .portal-voter__label {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 
-  .portal-voter__badge {
+  /* --- Guide --- */
+  .guide-panel:not(.hidden) {
+    height: 100%;
+  }
+  .guide-entry {
+    min-width: 0;
+  }
+  .guide-entry__head {
+    font: 600 34px / 1.05 var(--titre);
+  }
+  .guide-entry__line {
+    display: block;
+    font-size: 21px;
+    line-height: 1.2;
+    color: var(--encre-2);
+  }
+  .guide-entry__meta {
+    display: block;
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .rarete {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 0 10px;
+    box-shadow: 0 0 0 3px var(--nuit);
+    font: 700 18px / 26px var(--texte);
+    color: var(--nuit);
+  }
+  /* Le ratelier : un meuble de bois, un etendard par element. */
+  .meuble {
+    position: relative;
+    flex: none;
+    width: 648px;
+    height: 846px;
+    margin: 14px 0 0 -14px;
+    background: url("../assets/ui/ratelier.png");
+    image-rendering: pixelated;
+  }
+
+  /* Un titre, un nuage, un figurant : ils ne prennent jamais la souris. */
+  .ui-canvas > :is(.titre, p),
+  .nuage,
+  .u {
+    pointer-events: none;
+  }
+  .summary-chiffre {
     display: flex;
-    align-items: center;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 26px;
+    font-weight: 700;
+  }
+  .summary-chiffre b {
+    font-size: 66px;
+  }
+  .fiche {
+    width: 312px;
+    min-height: 380px;
+    padding: 50px 26px 34px;
+    text-align: center;
+  }
+  .fiche__tete {
+    position: absolute;
+    left: 50%;
+    top: -66px;
+    width: 112px;
+    height: 112px;
+    translate: -50% 0;
+  }
+  .fiche .srib {
+    margin: 0 -36px;
+  }
+  .fiche__classe {
+    display: block;
+    margin-top: 10px;
+    font: 600 32px / 1 var(--titre);
+  }
+  .fiche__armes {
     justify-content: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 999px;
-    font-family: var(--font-jer);
-    font-size: 18px;
-    font-style: normal;
-    color: var(--color-outline);
+    gap: 12px;
+    min-height: 64px;
+    margin-top: 10px;
+  }
+  .fiche__bonus {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 14px;
+    margin-top: 14px;
+  }
+  .fiche__bonus .slot__count {
+    font-size: 24px;
+  }
+  #summary[data-victory="false"] {
+    background: #131327;
   }
 
-  .portal-voter[data-choice="none"] .portal-voter__label {
-    font-style: italic;
-    color: var(--color-slate-soft);
+  .detail {
+    gap: 34px;
+    height: 100%;
+  }
+  .detail b {
+    font-size: 42px;
+  }
+  .detail p {
+    margin-top: 6px;
+    font-size: 24px;
+    line-height: 1.25;
+    color: #fff;
+  }
+  .reactions {
+    gap: 12px;
+  }
+  .reaction {
+    width: 104px;
+    align-items: center;
+    font-size: 17px;
+    line-height: 1.05;
+    font-weight: 700;
+    text-align: center;
+    color: #fff;
+  }
+  .reaction[data-active="false"] {
+    opacity: 0.45;
+    filter: grayscale(1);
+  }
+  .k-papier .reaction {
+    color: var(--encre);
+  }
+  .arme-detail {
+    height: 252px;
+    margin-top: 4px;
+  }
+  .arme-detail > .in {
+    gap: 18px;
+    height: 208px;
+  }
+  .arme-detail .titre {
+    font-size: 36px;
+  }
+  .arme-detail p {
+    margin: 2px 0 8px;
+    font-size: 20px;
+    line-height: 1.15;
+    color: #fff;
+  }
+  .arme-detail .reactions {
+    gap: 0;
+    align-items: flex-start;
+  }
+  .arme-detail .reaction {
+    width: 100px;
+    font-size: 14px;
+  }
+  .arme-detail .reaction img {
+    width: 60px;
+    height: 60px;
+  }
+  .weapon-family__note {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--or-clair);
+  }
+  .class-card__head {
+    justify-content: space-between;
+  }
+  .class-card__recharge {
+    font-size: 30px;
+    color: var(--or-clair);
+  }
+  .room-player__class {
+    font: 600 32px / 1 var(--titre);
+  }
+  .room-player__weapon {
+    margin: 8px auto 6px;
+  }
+  .shop-card__haut {
+    gap: 18px;
+  }
+  .shop-card__buy .num {
+    font-size: 36px;
+  }
+  .touches {
+    gap: 12px;
+  }
+  .etiq .pile {
+    font: 700 24px / 1.1 var(--texte);
+    color: #2d6f3a;
+  }
+  .nature {
+    margin-top: auto;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--encre-2);
+  }
+  .draft-card__element {
+    position: absolute;
+    left: -2px;
+    top: -4px;
+  }
+  .arme-tenue .element-badge {
+    position: absolute;
+    left: -8px;
+    top: -8px;
   }
 
-  .portal-voter[data-choice="leave"] .portal-voter__label {
-    color: #f0a184;
+  #pause-weapons {
+    gap: 26px;
+  }
+  #hud-passive-list:empty::before {
+    content: "Aucun pour l’instant.";
+    color: var(--encre-2);
+  }
+  .guide-titre {
+    margin-bottom: 20px;
+    font-size: 54px;
+  }
+  #guide-passives .guide-titre {
+    margin-bottom: 8px;
+    font-size: 44px;
+  }
+  .guide-grille {
+    display: grid;
+    gap: 16px 18px;
+  }
+  .guide-grille--2 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .guide-grille--4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .guide-grille--6 {
+    grid-template-columns: repeat(6, 1fr);
+    gap: 12px 14px;
+    margin-bottom: 14px;
+  }
+  .guide-grille--4 {
+    gap: 10px 14px;
+  }
+  .guide-entry.row {
+    gap: 20px;
+  }
+  .guide-bonus {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .guide-regle {
+    padding-block: 2px;
+  }
+  .rarete[data-tier="epique"] {
+    background: var(--r2);
+  }
+  .rarete[data-tier="legendaire"] {
+    background: var(--r3);
+  }
+  .guide-bases {
+    display: grid;
+    grid-template-columns: 700px 1fr;
+    gap: 56px;
+    height: 100%;
+  }
+  .guide-regles {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .guide-regles .guide-entry__head {
+    font-size: 42px;
+  }
+  .guide-regles .guide-entry__line {
+    font-size: 25px;
+    margin-top: 4px;
+  }
+  .guide-elements .guide-entry {
+    min-height: 226px;
+  }
+  .guide-elements .guide-entry__head {
+    font-size: 38px;
+  }
+  .guide-elements .guide-entry__line {
+    font-size: 22px;
+    margin-top: 4px;
+  }
+  .guide-armes {
+    gap: 44px;
+    align-items: flex-start;
+  }
+  .guide-fiches {
+    width: 786px;
+  }
+  .guide-fiche:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    padding-top: 30px;
+  }
+  .guide-fiche__tete {
+    gap: 26px;
+  }
+  .guide-fiche .guide-entry__head {
+    font-size: 60px;
+  }
+  .guide-fiche .guide-entry__line {
+    font-size: 25px;
+  }
+  .guide-fiche__mesures {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .guide-fiche .stat {
+    grid-template-columns: 110px 1fr 240px;
+  }
+  .guide-fiche .reactions {
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .guide-fiche .reaction {
+    width: 140px;
+    font-size: 20px;
+  }
+  .guide-combis {
+    gap: 20px;
+    height: 100%;
+  }
+  .guide-roue {
+    width: 590px;
+    margin-left: -22px;
+  }
+  .guide-combis__droite {
+    width: 846px;
+    margin-right: -22px;
+  }
+  .guide-reactions .guide-entry {
+    gap: 24px;
+    margin-top: 12px;
+  }
+  .guide-reactions .guide-entry__head {
+    font-size: 54px;
+  }
+  .guide-reactions .guide-entry__line {
+    font-size: 25px;
+    font-weight: 700;
+  }
+  .guide-reactions__armes {
+    gap: 8px;
+    height: 66px;
+    margin-top: 8px;
+  }
+  .guide-reactions__armes .titre {
+    padding: 0 14px;
+    font-size: 44px;
+  }
+  .guide-neutre {
+    margin-top: 10px;
+  }
+  .guide-neutre .guide-entry__head {
+    display: none;
+  }
+  .guide-classe {
+    height: 424px;
+  }
+  .guide-classe .loupe {
+    flex: none;
+    width: 420px;
+  }
+  .guide-classe .guide-entry__head {
+    margin: 6px 0;
+    font-size: 50px;
+  }
+  .guide-classe .guide-entry__meta {
+    font-size: 23px;
+    line-height: 1.2;
+  }
+  .guide-classe .guide-entry__line {
+    margin-top: 8px;
+    font-size: 22px;
+  }
+  .signets [aria-pressed="true"] {
+    translate: -22px 0;
+    scale: 1.12;
+    transform-origin: right;
+  }
+  .signets [aria-pressed="true"] .srib {
+    border-image-source: var(--k-srib2);
+  }
+  .btn[aria-pressed="true"] {
+    border-image-source: url("/tinyswords/UI/Buttons/Button_Hover_3Slides.png");
+  }
+  .jau > span i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(100% * var(--v));
+  }
+  #hud-hp {
+    z-index: 1;
   }
 
-  .portal-voter[data-choice="stay"] .portal-voter__label {
-    color: var(--color-slate-title);
+  @media (prefers-reduced-motion: reduce) {
+    .u,
+    .nuage,
+    .hx .new,
+    .flt,
+    .pulse,
+    .deroule,
+    .tombe,
+    .tampon,
+    .arme::after,
+    .alerte,
+    .vignette,
+    .pv > i,
+    .gloire,
+    .jeton,
+    .obj .pose,
+    .veil,
+    .veil > .ui-canvas {
+      animation: none;
+    }
+    .epee,
+    .obj .pose,
+    .etiq {
+      transition: none;
+    }
   }
 }
 
@@ -1577,14 +2363,14 @@
   position: absolute;
   transform: translate(-50%, -50%);
   white-space: nowrap;
-  font-size: 14px;
+  font: 700 16px / 1 var(--texte);
   color: #fff;
   /* L'ombre dure de `.ol`. */
   text-shadow:
-    2px 2px 0 var(--color-outline),
-    -2px 2px 0 var(--color-outline),
-    2px -2px 0 var(--color-outline),
-    -2px -2px 0 var(--color-outline);
+    2px 2px 0 var(--nuit),
+    -2px 2px 0 var(--nuit),
+    2px -2px 0 var(--nuit),
+    -2px -2px 0 var(--nuit);
 }
 .ping-wheel__item--haut {
   left: 0;

@@ -1,7 +1,9 @@
 import { ARCHETYPES } from './archetypes';
+import { BodyGrid } from './body-grid';
 import {
   CRIT_CHANCE,
   CRIT_MULTIPLIER,
+  PROJECTILE_CONDENSE_FROM,
   PROJECTILE_HIT_RADIUS,
   VIF_ARGENT_HIT_RADIUS_BONUS,
 } from './constants';
@@ -26,6 +28,7 @@ import {
   SPIRAL_RAD_PER_TICK,
   type Weapon,
 } from './weapons';
+import { type Ground, shotStop } from './worldmap';
 import type { ZoneField } from './zones';
 
 /**
@@ -74,6 +77,12 @@ const HIT_R2_BY_ARCHETYPE = Float32Array.from(ARCHETYPES, (a) => {
   const r = PROJECTILE_HIT_RADIUS * a.hitScale;
   return r * r;
 });
+
+/**
+ * Le plus grand rayon range dans la grille ; au-dessus (boss), le corps est
+ * teste contre chaque tir. Le bonus de Vif-argent s'y ajoute a la recherche.
+ */
+const GRID_BODY_RADIUS = 2 * PROJECTILE_HIT_RADIUS;
 
 /** La meme table, majoree du bonus de Vif-argent : la borne du pre-filtre. */
 const WIDE_R2_BY_ARCHETYPE = Float32Array.from(ARCHETYPES, (a) => {
@@ -222,6 +231,8 @@ export class Projectiles {
   readonly #fragments: Uint8Array;
   /** Echelle gagnee par seconde de vol — recopie de `Weapon.growth`. */
   readonly #growth: Float32Array;
+  /** Sauts de Foudre en plus — recopie de `Weapon.chain`. */
+  readonly #chain: Uint8Array;
   /** Vitesse de base (px/s) : celle du boomerang a l'aller, de la ligne du sinus, du guidage. */
   readonly #speed: Float32Array;
   /**
@@ -250,6 +261,17 @@ export class Projectiles {
 
   #count = 0;
 
+  /**
+   * Le relief qui arrete les tirs (les memes `walls` que la horde), ou `null`.
+   * Pose par `Room` et `GameClient` quand la carte est connue. L'orbite tourne
+   * autour de son tireur et le mortier vole en cloche : aucun des deux ne bute.
+   */
+  terrain: Ground | null = null;
+  readonly #stop = { x: 0, y: 0 };
+  /** La horde rangee par case, au pas courant : voir `#gather`. */
+  readonly #grid = new BodyGrid();
+  #gridReady = false;
+
   constructor(readonly capacity: number) {
     this.x = new Float32Array(capacity);
     this.y = new Float32Array(capacity);
@@ -274,6 +296,7 @@ export class Projectiles {
     this.#motion = new Uint8Array(capacity);
     this.#fragments = new Uint8Array(capacity);
     this.#growth = new Float32Array(capacity);
+    this.#chain = new Uint8Array(capacity);
     this.#speed = new Float32Array(capacity);
     this.#angle = new Float32Array(capacity);
     this.#ox = new Float32Array(capacity);
@@ -381,7 +404,9 @@ export class Projectiles {
     crit: Crit = BASE_CRIT,
   ): void {
     let baseAngle = angleVise;
-    const n = count;
+    // Une salve condensee tire moins de projectiles, chacun plus fort.
+    const n = this.#condensed(count);
+    const portes = (damage * count) / n;
     const room = this.capacity - this.#count;
     const toFire = Math.min(n, room);
     // Rend visible une troncature silencieuse : une salve qui ne part pas est
@@ -432,12 +457,13 @@ export class Projectiles {
       this.#motion[slot] = motion;
       this.#fragments[slot] = weapon.fragments ?? 0;
       this.#growth[slot] = weapon.growth ?? 0;
+      this.#chain[slot] = weapon.chain ?? 0;
       this.#age[slot] = 0;
       this.#ringId.fill(-1, slot * REHIT_RING, (slot + 1) * REHIT_RING);
       this.#ringNext[slot] = 0;
       this.#vx[slot] = Math.cos(angle) * weapon.projectileSpeed;
       this.#vy[slot] = Math.sin(angle) * weapon.projectileSpeed;
-      this.#damage[slot] = damage;
+      this.#damage[slot] = portes;
       this.#element[slot] = weapon.element;
       this.#by[slot] = by;
       this.#blastRadius[slot] = weapon.blastRadius;
@@ -458,6 +484,20 @@ export class Projectiles {
     }
 
     this.#count += toFire;
+  }
+
+  /**
+   * Combien de projectiles posent une gerbe de `n` : `n`, tant que le reservoir
+   * est loin d'etre plein. Au-dela de `PROJECTILE_CONDENSE_FROM`, la gerbe se
+   * resserre a mesure que la place manque, et l'appelant reporte ses degats sur
+   * ceux qui partent : aucun degat paye ne se perd.
+   */
+  #condensed(n: number): number {
+    if (this.#count < PROJECTILE_CONDENSE_FROM) {
+      return n;
+    }
+    const libre = (this.capacity - this.#count) / (this.capacity - PROJECTILE_CONDENSE_FROM);
+    return Math.max(1, Math.floor(n * libre));
   }
 
   /**
@@ -505,6 +545,11 @@ export class Projectiles {
   /** Fraction de l'impact rendue en poison — voir `#venom`. */
   venomAt(slot: number): number {
     return this.#venom[slot] ?? 0;
+  }
+
+  /** Sauts de Foudre en plus de `CHAIN_JUMPS` — voir `#chain`. */
+  chainAt(slot: number): number {
+    return this.#chain[slot] ?? 0;
   }
 
   /**
@@ -591,6 +636,7 @@ export class Projectiles {
    * point d'emission.
    */
   step(dt: number, onExpire?: (slot: number) => void, horde?: Horde, anchor?: Anchor): void {
+    this.#gridReady = false;
     for (let i = 0; i < this.#count; i++) {
       const motion = this.#motion[i] ?? MOTION.droit;
       // Le guidage tourne la vitesse AVANT le pas — sans horde (tests, bancs
@@ -629,6 +675,14 @@ export class Projectiles {
           this.#vy[i] = ((this.y[i] ?? 0) - py) / dt;
         }
       }
+      if (
+        this.terrain &&
+        motion !== MOTION.orbite &&
+        motion !== MOTION.mortier &&
+        shotStop(this.terrain, px, py, this.x[i] ?? 0, this.y[i] ?? 0, this.#stop)
+      ) {
+        this.#hitCliff(i, motion, age);
+      }
       this.#age[i] = age + 1;
       // La croissance agrandit `#scale`, donc la touche ET le dessin.
       this.#scale[i] = (this.#scale[i] ?? 1) + (this.#growth[i] ?? 0) * dt;
@@ -650,6 +704,20 @@ export class Projectiles {
         this.#consume(i, -1);
       }
     }
+  }
+
+  /**
+   * Un tir bute sur une falaise : il reste au pied de la paroi. Le boomerang
+   * repart aussitot vers son tireur ; tout autre tir vit encore UN pas, pour
+   * que `collide` teste le bout de chemin qu'il vient de faire, puis s'eteint
+   * comme en fin de course (`onExpire` : une grenade saute contre le mur).
+   */
+  #hitCliff(i: number, motion: number, age: number): void {
+    this.x[i] = this.#stop.x;
+    this.y[i] = this.#stop.y;
+    const left = this.#ticksRemaining[i] ?? 0;
+    const outbound = motion === MOTION.boomerang && age * 2 < age + left;
+    this.#ticksRemaining[i] = Math.min(left, outbound ? age + 1 : 2);
   }
 
   /** Tourne autour de l'ancre (ou du point d'emission), sur un rayon qui respire. */
@@ -749,6 +817,7 @@ export class Projectiles {
     tick?: number,
   ): void {
     const defaultR2 = PROJECTILE_HIT_RADIUS * PROJECTILE_HIT_RADIUS;
+    this.#gridReady = false;
 
     for (let i = this.#count - 1; i >= 0; i--) {
       const motion = this.#motion[i] ?? MOTION.droit;
@@ -770,7 +839,16 @@ export class Projectiles {
       // Ce que le calibre ajoute au rayon de touche, en pixels. Zero pour
       // presque tous : la boucle garde alors ses tables telles quelles.
       const extra = PROJECTILE_HIT_RADIUS * ((this.#scale[i] ?? 1) - 1);
-      for (let e = 0; e < horde.count; e++) {
+      const reach = GRID_BODY_RADIUS + VIF_ARGENT_HIT_RADIUS_BONUS + Math.max(0, extra);
+      const near = this.#gather(
+        horde,
+        Math.min(ax, bx) - reach,
+        Math.min(ay, by) - reach,
+        Math.max(ax, bx) + reach,
+        Math.max(ay, by) + reach,
+      );
+      for (let k = 0; k < near; k++) {
+        const e = this.#grid.found[k] ?? 0;
         const ex = horde.x[e] ?? 0;
         const ey = horde.y[e] ?? 0;
         const d2 = distanceToSegmentSquared(ex, ey, ax, ay, bx, by);
@@ -864,6 +942,15 @@ export class Projectiles {
     }
   }
 
+  /** Les ennemis proches d'un rectangle, dans `#grid.found` — la horde ne bouge pas pendant un pas. */
+  #gather(horde: Horde, minX: number, minY: number, maxX: number, maxY: number): number {
+    if (!this.#gridReady) {
+      this.#grid.build(horde, HIT_R_BY_ARCHETYPE, GRID_BODY_RADIUS);
+      this.#gridReady = true;
+    }
+    return this.#grid.gather(minX, minY, maxX, maxY);
+  }
+
   /** `id` est-il dans l'anneau de `i`, touche il y a moins de `REHIT_TICKS` pas ? */
   #recentlyHit(i: number, id: number): boolean {
     const age = this.#age[i] ?? 0;
@@ -887,11 +974,13 @@ export class Projectiles {
    * eclat. Ils ne retouchent pas `hitId`, que le parent vient de frapper.
    */
   #consume(i: number, hitId: number): void {
-    const n = this.#fragments[i] ?? 0;
-    if (n === 0) {
+    const eclats = this.#fragments[i] ?? 0;
+    if (eclats === 0) {
       this.#removeAt(i);
       return;
     }
+    const n = this.#condensed(eclats);
+    const part = (FRAGMENT_DAMAGE_RATIO * eclats) / n;
     const extra = Math.min(n - 1, this.capacity - this.#count);
     this.truncatedProjectiles += n - 1 - extra;
     const heading = this.headingAt(i);
@@ -908,7 +997,7 @@ export class Projectiles {
       this.#angle[slot] = a;
       this.#prevX[slot] = this.x[slot] ?? 0;
       this.#prevY[slot] = this.y[slot] ?? 0;
-      this.#damage[slot] = (this.#damage[slot] ?? 0) * FRAGMENT_DAMAGE_RATIO;
+      this.#damage[slot] = (this.#damage[slot] ?? 0) * part;
       this.#scale[slot] = (this.#scale[slot] ?? 1) * FRAGMENT_SCALE_RATIO;
       this.#blastRadius[slot] = 0;
       this.#fragments[slot] = 0;
@@ -935,11 +1024,13 @@ export class Projectiles {
     const y = this.y[i] ?? 0;
     let best = -1;
     let bestD2 = range * range;
-    for (let e = 0; e < horde.count; e++) {
+    const near = this.#gather(horde, x - range, y - range, x + range, y + range);
+    for (let k = 0; k < near; k++) {
+      const e = this.#grid.found[k] ?? 0;
       const dx = (horde.x[e] ?? 0) - x;
       const dy = (horde.y[e] ?? 0) - y;
       const d2 = dx * dx + dy * dy;
-      if (d2 < bestD2 && horde.entityIdAt(e) !== exclude) {
+      if ((d2 < bestD2 || (d2 === bestD2 && e < best)) && horde.entityIdAt(e) !== exclude) {
         bestD2 = d2;
         best = e;
       }
@@ -1025,6 +1116,7 @@ export class Projectiles {
     this.#motion[to] = this.#motion[from] ?? 0;
     this.#fragments[to] = this.#fragments[from] ?? 0;
     this.#growth[to] = this.#growth[from] ?? 0;
+    this.#chain[to] = this.#chain[from] ?? 0;
     this.#speed[to] = this.#speed[from] ?? 0;
     this.#angle[to] = this.#angle[from] ?? 0;
     this.#ox[to] = this.#ox[from] ?? 0;

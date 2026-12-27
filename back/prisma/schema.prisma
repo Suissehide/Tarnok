@@ -21,6 +21,7 @@ model Account {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   purchases Purchase[]
+  stats     AccountStats?
 }
 
 /// Un article achete par un compte. `level` ne vaut autre chose que 1 que pour
@@ -36,4 +37,29 @@ model Purchase {
   /// ⚠️ La cle composite interdit STRUCTURELLEMENT le doublon : deux achats
   /// concurrents du meme article ne creent pas deux lignes.
   @@id([accountId, itemId])
+}
+
+/// Les records et les totaux d'un compte ; les defis s'en deduisent (voir
+/// `shared/challenges.ts`, dont `AccountStats` porte les memes noms).
+///
+/// Une table a part, pas des colonnes d'`Account` : tant que sa migration
+/// n'est pas appliquee, seuls les records manquent, le jeu tourne.
+model AccountStats {
+  accountId   String  @id
+  runs        Int     @default(0)
+  extractions Int     @default(0)
+  kills       Int     @default(0)
+  bestTicks   Int     @default(0)
+  bestLevel   Int     @default(0)
+  bestKills   Int     @default(0)
+  bestBosses  Int     @default(0)
+  /// BigInt pour la meme raison qu'`Account.gold` : la cagnotte est un u32.
+  bestGold    BigInt  @default(0)
+  bestPairs   Int     @default(0)
+  bestShared  Int     @default(0)
+  bestStays   Int     @default(0)
+  bestTeam    Int     @default(0)
+  classes     Int     @default(0)
+
+  account     Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }

@@ -1,14 +1,15 @@
-import { classOf, type VerbKind } from '@shared/classes';
+import { ABILITY_COOLDOWN_TICKS } from '@shared/abilities';
+import { classOf } from '@shared/classes';
 import { SYNERGY_MAX, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
 import { EVENT_KIND } from '@shared/evenements';
 import type { Loadout } from '@shared/loadout';
-import { PASSIVES, type PassiveKind } from '@shared/passives';
+import { PASSIVES, type Passive } from '@shared/passives';
 import { weaponOf } from '@shared/weapons';
 
 import type { EventView } from '../net/client';
 import { formatTimer, type HudInfo } from '../render/stage';
 import { elementBadge, elementLabel } from './element-icons';
-import { avatar, bonusIcon, ICON_WEAPON, icon, slot } from './icons';
+import { avatar, iconImg, item, passiveIcon, shapeSvg, verbIcon, weaponIcon } from './icons';
 import { formatGold } from './portal';
 
 /**
@@ -37,7 +38,7 @@ export function synergyRatio(synergy: number): number {
  * avec la reaction ; une barre qui glisse de trois pixels, non.
  */
 export function paintSynergy(fill: HTMLElement, label: HTMLElement, synergy: number): void {
-  // `--v` : la jauge du kit (`.bar__fill`) en tire sa largeur, retraits compris.
+  // `--v` : la jauge (`.jau`) en tire sa largeur.
   fill.style.setProperty('--v', `${synergyRatio(synergy)}`);
   label.textContent = `${synergy} / ${SYNERGY_MAX}`;
 }
@@ -50,8 +51,8 @@ export function paintSynergy(fill: HTMLElement, label: HTMLElement, synergy: num
 export interface PassiveRow {
   /** L'etiquette affichee (`Passive.label`, accentuee) — jamais l'identifiant `Passive.name`. */
   name: string;
-  /** La cle de bonus du passif : c'est elle qui choisit l'icone (`ui/icons.ts`). */
-  kind: PassiveKind;
+  /** La carte elle-meme : c'est elle qui choisit l'icone (`ui/icons.ts`). */
+  passive: Passive;
   stacks: number;
 }
 
@@ -89,6 +90,8 @@ export interface HudSource {
   readonly eventBanner?: string | null;
   /** L'evenement en cours (etape 14), ou `null`. Absent : rien. */
   readonly event?: EventView | null;
+  /** Les joueurs a terre, et ou en est leur releve. Absent : personne. */
+  readonly downed?: ReadonlyMap<number, { progress: number }>;
   /** Les cartes de l'etalage en cours : non vide, les bandeaux se taisent. Absent : vide. */
   readonly draftCards?: readonly unknown[];
   loadoutOf(playerId: number): Loadout;
@@ -112,54 +115,139 @@ export function passiveRows(source: HudSource): PassiveRow[] {
   for (const passive of PASSIVES) {
     const stacks = loadout.stacksOf(passive.id);
     if (stacks > 0) {
-      rows.push({ name: passive.label, kind: passive.kind, stacks });
+      rows.push({ name: passive.label, passive, stacks });
     }
   }
   return rows;
 }
 
 /**
- * Peint les emplacements de passifs : exactement un cadre par passif POSSEDE
- * (les passifs n'ont pas de borne, donc pas de cadre vide), avec son icone et
- * son compte d'empilements — meme a un seul exemplaire : « 1 » puis « 2 » dit
+ * Peint les bonus, dans le menu Echap : une icone par passif POSSEDE et son
+ * compte d'empilements — meme a un seul exemplaire : « 1 » puis « 2 » dit
  * qu'on vient d'empiler. Nom et compte complets dans le `title`.
  */
 export function paintPassives(list: HTMLElement, rows: readonly PassiveRow[]): void {
-  const cells = rows.map((row) =>
-    slot('hud-passive', {
-      src: bonusIcon(row.kind),
-      count: row.stacks,
-      title: `${row.name} ×${row.stacks}`,
-    }),
+  repaint(list, rows.map((r) => `${r.name}${r.stacks}`).join(), () =>
+    rows.map((row) =>
+      item(
+        'hud-passive',
+        { src: passiveIcon(row.passive), count: row.stacks, title: `${row.name} ×${row.stacks}` },
+        64,
+      ),
+    ),
   );
-  list.replaceChildren(...cells);
+}
+
+/** Remplace le contenu de `root` quand `key` change, et seulement alors : le HUD se peint a chaque image. */
+function repaint(root: HTMLElement, key: string, build: () => Node[]): void {
+  if (root.dataset.key !== key) {
+    root.dataset.key = key;
+    root.replaceChildren(...build());
+  }
 }
 
 /**
- * Peint les `WEAPON_SLOTS` emplacements d'armes : celles du `Loadout` dans
- * l'ordre du draft, chacune avec l'icone de son element, puis des cadres
- * vides.
+ * Peint les armes tenues, dans l'ordre du draft : leur silhouette et leur
+ * nombre d'exemplaires, sans case ni emplacement vide — en combat, rien ne se
+ * pose derriere. `free` : montre aussi les places libres (menu Echap, etal).
  */
-export function paintWeapons(list: HTMLElement, loadout: Loadout | null): void {
+export function paintWeapons(
+  list: HTMLElement,
+  loadout: Loadout | null,
+  size = 60,
+  free = false,
+): void {
   const ids = loadout ? [...loadout.weaponIds] : [];
-  const cells = ids.map((id) =>
-    slot(
-      '',
-      {
-        src: ICON_WEAPON,
-        count: loadout?.stacksOfWeapon(id) ?? 0,
-        title: `${weaponOf(id).name} — ${elementLabel(weaponOf(id).element)}`,
-      },
-      'paperx',
-    ),
+  const key = `${size}:${ids.map((id) => `${id}x${loadout?.stacksOfWeapon(id)}`).join()}`;
+  repaint(list, key, () => {
+    const cells = ids.map((id) => {
+      const cell = item(
+        'arme-tenue',
+        {
+          src: weaponIcon(id),
+          count: loadout?.stacksOfWeapon(id) ?? 0,
+          title: `${weaponOf(id).name} — ${elementLabel(weaponOf(id).element)}`,
+        },
+        size,
+      );
+      if (free) {
+        cell.append(elementBadge(weaponOf(id).element, 30));
+      }
+      return cell;
+    });
+    while (free && cells.length < WEAPON_SLOTS) {
+      const vide = document.createElement('span');
+      vide.className = 'case vide';
+      cells.push(vide);
+    }
+    return cells;
+  });
+}
+
+/** Un allie, tel que sa plaque le montre. */
+export interface AllyView {
+  id: number;
+  classId: number;
+  name: string;
+  hp: number;
+  maxHp: number;
+  /** Les elements de ses armes, sans le neutre. */
+  elements: readonly number[];
+}
+
+/** Sous cette part de ses PV, un joueur est en danger : jauge qui bat, « ! », bord rouge. */
+export const DANGER_RATIO = 0.3;
+
+/**
+ * Peint les plaques des allies, en haut a gauche : forme et couleur du joueur,
+ * ses elements, sa vie. ⚠️ La structure ne se refait que si l'equipe change ;
+ * la jauge, elle, bouge a chaque image.
+ */
+export function paintAllies(root: HTMLElement, allies: readonly AllyView[]): void {
+  const key = allies
+    .map((a) => `${a.id}/${a.classId}/${a.name}/${a.elements.join('')}/${a.hp <= 0}`)
+    .join();
+  repaint(root, key, () =>
+    allies.map((a) => {
+      const plq = document.createElement('div');
+      plq.className = a.hp <= 0 ? 'plq ko' : 'plq';
+      const img = document.createElement('img');
+      img.src = avatar(a.id, a.classId);
+      img.alt = '';
+      const body = document.createElement('div');
+      const nom = document.createElement('div');
+      nom.className = 'nom ol';
+      nom.innerHTML = shapeSvg(a.id, 20);
+      nom.append(a.name, ...a.elements.map((e) => iconImg(`el-${e}`, 24, elementLabel(e))));
+      body.append(nom);
+      if (a.hp <= 0) {
+        const mort = document.createElement('div');
+        mort.className = 'ol';
+        mort.textContent = 'À terre';
+        body.append(mort);
+      } else {
+        const jau = document.createElement('div');
+        jau.className = 'jau s';
+        jau.append(document.createElement('i'));
+        const alerte = document.createElement('b');
+        alerte.className = 'alerte num hidden';
+        alerte.textContent = '!';
+        alerte.title = 'Santé basse';
+        body.append(jau);
+        plq.append(alerte);
+      }
+      plq.append(img, body);
+      return plq;
+    }),
   );
-  for (const [i, id] of ids.entries()) {
-    cells[i]?.append(elementBadge(weaponOf(id).element, 22));
+  for (const [i, a] of allies.entries()) {
+    const plq = root.children[i];
+    const ratio = Math.min(1, Math.max(0, a.hp / Math.max(1, a.maxHp)));
+    const jau = plq?.querySelector<HTMLElement>('.jau');
+    jau?.style.setProperty('--v', `${ratio}`);
+    jau?.classList.toggle('vert', ratio >= DANGER_RATIO);
+    plq?.querySelector('.alerte')?.classList.toggle('hidden', ratio >= DANGER_RATIO);
   }
-  while (cells.length < WEAPON_SLOTS) {
-    cells.push(slot('', null, 'paperx'));
-  }
-  list.replaceChildren(...cells);
 }
 
 /**
@@ -192,12 +280,17 @@ export interface HudElements {
   freeze: HTMLElement;
   /** Le bandeau du porteur de coffre. Optionnel : les anciens HUD de test n'en ont pas. */
   porteur?: HTMLElement;
+  /** Ce qu'un joueur a terre peut faire. Optionnel, comme `porteur`. */
+  fantome?: HTMLElement;
   /** Le bandeau passager d'un evenement (etape 14). Optionnel, comme `porteur`. */
   evenement?: HTMLElement;
   /** L'etat d'un evenement en cours (etape 14). Optionnel. */
   evenementEtat?: HTMLElement;
-  /** Les emplacements de passifs. */
+  /** Les bonus portes, dans le menu Echap. */
   passiveList: HTMLElement;
+  /** Le bord rouge de l'ecran, et le bloc du bas : tous deux battent en danger. Optionnels. */
+  danger?: HTMLElement;
+  bottom?: HTMLElement;
 }
 
 /**
@@ -258,7 +351,11 @@ export function paintHud(
   source: HudSource,
 ): void {
   const maxHp = Math.max(1, source.localMaxHp);
-  el.hp.textContent = `${Math.ceil(info.hp)} / ${maxHp}`;
+  const bas = info.hp > 0 && info.hp / maxHp < DANGER_RATIO;
+  // Le mot « Danger » en plus du rouge : la couleur seule ne dit rien a tout le monde.
+  el.hp.textContent = `${bas ? 'Danger : ' : ''}${Math.ceil(info.hp)} / ${maxHp}`;
+  el.danger?.classList.toggle('hidden', !bas);
+  el.bottom?.classList.toggle('bas', bas);
   el.hpFill.style.setProperty('--v', `${Math.min(1, Math.max(0, info.hp / maxHp))}`);
   // La reserve de bouclier (Transcendance), posee par-dessus les PV.
   //
@@ -292,7 +389,9 @@ export function paintHud(
   paintWeapons(el.weapons, id === null ? null : source.loadoutOf(id));
   // Seule indication du gel avant l'etalage de cartes : sans elle, la pause
   // se lit comme un plantage.
-  el.freeze.classList.toggle('hidden', !info.frozen);
+  // L'etal ouvert le dit deja, en plus grand.
+  const etalage = (source.draftCards?.length ?? 0) > 0;
+  el.freeze.classList.toggle('hidden', !info.frozen || etalage);
   // Etape 11 : un coffre gele comme un niveau, mais il le dit. Etape 17 : le
   // portail aussi, et il passe AVANT — `draftIsChest` garde la valeur du
   // dernier etalage.
@@ -303,10 +402,16 @@ export function paintHud(
       : source.draftIsEvent
         ? 'Événement — pause…'
         : 'Niveau supérieur — pause…';
-  // Pendant un etalage, les bandeaux se taisent : le voile (0,15) les
-  // laisserait lire entre les cartes.
-  const etalage = (source.draftCards?.length ?? 0) > 0;
+  // Pendant un etalage, les bandeaux se taisent aussi : le voile les
+  // laisserait lire entre les objets.
   el.porteur?.classList.toggle('hidden', etalage || source.porteurBannerOn !== true);
+  const tombe = id === null ? undefined : source.downed?.get(id);
+  if (el.fantome) {
+    el.fantome.classList.toggle('hidden', etalage || tombe === undefined);
+    el.fantome.textContent = tombe?.progress
+      ? `On te relève… ${Math.round(tombe.progress * 100)} %`
+      : 'Tu es un fantôme : ramasse l’XP, un allié peut te relever sur ta tombe';
+  }
   // Etape 14 : le bandeau passager, puis l'etat tant qu'un evenement court.
   const banniere = source.eventBanner ?? null;
   if (el.evenement) {
@@ -319,14 +424,6 @@ export function paintHud(
     el.evenementEtat.textContent = ev ? eventStatusText(ev) : '';
   }
 }
-
-/** L'icone du verbe de chaque classe : un choix d'affichage, comme `BONUS_ICONS`. */
-const VERB_ICONS: Readonly<Record<VerbKind, number>> = {
-  amorce: 7,
-  rempart: 6,
-  appat: 4,
-  relais: 8,
-};
 
 /** La case du verbe, cherchee une fois par `main.ts`. */
 export interface AbilityElements {
@@ -356,12 +453,17 @@ export function paintAbility(
   if (!classe) {
     return;
   }
-  const src = icon(VERB_ICONS[classe.verb]);
+  const src = verbIcon(classe.verb);
   if (el.icon.getAttribute('src') !== src) {
     el.icon.src = src;
   }
   el.name.textContent = classe.label;
   const pret = cooldownTicks <= 0;
   el.box.dataset.ready = pret ? 'true' : 'false';
+  // L'aiguille balaie la part de recharge qui reste.
+  el.box.style.setProperty(
+    '--p',
+    `${Math.min(1, cooldownTicks / ABILITY_COOLDOWN_TICKS[classe.verb])}`,
+  );
   el.cooldown.textContent = pret ? '' : `${Math.ceil(cooldownTicks / TICK_HZ)}`;
 }

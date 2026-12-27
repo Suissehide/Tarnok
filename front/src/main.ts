@@ -1,3 +1,5 @@
+import { chargeWindsUpAt } from '@shared/boss';
+import type { AccountStats } from '@shared/challenges';
 import { classOf } from '@shared/classes';
 import { CLOSE_CODES, type LobbyMessage, NO_WEAPON } from '@shared/protocol';
 import { bonusesOf } from '@shared/shop';
@@ -6,7 +8,7 @@ import { weaponOf } from '@shared/weapons';
 import { Keyboard } from './input/keyboard';
 import { Mouse } from './input/mouse';
 import { PingWheel } from './input/ping-wheel';
-import { acheter, fetchCompte, tokenBytes, tokenText } from './net/account';
+import { acheter, fetchCompte, fetchStats, tokenBytes, tokenText } from './net/account';
 import { type ConnectionStatus, GameClient, type InputAxes, type RenderState } from './net/client';
 import {
   DEFINITIVE_CLOSE_CODES,
@@ -14,6 +16,7 @@ import {
   REJOIN_RETRY_MS,
   readRejoin,
   readReplay,
+  rejoinDeadline,
   rememberRejoin,
   shouldRejoin,
   writeReplay,
@@ -23,25 +26,31 @@ import { livePings } from './render/ping-renderer';
 import { unitSheets } from './render/player-renderer';
 import { formatTimer, hudInfo, Stage } from './render/stage';
 import { preloadSheets, terrainSheets } from './render/terrain-renderer';
-import '@fontsource/metamorphous';
+import '@fontsource/grenze-gotisch/500.css';
+import '@fontsource/grenze-gotisch/600.css';
+import '@fontsource/grenze-gotisch/800.css';
 import '@fontsource/jersey-15';
-import '@fontsource/alegreya-sans/400.css';
+import '@fontsource/alegreya-sans/500.css';
 import '@fontsource/alegreya-sans/700.css';
-import '@fontsource/space-mono';
+import '@fontsource/alegreya-sans/800.css';
 import './styles/main.css';
 
 import { AudioEngine, type CueSnapshot, cuesBetween } from './audio/audio';
-import { renderCombos } from './ui/combos';
+import { paintNews, renderChallenges, runNews } from './ui/challenges';
+import { COMBO_IDS, renderCombos } from './ui/combos';
 import { API_URL, ASSETS_BASE, gameSocketUrl } from './ui/config';
 import { DraftScreen } from './ui/draft';
 import { wireGuide } from './ui/guide';
+import { wireHold } from './ui/hold';
 import {
   type AbilityElements,
   type HudElements,
   paintAbility,
+  paintAllies,
   paintHud,
   paintWeapons,
 } from './ui/hud';
+import { iconUrl, unitSprite } from './ui/icons';
 import {
   easeBar,
   funnyLine,
@@ -54,11 +63,22 @@ import {
 import { Minimap, minimapEnemies, minimapPorteur } from './ui/minimap';
 import { wireOptions } from './ui/options';
 import { formatGold, PortalScreen, portalKeyChoice } from './ui/portal';
-import { type RoomStep, renderRoom } from './ui/room';
-import { loadName, loadPick, loadSettings, saveName, savePick, saveSettings } from './ui/settings';
+import { lobbyTeam, playerName, type RoomStep, renderRoom } from './ui/room';
+import { paintScene, type SceneName } from './ui/scenes';
+import {
+  applySettings,
+  loadName,
+  loadPick,
+  loadSettings,
+  saveName,
+  savePick,
+  saveSettings,
+} from './ui/settings';
 import { type EtatBoutique, messageAchat, renderShop } from './ui/shop';
 import { applySkin } from './ui/skin';
 import { paintSummary, type SummaryElements, summaryTone } from './ui/summary';
+import { freshReaction, paintWheel, teamOf } from './ui/team-wheel';
+import { coveredCombos, type Team, wheelSvg } from './ui/wheel';
 
 /**
  * Le DEMARRAGE, et rien d'autre : recherches DOM, `await stage.init()`,
@@ -95,6 +115,24 @@ function toggleCombos(): void {
 // Sans attendre : les menus s'affichent d'abord en cadres unis, puis
 // s'habillent d'un bloc (voir `ui/skin.ts`).
 void applySkin();
+for (const img of document.querySelectorAll<HTMLImageElement>('img[data-icon]')) {
+  img.src = iconUrl(img.dataset.icon ?? '');
+}
+for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-scene]')) {
+  void paintScene(canvas, canvas.dataset.scene as SceneName);
+}
+// Les quatre chevaliers attendent sur l'ile du menu : `[joueur, classe, x, y]`.
+for (const [player, classId, x, y] of [
+  [2, 1, 1290, 440],
+  [1, 0, 1130, 520],
+  [4, 3, 1440, 590],
+  [3, 2, 1000, 640],
+] as const) {
+  const unit = unitSprite(player, classId);
+  unit.style.left = `${x}px`;
+  unit.style.top = `${y}px`;
+  el('menu-units').append(unit);
+}
 
 // Le canevas des ecrans fait 1920 x 1080 (maquette) : on le met a l'echelle
 // uniformement plutot que de reflower, comme le demande le README de la maquette.
@@ -108,6 +146,7 @@ window.addEventListener('resize', fitCanvas);
 const lobby = el('lobby');
 const room = el('room');
 const pause = el('pause');
+const rejoinScreen = el('rejoin');
 const hud = el('hud');
 const hudCode = el('hud-code');
 const hudStatus = el('hud-status');
@@ -128,6 +167,7 @@ const shopGold = el('shop-gold');
 const shopError = el('shop-error');
 const shopRoot = el('shop');
 const shopScreen = el('shop-screen');
+const challengesScreen = el('challenges-screen');
 
 /** Le solde du compte, partout ou il s'affiche (menu et boutique). */
 const paintAccountGold = (texte: string): void => {
@@ -144,6 +184,7 @@ el<HTMLButtonElement>('open-shop').addEventListener('click', () => {
 // Les options (maquette 07) : gardees dans ce navigateur, appliquees au
 // depart de chaque partie.
 let settings = loadSettings();
+applySettings(settings);
 // Le son : synthetise (`audio/audio.ts`), reveille au premier geste du joueur
 // — les navigateurs refusent de jouer avant. La musique du menu d'abord.
 const audio = new AudioEngine(settings);
@@ -164,45 +205,68 @@ const options = wireOptions(
   (draft) => {
     settings = draft;
     audio.setVolumes(draft);
+    applySettings(draft);
+    stage.comfort = draft;
     el('options-status').textContent = saveSettings(draft)
       ? 'Options enregistrées.'
       : 'Options appliquées pour cette session (stockage indisponible).';
   },
   () => {
     optionsScreen.classList.add('hidden');
-    lobby.classList.remove('hidden');
+    backToCaller();
   },
-  // Les volumes s'entendent pendant qu'on les regle.
-  (draft) => audio.setVolumes(draft),
+  // Les volumes s'entendent, la taille et la marge se voient pendant qu'on les regle.
+  (draft) => {
+    audio.setVolumes(draft);
+    applySettings(draft);
+  },
 );
-el<HTMLButtonElement>('open-options').addEventListener('click', () => {
+const openOptions = (): void => {
   el('options-status').textContent = '';
   options.open();
   lobby.classList.add('hidden');
   optionsScreen.classList.remove('hidden');
-});
+};
+el<HTMLButtonElement>('open-options').addEventListener('click', openOptions);
 el<HTMLButtonElement>('close-shop').addEventListener('click', () => {
   shopScreen.classList.add('hidden');
+  lobby.classList.remove('hidden');
+});
+
+el<HTMLButtonElement>('open-challenges').addEventListener('click', () => {
+  lobby.classList.add('hidden');
+  challengesScreen.classList.remove('hidden');
+});
+el<HTMLButtonElement>('close-challenges').addEventListener('click', () => {
+  challengesScreen.classList.add('hidden');
   lobby.classList.remove('hidden');
 });
 
 // Le Guide (maquette 18) : peint une fois, son contenu ne depend d'aucune partie.
 const guideScreen = el('guide-screen');
 wireGuide(guideScreen);
-el<HTMLButtonElement>('open-guide').addEventListener('click', () => {
+const openGuide = (): void => {
   lobby.classList.add('hidden');
   guideScreen.classList.remove('hidden');
-});
+};
+el<HTMLButtonElement>('open-guide').addEventListener('click', openGuide);
 el<HTMLButtonElement>('guide-back').addEventListener('click', () => {
   guideScreen.classList.add('hidden');
-  lobby.classList.remove('hidden');
+  backToCaller();
 });
+/** Les options et le guide s'ouvrent du menu comme du menu Echap : on rend la main au bon. */
+function backToCaller(): void {
+  if (hud.classList.contains('hidden')) {
+    lobby.classList.remove('hidden');
+  }
+}
 // Echap ferme l'ecran de menu ouvert (options, guide, boutique), comme son
 // bouton « Retour » ; en jeu, le menu de pause a sa propre gestion plus bas.
 const MENU_BACKS: readonly [HTMLElement, string][] = [
   [optionsScreen, 'options-back'],
   [guideScreen, 'guide-back'],
   [shopScreen, 'close-shop'],
+  [challengesScreen, 'close-challenges'],
 ];
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') {
@@ -210,6 +274,8 @@ window.addEventListener('keydown', (e) => {
   }
   for (const [screen, back] of MENU_BACKS) {
     if (!screen.classList.contains('hidden')) {
+      // Pas le menu Echap derriere : une touche, un ecran ferme.
+      e.stopImmediatePropagation();
       el<HTMLButtonElement>(back).click();
       return;
     }
@@ -235,25 +301,32 @@ const hudElements: HudElements = {
   gold: hudGold,
   freeze: hudFreeze,
   porteur: el('hud-porteur'),
+  fantome: el('hud-fantome'),
   evenement: el('hud-evenement'),
   evenementEtat: el('hud-evenement-etat'),
   passiveList: hudPassiveList,
+  danger: el('hud-danger'),
+  bottom: el('hud-bas'),
 };
 
 const summaryElements: SummaryElements = {
   root: summary,
   title: el('summary-title'),
-  portrait: el<HTMLImageElement>('summary-portrait'),
-  name: el('summary-name'),
   time: el('summary-time'),
   level: el('summary-level'),
   kills: el('summary-kills'),
   gold: el('summary-gold'),
   goldLabel: el('summary-gold-label'),
+  reactions: el('summary-reactions'),
+  scene: el<HTMLCanvasElement>('summary-scene'),
+  actors: el('summary-actors'),
+  players: el('summary-players'),
+  wheel: el('summary-wheel'),
 };
 
 const keyboard = new Keyboard();
 const stage = new Stage();
+stage.comfort = settings;
 try {
   await stage.init(el('stage'));
 } catch (cause) {
@@ -347,6 +420,12 @@ async function onBuy(texte: string, itemId: string): Promise<void> {
   }
 }
 
+/**
+ * Les records tels qu'ils etaient AVANT la partie de cette page (elle se
+ * recharge a chaque partie) : le bilan annonce ce qui a change depuis.
+ */
+let accountStats: Promise<AccountStats | null> = Promise.resolve(null);
+let accountText = '';
 let accountToken: Uint8Array | null = null;
 /**
  * Les achats de ce compte, tels que lus (ou rafraichis par un achat) au fil
@@ -356,13 +435,17 @@ let accountToken: Uint8Array | null = null;
  */
 let accountPurchases: Record<string, number> = {};
 try {
-  accountToken = tokenBytes(await chargeSolde());
+  accountText = await chargeSolde();
+  accountToken = tokenBytes(accountText);
+  // Sans attendre : la partie ne depend pas des records.
+  accountStats = fetchStats(API_URL, accountText);
 } catch (cause) {
   // Base injoignable au tout premier chargement (mint echoue) : pas de
   // jeton, mais l'ecran reste vivant plutot que de s'arreter en silence.
   // Le serveur refusera la socket (pas de HELLO) : voulu.
   errorLine.textContent = `Connexion impossible : ${(cause as Error).message}`;
 }
+void accountStats.then((stats) => renderChallenges(el('records'), el('challenges'), stats));
 
 el<HTMLButtonElement>('create').addEventListener('click', () => {
   void createRoom();
@@ -370,6 +453,17 @@ el<HTMLButtonElement>('create').addEventListener('click', () => {
 el<HTMLButtonElement>('join').addEventListener('click', () => {
   join(codeInput.value.trim().toUpperCase());
 });
+// Les quatre tuiles du code montrent ce que tape le champ, transparent, pose dessus.
+const codeTiles = codeInput.parentElement?.querySelectorAll('i') ?? [];
+const paintCode = (): void => {
+  for (const [i, tile] of [...codeTiles].entries()) {
+    tile.textContent = codeInput.value[i]?.toUpperCase() ?? '';
+    tile.dataset.on = `${document.activeElement === codeInput && i === Math.min(3, codeInput.value.length)}`;
+  }
+};
+for (const type of ['input', 'focus', 'blur'] as const) {
+  codeInput.addEventListener(type, paintCode);
+}
 codeInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     join(codeInput.value.trim().toUpperCase());
@@ -418,6 +512,8 @@ function join(code: string, rejoining = false, replaying = false): void {
     cooldown: el('hud-ability-cooldown'),
     name: el('hud-ability-name'),
   };
+  const alliesRoot = el('hud-allies');
+  const wheelElements = { wheel: el('hud-wheel'), name: el('hud-reaction') };
   let lastMinimap = 0;
   let lastKnownKey: string | null = null;
 
@@ -431,6 +527,7 @@ function join(code: string, rejoining = false, replaying = false): void {
     fill: el('loading-fill'),
   };
   el('loading-tip').textContent = tipFor(code);
+  const loadingWheel = el('loading-wheel');
   const loading: LoadingState = {
     launched: false,
     mapReady: false,
@@ -457,6 +554,9 @@ function join(code: string, rejoining = false, replaying = false): void {
       return;
     }
     loadingEl.root.classList.remove('hidden');
+    rejoinScreen.classList.add('hidden');
+    const team: Team = lastLobby ? lobbyTeam(lastLobby) : new Map();
+    loadingWheel.innerHTML = wheelSvg(620, team, { node: 100, pips: false, back: 0.5 });
     const depuis = performance.now();
     const tick = (): void => {
       // Le salon n'a jamais demarre (depart refuse, socket coupee) : on rend
@@ -565,10 +665,19 @@ function join(code: string, rejoining = false, replaying = false): void {
         summaryElements,
         result,
         summaryTone(client.portalDecision, client.portalGold, client.gold),
-        client.localId,
-        client.localClassId,
-        client.localId === null ? null : client.nameOf(client.localId),
+        client.roster.map(({ playerId, classId }) => ({
+          id: playerId,
+          classId,
+          name: client.nameOf(playerId),
+          loadout: client.loadoutOf(playerId),
+        })),
+        client.reactionTally,
       );
+      void Promise.all([accountStats, fetchStats(API_URL, accountText)]).then(([before, after]) => {
+        if (before && after) {
+          paintNews(el('summary-news'), runNews(before, after));
+        }
+      });
     },
     () => (paused ? { x: 0, y: 0 } : aimHeld()),
     // La carte n'existe qu'a partir du WELCOME (graine recue) : c'est l'instant
@@ -628,6 +737,9 @@ function join(code: string, rejoining = false, replaying = false): void {
     weapons: el('room-weapons'),
     start: el<HTMLButtonElement>('room-start'),
     hint: el('room-hint'),
+    wheel: el('room-wheel'),
+    combos: el('room-combos'),
+    missing: el('room-missing'),
   };
   // La classe d'abord, l'arme ensuite (`ui/room.ts`) : l'etape courante vit
   // ici, et l'ecran se repeint a chaque `LOBBY` comme a chaque changement d'etape.
@@ -682,7 +794,10 @@ function join(code: string, rejoining = false, replaying = false): void {
   });
   el<HTMLButtonElement>('room-leave').addEventListener('click', leave);
   el<HTMLButtonElement>('pause-resume').addEventListener('click', () => setPaused(false));
-  el<HTMLButtonElement>('pause-quit').addEventListener('click', leave);
+  // Les options et le guide passent au-dessus du menu Echap, le jeu continue dessous.
+  el<HTMLButtonElement>('pause-options').addEventListener('click', openOptions);
+  el<HTMLButtonElement>('pause-guide').addEventListener('click', openGuide);
+  wireHold(el<HTMLButtonElement>('pause-quit'), leave);
   window.addEventListener('keydown', (e) => {
     // En jeu seulement : ni en salle d'attente, ni sur le bilan.
     if (
@@ -781,23 +896,42 @@ function join(code: string, rejoining = false, replaying = false): void {
   room.classList.remove('hidden');
   el('room-code').textContent = code;
   const copy = el<HTMLButtonElement>('room-copy');
+  const copyFace = (texte: string): void => {
+    copy.firstElementChild?.replaceChildren(texte);
+  };
   copy.onclick = () => {
     void navigator.clipboard
       .writeText(code)
       .then(() => {
-        copy.textContent = 'Copié !';
+        copyFace('Copié !');
       })
       .catch(() => {
         // Presse-papiers refuse (page non securisee) : on montre le code a la place.
-        copy.textContent = code;
+        copyFace(code);
       })
       .finally(() => {
         window.setTimeout(() => {
-          copy.textContent = 'Copier le code';
+          copyFace('Copier');
         }, 1500);
       });
   };
-  roomElements.hint.textContent = rejoining ? 'Reconnexion…' : 'Connexion au salon…';
+  roomElements.hint.textContent = 'Connexion au salon…';
+  // Une reprise : la place est gardee, le compte a rebours le dit.
+  if (rejoining) {
+    rejoinScreen.classList.remove('hidden');
+    const until = rejoinDeadline(window.sessionStorage, Date.now());
+    const span = Math.max(1, until - Date.now());
+    const tick = window.setInterval(() => {
+      const left = Math.max(0, until - Date.now());
+      el('rejoin-fill').style.setProperty('--v', `${left / span}`);
+      el('rejoin-seconds').textContent = `${Math.ceil(left / 1000)} s`;
+      if (left === 0 || rejoinScreen.classList.contains('hidden')) {
+        window.clearInterval(tick);
+        rejoinScreen.classList.add('hidden');
+      }
+    }, 200);
+    el('rejoin-quit').addEventListener('click', leave);
+  }
   hudCode.textContent = code;
 
   /**
@@ -860,24 +994,42 @@ function join(code: string, rejoining = false, replaying = false): void {
           enemies: minimapEnemies(client.event, client.horde),
           boss: null,
           porteur: minimapPorteur(client.event, client.porteur),
+          graves: client.downed.values(),
           // `pingClock`, pas `hordeTick` : voir `GameClient#pingClock`.
           pings: livePings(client.pings, client.pingClock),
           blinkOn: Math.floor(now / 250) % 2 === 0,
         });
       }
-      // L'aide des combinaisons met en avant ce que l'equipe peut declencher :
-      // les elements de toutes les armes tenues. Repeinte seulement s'ils changent.
-      const known = new Set<number>();
-      for (const p of state.players) {
-        for (const w of client.loadoutOf(p.id).weaponIds) {
-          known.add(weaponOf(w).element);
-        }
-      }
+      // La roue et l'aide montrent ce que l'equipe peut declencher : les
+      // elements de toutes les armes tenues. Repeintes seulement s'ils
+      // changent, ou quand une reaction vient d'avoir lieu.
+      const team = teamOf(
+        state.players.map((p) => p.id),
+        (id) => client.loadoutOf(id).weaponIds,
+      );
+      paintWheel(wheelElements, team, freshReaction(client.lastReaction, now));
+      const known = new Set([...team.values()].flatMap((e) => [...e]));
       const knownKey = [...known].sort().join(',');
       if (knownKey !== lastKnownKey) {
         lastKnownKey = knownKey;
         renderCombos(el('hud-combos'), known);
+        el('hud-combos-count').textContent =
+          `${coveredCombos(team).length} sur ${COMBO_IDS.length}`;
+        el('hud-combos-wheel').innerHTML = wheelSvg(400, team, { node: 72, seal: 44, pips: false });
       }
+      paintAllies(
+        alliesRoot,
+        state.players
+          .filter((p) => p.id !== client.localId)
+          .map((p) => ({
+            id: p.id,
+            classId: client.classOf(p.id) ?? 0,
+            name: client.nameOf(p.id) || playerName({ playerId: p.id }),
+            hp: p.hp,
+            maxHp: client.maxHpOf(p.id),
+            elements: [...(team.get(p.id) ?? [])],
+          })),
+      );
       // Le menu Echap montre la partie en cours (ecran 06) : il se lit par-dessus
       // un monde qui continue, donc il se repeint a chaque image.
       if (paused) {
@@ -886,7 +1038,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         el('pause-gold').textContent = formatGold(client.gold);
         el('pause-level').textContent = `${client.level}`;
         const id = client.localId;
-        paintWeapons(el('pause-weapons'), id === null ? null : client.loadoutOf(id));
+        paintWeapons(el('pause-weapons'), id === null ? null : client.loadoutOf(id), 68, true);
       }
     },
     updateDraft: (): void => draftScreen.update(),
@@ -912,7 +1064,8 @@ function join(code: string, rejoining = false, replaying = false): void {
         level: client.level,
         gold: client.gold,
         hp: state.players.find((p) => p.id === state.localId)?.hp ?? 0,
-        bossCharging: client.bossCharge !== null,
+        bossCharging:
+          client.bossCharge !== null && chargeWindsUpAt(client.bossCharge, client.hordeTick),
         abilityCooldown: client.abilityCooldownTicks,
         pings: client.pingCount,
         lastPingIntent: client.lastPingIntent,
@@ -972,7 +1125,8 @@ const CLOSE_HINTS: Record<number, string> = {
 function onStatus(status: ConnectionStatus, code?: number): void {
   const label: Record<ConnectionStatus, string> = {
     connecting: 'connexion…',
-    open: 'connecté',
+    // Rien a dire quand tout va bien.
+    open: '',
     // Le serveur coupé fige le monde : c'est la preuve que l'autorite est
     // serveur et pas locale, pas un bug a masquer.
     closed: 'serveur injoignable — le monde se fige',

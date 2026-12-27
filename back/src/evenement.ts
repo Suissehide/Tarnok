@@ -554,6 +554,7 @@ export class EventRun {
         f.rows,
         f.cellSize,
         MAP_SIZE,
+        f.walls,
       );
       this.cart.x = pos.x;
       this.cart.y = pos.y;

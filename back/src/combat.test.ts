@@ -1,6 +1,7 @@
 import {
   ARCHETYPES,
   BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   BOSS_ARMOR,
   HEAVY_ARMOR,
   HEAVY_HP,
@@ -2036,7 +2037,7 @@ describe("l'armure et le chemin unique des degats (etape 5b, tache 1)", () => {
     // verifie ICI, c'est la consequence en jeu : le plus blinde du bestiaire
     // perd des PV a chaque coup, et il en perd ce que la table annonce.
     const plusBlinde = [...ARCHETYPES].sort((a, b) => b.armor - a.armor)[0];
-    expect(plusBlinde?.id).toBe(BOSS_ARCHETYPE);
+    expect(BOSS_ARCHETYPES).toContain(plusBlinde?.id);
     expect(plusBlinde?.armor).toBe(BOSS_ARMOR);
     expect(MAX_ARMOR).toBeLessThan(1);
 

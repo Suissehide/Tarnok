@@ -146,7 +146,7 @@ describe('les armes, rangees par element', () => {
     renderWeapons(racine, NO_WEAPON, rien);
     const choisie = racine.querySelector<HTMLElement>('[aria-pressed="true"]');
     expect(choisie?.dataset.weaponId).toBe(`${NO_WEAPON}`);
-    expect(choisie?.textContent).toBe(weaponOf(BASE_WEAPON_ID).name);
+    expect(choisie?.getAttribute('aria-label')).toBe(weaponOf(BASE_WEAPON_ID).name);
   });
 });
 

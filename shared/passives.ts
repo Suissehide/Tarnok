@@ -32,6 +32,15 @@ export const PASSIVE_KINDS = [
   'zone',
   'echo',
   'colossus',
+  // Crans d'un aspect d'arme ajoutes a TOUTES les armes (`weaponUpgrades`).
+  'range',
+  'venom',
+  'bounce',
+  // Serveur seul : la resistance (`armorOf`) et la riposte (`Room#retaliate`).
+  'resist',
+  'thorns',
+  // Partage avec la boutique : le rayon de ramassage, porte par le snapshot.
+  'pickupRadius',
   // Partage avec la boutique (`BonusKind`) et le combat (`p.armor`). Une
   // carte ne s'en sert que pour un MALUS.
   'armor',
@@ -140,12 +149,12 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     magnitude: 15,
   },
   {
-    // Second passif de degats : les tests s'en servent pour verifier que
-    // `Loadout.bonus(kind)` somme a travers plusieurs passifs du meme `kind`.
+    // Les degats subis sont DIVISES par `1 + somme` (`Room#armorOf`) : chaque
+    // carte vaut autant que la precedente, et aucune pile ne rend invulnerable.
     name: 'acier',
     label: 'Acier',
-    kind: 'damage',
-    magnitude: 0.06,
+    kind: 'resist',
+    magnitude: 0.1,
   },
   {
     // Points de vie rendus par carte et par SECONDE (`Room.step` divise par
@@ -184,8 +193,8 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     magnitude: 0.3,
   },
   {
-    // Crans de `UPGRADE.SALVO` ajoutes par carte aux armes de genre `'tir'`
-    // et `'frappe'`, et a elles seules (`weaponUpgrades`, shared/firing.ts).
+    // Crans de `UPGRADE.SALVO` ajoutes par carte a tout ce qui se compte :
+    // projectiles, eclairs, rayons, anneaux (`weaponUpgrades`, shared/firing.ts).
     name: 'volee',
     label: 'Volée',
     kind: 'salvo',
@@ -283,6 +292,65 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     magnitude: 0.5,
     tier: 'legendaire',
     malus: { kind: 'armor', magnitude: 0.5 },
+  },
+  // ---- Ajoutes apres coup : en FIN de table, l'index est l'identifiant ------
+  {
+    // Pixels ajoutes par carte au rayon de ramassage (`ORB_PICKUP_RADIUS` : 90).
+    name: 'aimant',
+    label: 'Aimant',
+    kind: 'pickupRadius',
+    magnitude: 30,
+  },
+  {
+    // Crans de `UPGRADE.RANGE` ajoutes par carte a toutes les armes.
+    name: 'allonge',
+    label: 'Allonge',
+    kind: 'range',
+    magnitude: 1,
+  },
+  {
+    // Un cran de venin a TOUTES les armes, celles sans projectile comprises.
+    name: 'pestilence',
+    label: 'Pestilence',
+    kind: 'venom',
+    magnitude: 1,
+    tier: 'epique',
+  },
+  {
+    // Un rebond de plus a tous les projectiles.
+    name: 'rebond',
+    label: 'Rebond',
+    kind: 'bounce',
+    magnitude: 1,
+    tier: 'epique',
+  },
+  {
+    // Degats de l'explosion rendue a chaque coup recu, par carte ; ils suivent
+    // les PV des monstres (`levelHpScale`). Voir `Room#retaliate`.
+    name: 'represailles',
+    label: 'Représailles',
+    kind: 'thorns',
+    magnitude: 25,
+    tier: 'epique',
+  },
+  {
+    // Molettes de playtest : quatre crans d'Ampleur contre de la vitesse.
+    name: 'demesure',
+    label: 'Démesure',
+    kind: 'zone',
+    magnitude: 4,
+    tier: 'legendaire',
+    malus: { kind: 'speed', magnitude: 40 },
+  },
+  {
+    // Molettes de playtest : trois crans de Volee contre des degats. Le malus
+    // a un plancher (`MIN_DAMAGE_FACTOR`).
+    name: 'nuee',
+    label: 'Nuée',
+    kind: 'salvo',
+    magnitude: 3,
+    tier: 'legendaire',
+    malus: { kind: 'damage', magnitude: 0.3 },
   },
 ];
 

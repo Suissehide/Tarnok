@@ -73,6 +73,16 @@ export function readRejoin(storage: RejoinStorage, now: number): string | null {
   }
 }
 
+/** L'instant ou la place gardee est perdue ; `now` sans mot lisible. */
+export function rejoinDeadline(storage: RejoinStorage, now: number): number {
+  try {
+    const mot = JSON.parse(storage.getItem(REJOIN_KEY) ?? 'null') as { since?: unknown } | null;
+    return typeof mot?.since === 'number' ? mot.since + RECONNECT_GRACE_MS : now;
+  } catch {
+    return now;
+  }
+}
+
 export function forgetRejoin(storage: RejoinStorage): void {
   try {
     storage.removeItem(REJOIN_KEY);

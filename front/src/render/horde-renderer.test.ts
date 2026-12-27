@@ -2,6 +2,7 @@ import {
   ARCHETYPES,
   archetypeIdOf,
   BOSS_ARCHETYPE,
+  BOSS_ARCHETYPES,
   BOSS_BODY_SCALE,
   PORTEUR_ARCHETYPE,
   PORTEUR_BODY_SCALE,
@@ -573,7 +574,7 @@ describe('bodyScale — le boss a son propre debordement, pas celui de tout le m
       6,
     );
     for (const a of ARCHETYPES) {
-      if (a.id === BOSS_ARCHETYPE) {
+      if (BOSS_ARCHETYPES.includes(a.id)) {
         continue;
       }
       // Chacun a SON facteur de corps : 1 pour la pietaille, plus pour le

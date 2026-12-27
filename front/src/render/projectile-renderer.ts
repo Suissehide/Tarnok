@@ -1,7 +1,5 @@
-import { MAP_SIZE, REACTION_RADIUS, TICK_HZ } from '@shared/constants';
-import { elementOf } from '@shared/elements';
+import { MAP_SIZE, TICK_HZ } from '@shared/constants';
 import type { Projectiles } from '@shared/projectiles';
-import { unpackElementPair } from '@shared/protocol';
 import {
   MORTAR_APEX_PX,
   MOTION,
@@ -14,14 +12,19 @@ import {
   type Weapon,
   weaponOf,
 } from '@shared/weapons';
-import { Container, Graphics, Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
-
 import {
-  HIT_FLASH_LIFETIME_MS,
-  type HitFlashes,
-  REACTION_FLASH_LIFETIME_MS,
-  type ReactionFlashes,
-} from '../net/client';
+  Assets,
+  Container,
+  Graphics,
+  Particle,
+  ParticleContainer,
+  Rectangle,
+  Texture,
+} from 'pixi.js';
+
+import drawnUrl from '../assets/fx/armes.png';
+import { type ClipFrame, clipFrame, clipTicks, headStrips, type Strip } from './fx/clips';
+import { loadParticles, SHEETS, tintedSheet } from './fx/particles';
 
 /**
  * Rendu des projectiles et des flashs d'impact et de reaction.
@@ -53,30 +56,6 @@ function mapBoundsArea(): Rectangle {
     MAP_SIZE + 2 * BOUNDS_MARGIN,
     MAP_SIZE + 2 * BOUNDS_MARGIN,
   );
-}
-
-/**
- * Un disque radieux dessine une seule fois sur un canevas 2D, puis reutilise
- * comme texture unique de tout un `ParticleContainer` : un seul quad.
- */
-function makeGlowTexture(diameter: number, color: string): Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = diameter;
-  canvas.height = diameter;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('canvas 2d indisponible');
-  }
-  const r = diameter / 2;
-  const gradient = ctx.createRadialGradient(r, r, 0, r, r, r);
-  gradient.addColorStop(0, '#ffffff');
-  gradient.addColorStop(0.35, color);
-  gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = gradient;
-  ctx.beginPath();
-  ctx.arc(r, r, r, 0, Math.PI * 2);
-  ctx.fill();
-  return Texture.from(canvas);
 }
 
 /**
@@ -567,7 +546,11 @@ function paintProjectileBody(
  * les cases voisines. Meme precaution que `softenAcross` pour les trainees.
  * Le calque est centre sur l'origine, comme les peintres de forme.
  */
-function erodeCell(ctx: CanvasRenderingContext2D, stage: number): void {
+function erodeCell(
+  ctx: CanvasRenderingContext2D,
+  stage: number,
+  cellPx = PROJECTILE_CELL_PX,
+): void {
   const bites: readonly (readonly [number, number, number])[] = [
     [-0.34, -0.3, 0.26],
     [-0.12, 0.34, 0.2],
@@ -576,7 +559,7 @@ function erodeCell(ctx: CanvasRenderingContext2D, stage: number): void {
     [0.3, 0.22, 0.2],
     [-0.02, 0.02, 0.18],
   ];
-  const r = PROJECTILE_CELL_PX / 2;
+  const r = cellPx / 2;
   const count = stage * 3;
   ctx.save();
   ctx.globalCompositeOperation = 'destination-out';
@@ -588,10 +571,173 @@ function erodeCell(ctx: CanvasRenderingContext2D, stage: number): void {
     }
     const [bx, by, br] = bite;
     ctx.beginPath();
-    ctx.arc(bx * PROJECTILE_CELL_PX, by * PROJECTILE_CELL_PX, br * r, 0, Math.PI * 2);
+    ctx.arc(bx * cellPx, by * cellPx, br * r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
+}
+
+/** Cote d'une case de tir dessine, en texels : deux par px monde. */
+const DRAWN_CELL_PX = 128;
+const DRAWN_SCALE = 0.5;
+/** La case du Croissant au retour : il s'inverse et blanchit. */
+const BACK_CELL = WEAPONS.length * PROJECTILE_WEAR_STAGES;
+const CROISSANT = 16;
+
+/**
+ * Le meme atlas, depuis les tirs DESSINES : chaque arme lance ce que son icone
+ * montre. Une copie par stade d'usure, rongee comme les autres.
+ */
+function makeDrawnAtlas(sheet: CanvasImageSource): Texture {
+  const cols = PROJECTILE_ATLAS_COLS;
+  const c = DRAWN_CELL_PX;
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * c;
+  canvas.height = cols * c;
+  const cell = document.createElement('canvas');
+  cell.width = c;
+  cell.height = c;
+  const ctx = canvas.getContext('2d');
+  const one = cell.getContext('2d');
+  if (!ctx || !one) {
+    throw new Error('canvas 2d indisponible');
+  }
+  const paint = (name: string, wear: number, n: number): void => {
+    one.setTransform(1, 0, 0, 1, 0, 0);
+    one.clearRect(0, 0, c, c);
+    one.translate(c / 2, c / 2);
+    for (const strip of headStrips(name)) {
+      drawStrip(one, sheet, strip);
+    }
+    erodeCell(one, wear, c);
+    ctx.drawImage(cell, (n % cols) * c, Math.floor(n / cols) * c);
+  };
+  for (const { id } of WEAPONS) {
+    for (let wear = 0; wear < PROJECTILE_WEAR_STAGES; wear++) {
+      paint(`h${id}`, wear, projectileCellIndex(id, wear));
+    }
+  }
+  if (BACK_CELL < cols * cols) {
+    paint(`h${CROISSANT}r`, 0, BACK_CELL);
+  }
+  const texture = Texture.from(canvas);
+  texture.source.scaleMode = 'nearest';
+  return texture;
+}
+
+function drawStrip(g: CanvasRenderingContext2D, sheet: CanvasImageSource, strip: Strip | 0): void {
+  if (strip) {
+    const [x = 0, y = 0, w = 1, h = 1, ox = 0, oy = 0] = strip;
+    g.drawImage(sheet, x, y, w, h, ox, oy, w, h);
+  }
+}
+
+/** Passe la montee, une trainee rejoue ses dernieres images. */
+const TRAIL_LOOP = 12;
+interface DrawnTrail {
+  texture: Texture;
+  anchorX: number;
+  anchorY: number;
+}
+
+/**
+ * Les trainees des maquettes, une image par tick de vol, cap vers la droite :
+ * formes dessinees et fumees du pack, composees ici en UN atlas — le
+ * `ParticleContainer` n'accepte qu'une source.
+ */
+function makeTrailAtlas(sheet: CanvasImageSource): DrawnTrail[][] {
+  const width = 2048;
+  const cells: { weapon: number; f: ClipFrame; box: [number, number, number, number] }[] = [];
+  for (const { id } of WEAPONS) {
+    for (let u = 0; u < clipTicks(`t${id}`); u++) {
+      const f = clipFrame(`t${id}`, u);
+      if (f) {
+        cells.push({ weapon: id, f, box: boundsOf(f) });
+      }
+    }
+  }
+  const places: [number, number][] = [];
+  let [x, y, row] = [0, 0, 0];
+  for (const { box } of cells) {
+    const [, , w, h] = box;
+    if (x + w + 1 > width) {
+      x = 0;
+      y += row + 1;
+      row = 0;
+    }
+    places.push([x, y]);
+    x += w + 1;
+    row = Math.max(row, h);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = y + row;
+  const g = canvas.getContext('2d');
+  if (!g) {
+    throw new Error('canvas 2d indisponible');
+  }
+  g.imageSmoothingEnabled = false;
+  const out: DrawnTrail[][] = WEAPONS.map(() => []);
+  const { source } = Texture.from(canvas);
+  source.scaleMode = 'nearest';
+  for (const [i, { weapon, f, box }] of cells.entries()) {
+    const [bx, by, w, h] = box;
+    const [px, py] = places[i] ?? [0, 0];
+    g.save();
+    g.beginPath();
+    g.rect(px, py, w, h);
+    g.clip();
+    g.translate(px - bx, py - by);
+    drawStrip(g, sheet, f.back);
+    for (const c of f.calls) {
+      const tinted = tintedSheet(c.sheet, c.ramp);
+      const side = SHEETS[c.sheet][1];
+      if (tinted) {
+        g.save();
+        g.translate(Math.round(c.x * 2), Math.round(c.y * 2));
+        g.rotate(c.a);
+        g.scale(c.flip ? -c.s : c.s, c.s);
+        g.drawImage(tinted, c.frame * side, 0, side, side, -side / 2, -side / 2, side, side);
+        g.restore();
+      }
+    }
+    drawStrip(g, sheet, f.front);
+    g.restore();
+    out[weapon]?.push({
+      texture: new Texture({ source, frame: new Rectangle(px, py, w, h) }),
+      anchorX: -bx / w,
+      anchorY: -by / h,
+    });
+  }
+  return out;
+}
+
+/** L'emprise d'une image, en texels : `[x, y, largeur, hauteur]`. */
+function boundsOf(f: ClipFrame): [number, number, number, number] {
+  let [x0, y0, x1, y1] = [0, 0, 1, 1];
+  const grow = (a: number, b: number, c: number, d: number): void => {
+    x0 = Math.min(x0, a);
+    y0 = Math.min(y0, b);
+    x1 = Math.max(x1, c);
+    y1 = Math.max(y1, d);
+  };
+  for (const s of [f.back, f.front]) {
+    if (s) {
+      const [, , w = 0, h = 0, ox = 0, oy = 0] = s;
+      grow(ox, oy, ox + w, oy + h);
+    }
+  }
+  for (const c of f.calls) {
+    // Les feuilles ont beaucoup de marge : leur dessin tient dans la moitie de l'image.
+    const r = SHEETS[c.sheet][1] * c.s * (SHEETS[c.sheet][1] > 64 ? 0.28 : 0.55);
+    grow(c.x * 2 - r, c.y * 2 - r, c.x * 2 + r, c.y * 2 + r);
+  }
+  return [
+    Math.floor(x0),
+    Math.floor(y0),
+    Math.ceil(x1 - Math.floor(x0)),
+    Math.ceil(y1 - Math.floor(y0)),
+  ];
 }
 
 /**
@@ -902,10 +1048,8 @@ function dynamicChannelsOf(container: ParticleContainer): {
  *
  * ⚠️ **Deux quads par projectile, jamais plus — c'est la borne, et elle est
  * de CONSTRUCTION.** La trainee est un seul quad etire dans l'axe du vol, pas
- * une file de segments : a `PROJECTILE_CAPACITY` (2048) projectiles, ce
- * renderer pose au pire **4 096 quads**. Une trainee a six segments en
- * poserait 12 288, et rien dans le code ne le rappellerait : le danger est le
- * VFX, pas les sprites. Le compte est mesure par
+ * une file de segments, qui multiplierait les quads d'autant : le danger est
+ * le VFX, pas les sprites. Le compte est mesure par
  * `projectile-renderer.test.ts`, et il ne depend PAS de la longueur des
  * trainees.
  *
@@ -960,6 +1104,12 @@ export class ProjectileRenderer {
    * projectiles pour un resultat qui ne change jamais.
    */
   #streaks: Texture[] = [];
+
+  /** Les tirs dessines ont remplace les formes procedurales. */
+  #drawn = false;
+  /** Leur trainee, une image par tick de vol, indexee par `Weapon.id`. */
+  #drawnTrails: DrawnTrail[][] = [];
+  #back: Texture | null = null;
 
   constructor() {
     // Bornes explicites couvrant la carte entiere : voir la doc de fichier.
@@ -1048,6 +1198,46 @@ export class ProjectileRenderer {
    */
   load(): void {
     this.adoptTextures(makeProjectileAtlas(), makeStreakAtlas());
+    // Les tirs dessines arrivent par le reseau : les formes tiennent la place
+    // en attendant, et restent si l'image manque.
+    Promise.all([Assets.load<Texture>(drawnUrl), loadParticles()])
+      .then(([t]) => {
+        const sheet = t.source.resource as CanvasImageSource;
+        const atlas = makeDrawnAtlas(sheet);
+        const c = DRAWN_CELL_PX;
+        this.#cells = this.#cells.map(
+          (_, n) =>
+            new Texture({
+              source: atlas.source,
+              frame: new Rectangle(
+                (n % PROJECTILE_ATLAS_COLS) * c,
+                Math.floor(n / PROJECTILE_ATLAS_COLS) * c,
+                c,
+                c,
+              ),
+            }),
+        );
+        this.#back =
+          BACK_CELL < PROJECTILE_ATLAS_COLS ** 2
+            ? new Texture({
+                source: atlas.source,
+                frame: new Rectangle(
+                  (BACK_CELL % PROJECTILE_ATLAS_COLS) * c,
+                  Math.floor(BACK_CELL / PROJECTILE_ATLAS_COLS) * c,
+                  c,
+                  c,
+                ),
+              })
+            : null;
+        this.#drawnTrails = makeTrailAtlas(sheet);
+        // ⚠️ Des trainees dessinees, avec leur contour : elles se posent, elles
+        // ne s'ajoutent pas a la lumiere.
+        this.#trails.blendMode = 'normal';
+        this.#drawn = true;
+      })
+      .catch((cause: unknown) => {
+        console.warn('[projectiles] tirs dessines indisponibles, formes simples', cause);
+      });
   }
 
   /**
@@ -1156,14 +1346,17 @@ export class ProjectileRenderer {
       // Le calibre (carte d'arme) grossit le projectile : `scaleAt` vaut 1
       // sans lui. Le rayon de touche suit, cote simulation. L'apogee du
       // mortier y ajoute un peu : il se rapproche de la camera.
-      const size = look.diameterPx * projectiles.scaleAt(i) * (1 + MORTAR_APEX_GROWTH * lift);
+      const grow = projectiles.scaleAt(i) * (1 + MORTAR_APEX_GROWTH * lift);
+      const size = look.diameterPx * grow;
       if (lift > 0) {
         // Plus le projectile monte, plus l'ombre se resserre et pâlit.
         this.#shadows
           .ellipse(x, y, size * (0.7 - 0.25 * lift), size * (0.3 - 0.1 * lift))
           .fill({ color: 0x000000, alpha: 0.4 - 0.15 * lift });
       }
-      head.scaleX = (size * projectilePop(age)) / PROJECTILE_CELL_PX;
+      head.scaleX = this.#drawn
+        ? DRAWN_SCALE * grow * (1 + 0.5 * (projectilePop(age) - 1))
+        : (size * projectilePop(age)) / PROJECTILE_CELL_PX;
       head.scaleY = head.scaleX;
       // ⚠️ **PLEINE opacite jusqu'a la derniere image.** Ce qui dit la fin de
       // course, c'est la case rongee (`wear`), pas un fondu : un projectile qui
@@ -1184,6 +1377,37 @@ export class ProjectileRenderer {
       trail.alpha = alpha * TRAIL_ALPHA;
 
       heads.push(head);
+      if (this.#drawn) {
+        const flown = projectiles.ageAt(i);
+        if (weapon.id === CROISSANT && this.#back && remaining < weapon.projectileLifeTicks / 2) {
+          head.texture = this.#back;
+          head.rotation = heading - projectileSpin(look.spinTurns, age);
+        }
+        if (weapon.projectileSpeed === 0) {
+          // Pose au sol, il respire ; les deux dernieres secondes, il clignote.
+          head.rotation = 0;
+          head.scaleY *= 1 + 0.04 * Math.sin(flown * 0.2);
+          head.tint = remaining < 60 && remaining % 8 < 3 ? 0xffb0a0 : 0xffffff;
+        } else {
+          head.tint = 0xffffff;
+        }
+        const strips = this.#drawnTrails[weapon.id] ?? [];
+        const n = strips.length;
+        const at = flown < n ? flown : n - TRAIL_LOOP + ((flown - n) % TRAIL_LOOP);
+        const strip = strips[Math.max(0, at)];
+        used++;
+        if (strip) {
+          trail.texture = strip.texture;
+          trail.anchorX = strip.anchorX;
+          trail.anchorY = strip.anchorY;
+          trail.scaleX = DRAWN_SCALE * grow;
+          trail.scaleY = trail.scaleX;
+          trail.tint = 0xffffff;
+          trail.alpha = 1;
+          trails.push(trail);
+        }
+        continue;
+      }
       trails.push(trail);
       used++;
     }
@@ -1224,556 +1448,4 @@ export function mortarLift(age: number, ticksRemaining: number): number {
   }
   const p = age / life;
   return 4 * p * (1 - p);
-}
-
-/** Echelle du flash a sa naissance (t=0) et juste avant de s'eteindre (t=1). Grandit en s'effacant. */
-const FLASH_MIN_SCALE = 0.6;
-/**
- * Exportee pour que le test puisse confronter la taille du flash d'IMPACT a
- * celle du flash de REACTION : « l'etat persistant est discret, la reaction
- * est spectaculaire » n'est une regle que si l'ecart est verifiable.
- */
-export const FLASH_MAX_SCALE = 2.4;
-
-/** Cote de la texture du flash d'impact, en pixels. Exportee pour la meme raison. */
-export const IMPACT_TEXTURE_DIAMETER = 48;
-
-/**
- * Le flash d'impact : un coeur blanc, un BORD CHAUD, puis rien.
- *
- * ⚠️ **Blanc**, parce que `Particle.tint` multiplie composante par composante :
- * une texture coloree fausserait la teinte de l'arme que `HitFlashes.tint`
- * porte — meme raison que la trainee blanche et l'atlas des zones.
- *
- * ⚠️ **Le bord est ce qui fait lire « eclat » et pas « halo ».** Un simple
- * degrade du centre vers le vide (`makeGlowTexture`) grossit en s'eteignant
- * comme une tache floue ; une crete d'opacite aux trois quarts du rayon donne
- * au meme quad une onde qui part, un flash court, large et genereux. Un
- * second quad (anneau separe) doublerait le cout d'un effet qui accompagne
- * CHAQUE coup, des dizaines par seconde.
- */
-function makeBurstTexture(diameter: number): Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = diameter;
-  canvas.height = diameter;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('canvas 2d indisponible');
-  }
-  const r = diameter / 2;
-  const burst = ctx.createRadialGradient(r, r, 0, r, r, r);
-  burst.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  burst.addColorStop(0.42, 'rgba(255, 255, 255, 0.42)');
-  // La crete : le bord chaud de l'onde.
-  burst.addColorStop(0.68, 'rgba(255, 255, 255, 0.78)');
-  burst.addColorStop(0.82, 'rgba(255, 255, 255, 0.22)');
-  burst.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.fillStyle = burst;
-  ctx.beginPath();
-  ctx.arc(r, r, r, 0, Math.PI * 2);
-  ctx.fill();
-  return Texture.from(canvas);
-}
-
-/**
- * Degats au-dela desquels un impact ne grossit plus : il a deja toute sa
- * gerbe et tout son flash.
- *
- * ⚠️ **PLAFOND, pas echelle.** La Grenade (40 degats) frappe huit fois plus
- * fort que le Lance-flammes (3) ; un flash huit fois plus large blanchirait
- * l'ecran, alors que le spectaculaire appartient a la REACTION. 20 degats
- * suffisent a separer les trois familles du catalogue (les arroseuses a 3-7,
- * le milieu a 10-16, les lourdes au-dela).
- */
-export const IMPACT_POWER_FULL = 20;
-
-/**
- * De 0 (un coup d'epingle) a 1 (un coup qui pese) — la place d'un coup de
- * `power` degats dans l'echelle du catalogue.
- */
-export function impactPower(power: number): number {
-  if (power <= 0) {
-    return 0;
-  }
-  return Math.min(1, power / IMPACT_POWER_FULL);
-}
-
-/**
- * Nombre d'eclats projetes par impact.
- *
- * ⚠️ **C'est LA borne de cet effet, et elle est multiplicative.**
- * `HIT_FLASH_CAPACITY` vaut 128 : a six eclats, ce calque pose au pire
- * **768 quads** — contre 4 096 pour les projectiles eux-memes. Le compte est
- * mesure par `projectile-renderer.test.ts`, pas espere.
- *
- * Six, et pas douze : un impact accompagne CHAQUE projectile qui touche, des
- * dizaines par seconde. Ce qui doit rester spectaculaire, c'est la
- * reaction.
- */
-export const SPARKS_PER_FLASH = 6;
-
-/** Le plancher : meme le plus petit coup projette deux eclats, sinon il ne dit rien. */
-export const SPARKS_MIN = 2;
-
-/**
- * Combien d'eclats un coup de `power` degats projette, de `SPARKS_MIN` a
- * `SPARKS_PER_FLASH`.
- *
- * ⚠️ **C'est l'un des deux canaux qui font qu'un coup de dague et un coup de
- * grenade ne se ressemblent pas**. L'autre est la taille du flash. La BORNE,
- * elle, ne bouge pas : le reservoir reste dimensionne a `SPARKS_PER_FLASH`,
- * donc le pire cas mesure par le test est inchange.
- */
-export function sparkCount(power: number): number {
-  return SPARKS_MIN + Math.round((SPARKS_PER_FLASH - SPARKS_MIN) * impactPower(power));
-}
-
-/** Cote de la texture d'un eclat, en pixels. */
-export const SPARK_TEXTURE_PX = 16;
-
-/**
- * Distance qu'un eclat parcourt depuis le point d'impact, en pixels monde,
- * pour un coup SANS souffle. Un coup a souffle projette ses eclats jusqu'au
- * bord de ce qu'il tue — voir `sparkTravel`.
- */
-export const SPARK_TRAVEL_PX = 26;
-
-/**
- * Jusqu'ou volent les eclats d'un impact de rayon `radiusPx`.
- *
- * ⚠️ **Asservi au souffle REEL quand il y en a un**, comme la taille du flash
- * lui-meme : les eclats d'une grenade dessinent le bord de ce qui vient de
- * mourir. Un coup sans souffle garde la gerbe courte de `SPARK_TRAVEL_PX` —
- * c'est elle qui dit « ca a touche », pas « ca a explose ».
- */
-export function sparkTravel(radiusPx: number): number {
-  return radiusPx > 0 ? radiusPx : SPARK_TRAVEL_PX;
-}
-
-/**
- * La direction du k-ieme eclat d'un flash ne a `bornMs`, en radians.
- *
- * ⚠️ **Deterministe, et SANS etat.** Pas de `Math.random` : un eclat tire au
- * hasard a chaque image sauterait d'une position a l'autre d'une image sur
- * l'autre, puisque ce calque ne garde AUCUN etat entre deux `draw` — il
- * rederive tout de `HitFlashes`, qui ne porte que x, y, teinte, rayon et
- * naissance. L'angle d'or ecarte les six eclats au maximum, et la naissance du
- * flash fait tourner la gerbe pour que deux impacts voisins ne se ressemblent
- * pas.
- */
-export function sparkAngle(bornMs: number, k: number): number {
-  const GOLDEN = 2.399963229728653;
-  return k * GOLDEN + (bornMs % 1000) * 0.0063;
-}
-
-/**
- * Un eclat : un losange blanc cerne de noir, oriente vers +x comme les
- * projectiles — c'est `draw` qui le tourne dans le sens de son vol.
- *
- * Blanc pour la meme raison que la trainee : `Particle.tint` multiplie, donc
- * il prend exactement la teinte de l'arme qui a touche.
- */
-function makeSparkTexture(): Texture {
-  const canvas = document.createElement('canvas');
-  canvas.width = SPARK_TEXTURE_PX;
-  canvas.height = SPARK_TEXTURE_PX;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('canvas 2d indisponible');
-  }
-  const r = SPARK_TEXTURE_PX / 2;
-  ctx.translate(r, r);
-  // Le meme cerne que les projectiles, les orbes et les pieces : un eclat sans
-  // contour se dissout dans l'herbe claire.
-  ctx.fillStyle = OUTLINE_RGBA;
-  SHAPE_PAINTERS.lame(ctx, r * 0.9);
-  ctx.fillStyle = '#ffffff';
-  SHAPE_PAINTERS.lame(ctx, r * 0.62);
-  return Texture.from(canvas);
-}
-
-/**
- * Echelle du flash d'impact a l'age relatif `t`, pour un coup de rayon
- * `radiusPx` et une texture de `textureDiameterPx` de cote.
- *
- * ⚠️ **Deux regimes, et un seul d'entre eux est libre.** Un coup SANS souffle
- * (seize armes sur dix-sept) garde la courbe d'origine, choisie a l'oeil :
- * rien de reel ne lui dicte sa taille, il ne tue que ce qu'il percute. Un coup
- * AVEC souffle, lui, est asservi : a `t = 1` le disque fait exactement
- * `2 x radiusPx` pixels monde, donc le joueur voit la surface qui vient
- * reellement d'etre frappee. C'est mot pour mot la discipline de
- * `reactionFlashScale`, et pour la meme raison.
- */
-export function impactFlashScale(
-  t: number,
-  radiusPx: number,
-  textureDiameterPx: number,
-  power = IMPACT_POWER_FULL,
-): number {
-  if (textureDiameterPx <= 0) {
-    return 1;
-  }
-  if (radiusPx <= 0) {
-    // Un coup faible ne monte pas jusqu'au plafond : c'est la que « dix-sept
-    // armes, dix-sept impacts » se joue pour les seize armes sans souffle.
-    const max = FLASH_MIN_SCALE + (FLASH_MAX_SCALE - FLASH_MIN_SCALE) * impactPower(power);
-    return FLASH_MIN_SCALE + (max - FLASH_MIN_SCALE) * t;
-  }
-  const full = (2 * radiusPx) / textureDiameterPx;
-  return full * (0.45 + 0.55 * t);
-}
-
-/**
- * Rendu batché des flashs d'impact (`HitFlashes`, `net/client.ts`).
- *
- * Le budget VFX passe dans un flash court, large et genereux, pas dans un halo
- * permanent : sur la duree de vie du flash (`t` de 0 a 1), l'echelle GRANDIT
- * (large) pendant que l'opacite S'ETEINT (court). L'inverse lirait comme un
- * halo continu.
- */
-export class ImpactFlashRenderer {
-  readonly #container = new ParticleContainer({
-    dynamicProperties: { position: true, vertex: true, color: true, rotation: false, uvs: false },
-  });
-  /**
-   * Les eclats, au-DESSUS du flash et dans leur propre conteneur : ils n'ont
-   * ni la meme texture ni la meme rotation, et un `ParticleContainer` ne porte
-   * qu'une texture source. Additif, comme les zones et la reaction : deux
-   * gerbes qui se croisent s'additionnent au lieu de se masquer.
-   */
-  readonly #sparks = new ParticleContainer({
-    blendMode: 'add',
-    dynamicProperties: { position: true, vertex: true, color: true, rotation: true, uvs: false },
-  });
-  /** Le calque, vu du monde : flash puis eclats. Voir `attach`. */
-  readonly #group = new Container();
-  readonly #pool: Particle[] = [];
-  readonly #sparkPool: Particle[] = [];
-  #texture: Texture | null = null;
-  #sparkTexture: Texture | null = null;
-
-  constructor() {
-    this.#container.boundsArea = mapBoundsArea();
-    this.#sparks.boundsArea = mapBoundsArea();
-  }
-
-  get boundsArea(): Rectangle {
-    return this.#container.boundsArea as Rectangle;
-  }
-
-  /** Idem pour le calque des eclats, qui est un conteneur a part entiere. */
-  get sparkBoundsArea(): Rectangle {
-    return this.#sparks.boundsArea as Rectangle;
-  }
-
-  /** Expose pour le test : « additif » est une exigence, pas un detail. */
-  get sparkBlendMode(): string {
-    return this.#sparks.blendMode;
-  }
-
-  /**
-   * ⚠️ **Un groupe, pas deux enfants poses cote a cote dans le monde** — meme
-   * raison que `ProjectileRenderer.attach` : `stage.test.ts` compte les
-   * enfants du monde, et « un renderer, un calque » ne doit pas devenir une
-   * regle a exceptions.
-   */
-  attach(parent: Container): void {
-    this.#group.addChild(this.#container);
-    this.#group.addChild(this.#sparks);
-    parent.addChild(this.#group);
-  }
-
-  /**
-   * Vrai des que `load` a pose sa texture. Expose pour le test, comme
-   * `boundsArea` : c'est ce qui permet a `stage.test.ts` de verifier que
-   * `Stage.composeWorld` charge CHAQUE calque.
-   */
-  get loaded(): boolean {
-    return this.#texture !== null;
-  }
-
-  load(): void {
-    this.adoptTexture(makeBurstTexture(IMPACT_TEXTURE_DIAMETER), makeSparkTexture());
-  }
-
-  /**
-   * Rend le renderer capable de dessiner sans canevas 2D.
-   *
-   * ⚠️ **Separe de `load` pour la meme raison que
-   * `ProjectileRenderer.adoptTextures`** : sans ce point d'accroche, `draw` ne
-   * passerait jamais sa garde en test et **tout son corps pourrait etre retire
-   * sans qu'une assertion ne bouge**.
-   */
-  adoptTexture(texture: Texture, spark: Texture): void {
-    this.#texture = texture;
-    this.#sparkTexture = spark;
-  }
-
-  /** `nowMs` doit etre la MEME horloge murale que celle passee a `HitFlashes.spawn`. */
-  draw(flashes: HitFlashes, nowMs: number): void {
-    const texture = this.#texture;
-    const sparkTexture = this.#sparkTexture;
-    if (!texture || !sparkTexture) {
-      return;
-    }
-    this.#ensurePool(flashes.count, texture, sparkTexture);
-
-    const children = this.#container.particleChildren;
-    const sparks = this.#sparks.particleChildren;
-    children.length = 0;
-    sparks.length = 0;
-    for (let i = 0; i < flashes.count; i++) {
-      const particle = this.#pool[i];
-      if (!particle) {
-        break;
-      }
-      const x = flashes.x[i] ?? 0;
-      const y = flashes.y[i] ?? 0;
-      const tint = flashes.tint[i] || 0xffffff;
-      const born = flashes.bornMs[i] ?? 0;
-      const radius = flashes.radius[i] ?? 0;
-      const power = flashes.power[i] ?? 0;
-      const age = nowMs - born;
-      const t = Math.min(1, Math.max(0, age / HIT_FLASH_LIFETIME_MS));
-      const scale = impactFlashScale(t, radius, IMPACT_TEXTURE_DIAMETER, power);
-
-      // La gerbe : six eclats qui partent du point d'impact, ralentissent et
-      // s'eteignent. Tout est REDERIVE de (naissance, age) — ce calque ne garde
-      // aucun etat entre deux images, donc rien a faire expirer ici.
-      const travel = sparkTravel(radius);
-      // Depart franc, arrivee amortie : `1 - (1 - t)²` est la meme detente que
-      // partout ailleurs dans ce fichier, et elle evite a six eclats de glisser
-      // a vitesse constante comme des curseurs.
-      const course = 1 - (1 - t) * (1 - t);
-      const eclats = sparkCount(power);
-      for (let k = 0; k < eclats; k++) {
-        const spark = this.#sparkPool[i * SPARKS_PER_FLASH + k];
-        if (!spark) {
-          break;
-        }
-        const angle = sparkAngle(born, k);
-        spark.x = x + Math.cos(angle) * travel * course;
-        spark.y = y + Math.sin(angle) * travel * course;
-        spark.rotation = angle;
-        // Il retrecit en volant (de taille constante, il lirait comme un
-        // projectile de plus, pas comme un debris), et il part d'autant plus
-        // gros que le coup pesait : le troisieme canal qui distingue les armes.
-        spark.scaleX = (1 - 0.6 * t) * (0.7 + 0.5 * impactPower(power)) * (radius > 0 ? 1.6 : 1);
-        spark.scaleY = spark.scaleX;
-        spark.tint = tint;
-        spark.alpha = (1 - t) * (1 - t);
-        sparks.push(spark);
-      }
-
-      particle.x = x;
-      particle.y = y;
-      particle.scaleX = scale;
-      particle.scaleY = scale;
-      // La teinte de l'arme qui a touche, recopiee a la naissance du flash —
-      // voir `HitFlashes.tint`. (Relue ici depuis `tint`, pose plus haut.)
-      //
-      // ⚠️ **`||` et pas `??`, et c'est la seule faute que ce calque puisse
-      // commettre en silence.** `tint` multiplie : un creneau laisse a zero
-      // (un `Uint32Array` neuf, ou un flash ne par un chemin qui oublierait la
-      // teinte) rendrait un flash NOIR, c'est-a-dire invisible, et rien a
-      // l'ecran ne dirait qu'il a eu lieu. Le blanc est l'identite du produit,
-      // donc la texture telle quelle : le flash reste visible, seule sa
-      // couleur est perdue.
-      particle.tint = tint;
-      particle.alpha = 1 - t;
-      children.push(particle);
-    }
-    this.#container.update();
-    this.#sparks.update();
-  }
-
-  /** Les trois noeuds, et pas seulement le groupe : `attach` peut n'avoir jamais eu lieu. */
-  destroy(): void {
-    this.#container.destroy();
-    this.#sparks.destroy();
-    this.#group.destroy();
-  }
-
-  #ensurePool(needed: number, texture: Texture, spark: Texture): void {
-    while (this.#pool.length < needed) {
-      this.#pool.push(new Particle({ texture, anchorX: 0.5, anchorY: 0.5 }));
-    }
-    while (this.#sparkPool.length < needed * SPARKS_PER_FLASH) {
-      this.#sparkPool.push(new Particle({ texture: spark, anchorX: 0.5, anchorY: 0.5 }));
-    }
-  }
-}
-
-/**
- * Cote de la texture du flash de reaction, en pixels — comme
- * `ZONE_TEXTURE_DIAMETER`, c'est la finesse du disque, pas sa taille a
- * l'ecran : `reactionFlashScale` la ramene a `REACTION_RADIUS`.
- */
-export const REACTION_TEXTURE_DIAMETER = 64;
-
-/**
- * Part de sa taille finale qu'un flash de reaction occupe a sa naissance.
- *
- * Il GRANDIT en s'eteignant, comme le flash d'impact — mais il part de plus
- * loin et arrive plus haut : c'est la difference entre « court » et
- * « spectaculaire ».
- */
-const REACTION_FLASH_MIN_FRACTION = 0.45;
-
-/**
- * Echelle du flash de reaction a l'age relatif `t` (0 a sa naissance, 1 juste
- * avant qu'il s'eteigne), pour une texture de `textureDiameterPx` de cote.
- *
- * ⚠️ **A `t = 1`, le disque dessine fait EXACTEMENT `2 x REACTION_RADIUS`
- * pixels monde.** Ce n'est pas une coquetterie : la doc de `REACTION_RADIUS`
- * (shared/constants.ts) le demande explicitement — *« le flash doit couvrir
- * VISIBLEMENT ce qu'il tue. Un rayon plus petit que le flash ferait mourir des
- * ennemis hors du dessin ; un rayon plus grand tuerait hors champ »*. La
- * constante vit dans `shared/` pour que ce fichier la lise plutot que d'en
- * recopier une seconde.
- *
- * ⚠️ **Ne pas « ameliorer » le flash en l'agrandissant.** Le rendre plus large
- * que `REACTION_RADIUS` promettrait au joueur des morts qui n'auront pas lieu ;
- * plus etroit, il tuerait hors du dessin. C'est la meme discipline que
- * `spriteScale` et `zoneScale` : la taille dessinee est DERIVEE de la portee
- * reelle, jamais reglee a cote d'elle.
- */
-export function reactionFlashScale(t: number, textureDiameterPx: number): number {
-  if (textureDiameterPx <= 0) {
-    return 1;
-  }
-  const full = (2 * REACTION_RADIUS) / textureDiameterPx;
-  return full * (REACTION_FLASH_MIN_FRACTION + (1 - REACTION_FLASH_MIN_FRACTION) * t);
-}
-
-/**
- * Teinte d'un flash de reaction, a partir du couple d'elements empaquete par
- * `packElementPair` et du bit de Synergie.
- *
- * | Reaction | Teinte |
- * | --- | --- |
- * | declenchee par DEUX joueurs (`charged`) | `0xffffff` — la texture blanche, telle quelle |
- * | declenchee en solo | la moyenne des teintes des deux elements |
- *
- * ⚠️ **La teinte est le seul encodage de la reaction inter-joueurs DANS LE
- * MONDE.** C'est la mecanique centrale ; la jauge du HUD en montre le total,
- * mais un chiffre dans un coin d'ecran ne dit pas *quel* moment vient de
- * compter. `0xffffff` est l'identite du produit que fait `tint` (voir
- * `shared/elements.ts`) : la reaction chargee est donc la plus lumineuse que
- * ce renderer puisse dessiner — sans jamais changer sa TAILLE, qui reste
- * asservie a `REACTION_RADIUS` (voir `reactionFlashScale`).
- *
- * ⚠️ **Aucune table par couple d'elements** : une reaction ajoutee prend sa
- * teinte ici sans une ligne de plus, comme `ELEMENT_DEFS` ou l'index EST
- * l'identifiant.
- */
-export function reactionTint(pair: number, charged: boolean): number {
-  if (charged) {
-    return 0xffffff;
-  }
-  const [a, b] = unpackElementPair(pair);
-  const ta = elementOf(a).tint;
-  const tb = elementOf(b).tint;
-  const r = (((ta >> 16) & 0xff) + ((tb >> 16) & 0xff)) >> 1;
-  const g = (((ta >> 8) & 0xff) + ((tb >> 8) & 0xff)) >> 1;
-  const bl = ((ta & 0xff) + (tb & 0xff)) >> 1;
-  return (r << 16) | (g << 8) | bl;
-}
-
-/**
- * Rendu batche des flashs de reaction (`ReactionFlashes`, `net/client.ts`).
- *
- * ⚠️ **C'est ICI que passe le budget VFX** : la reaction est a la fois rare,
- * arbitree serveur et mortelle. Le flash d'impact, lui, accompagne chaque
- * projectile qui touche — il doit donc rester bref et petit, sans quoi les
- * deux se confondent dans un bruit de fond continu.
- *
- * Un conteneur separe de `ImpactFlashRenderer` plutot qu'un drapeau dans le
- * meme : les deux n'ont ni la meme texture, ni la meme duree, ni la meme
- * courbe d'echelle, et un `ParticleContainer` ne porte qu'une texture.
- */
-export class ReactionFlashRenderer {
-  readonly #container = new ParticleContainer({
-    // Additif comme les zones : deux reactions voisines s'additionnent
-    // au lieu de se masquer, et le flash reste lisible par-dessus le sol
-    // teinte des zones qui l'ont produit.
-    blendMode: 'add',
-    dynamicProperties: { position: true, vertex: true, color: true, rotation: false, uvs: false },
-  });
-  readonly #pool: Particle[] = [];
-  #texture: Texture | null = null;
-
-  constructor() {
-    this.#container.boundsArea = mapBoundsArea();
-  }
-
-  get boundsArea(): Rectangle {
-    return this.#container.boundsArea as Rectangle;
-  }
-
-  /** Expose pour le test : « additif » est une exigence, pas un detail. */
-  get blendMode(): string {
-    return this.#container.blendMode;
-  }
-
-  attach(parent: Container): void {
-    parent.addChild(this.#container);
-  }
-
-  /**
-   * Texture BLANCHE : c'est `reactionTint` qui la colore, et `tint` multiplie
-   * — une texture deja coloree fausserait la teinte du couple d'elements.
-   */
-  /**
-   * Vrai des que `load` a pose sa texture. Expose pour le test, comme
-   * `boundsArea` : c'est ce qui permet a `stage.test.ts` de verifier que
-   * `Stage.composeWorld` charge CHAQUE calque.
-   */
-  get loaded(): boolean {
-    return this.#texture !== null;
-  }
-
-  load(): void {
-    this.#texture = makeGlowTexture(REACTION_TEXTURE_DIAMETER, '#ffffff');
-  }
-
-  /** `nowMs` doit etre la MEME horloge murale que celle passee a `ReactionFlashes.spawn`. */
-  draw(flashes: ReactionFlashes, nowMs: number): void {
-    const texture = this.#texture;
-    if (!texture) {
-      return;
-    }
-    this.#ensurePool(flashes.count, texture);
-
-    const children = this.#container.particleChildren;
-    children.length = 0;
-    for (let i = 0; i < flashes.count; i++) {
-      const particle = this.#pool[i];
-      if (!particle) {
-        break;
-      }
-      const age = nowMs - (flashes.bornMs[i] ?? 0);
-      const t = Math.min(1, Math.max(0, age / REACTION_FLASH_LIFETIME_MS));
-      const scale = reactionFlashScale(t, REACTION_TEXTURE_DIAMETER);
-
-      particle.x = flashes.x[i] ?? 0;
-      particle.y = flashes.y[i] ?? 0;
-      particle.scaleX = scale;
-      particle.scaleY = scale;
-      particle.tint = reactionTint(flashes.pair[i] ?? 0, (flashes.charged[i] ?? 0) === 1);
-      particle.alpha = 1 - t;
-      children.push(particle);
-    }
-    this.#container.update();
-  }
-
-  destroy(): void {
-    this.#container.destroy();
-  }
-
-  #ensurePool(needed: number, texture: Texture): void {
-    while (this.#pool.length < needed) {
-      this.#pool.push(new Particle({ texture, anchorX: 0.5, anchorY: 0.5 }));
-    }
-  }
 }

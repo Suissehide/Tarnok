@@ -12,17 +12,22 @@ describe('PASSIVES', () => {
   // ⚠️ **Chaque palier a son propre pool au tirage** : le compte par
   // palier n'est pas de la cosmetique, un palier vide ferait redescendre tous
   // ses emplacements.
-  it('compte dix passifs ordinaires, et repartit les cartes de palier par tier', () => {
-    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(10);
+  it('compte douze passifs ordinaires, et repartit les cartes de palier par tier', () => {
+    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(12);
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',
       'contagion',
+      'pestilence',
+      'rebond',
+      'represailles',
     ]);
     expect(PASSIVES.filter((p) => p.tier === 'legendaire').map((p) => p.name)).toEqual([
       'transcendance',
       'fournaise',
       'hate-funeste',
+      'demesure',
+      'nuee',
     ]);
   });
 
@@ -57,23 +62,28 @@ describe('etape 13 : le catalogue des paliers', () => {
     expect(PASSIVE_KINDS).not.toContain('harvest');
   });
 
-  it('trois epiques, trois legendaires', () => {
+  it('six epiques, cinq legendaires', () => {
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',
       'contagion',
+      'pestilence',
+      'rebond',
+      'represailles',
     ]);
     expect(PASSIVES.filter((p) => p.tier === 'legendaire').map((p) => p.name)).toEqual([
       'transcendance',
       'fournaise',
       'hate-funeste',
+      'demesure',
+      'nuee',
     ]);
   });
 
   /**
    * Une carte de palier haut PEUT recouper le genre d'une commune A CONDITION
    * DE COUTER QUELQUE CHOSE — un `malus` ou une `rule`. Fournaise recoupe
-   * « puissance »/« acier » par son `kind: 'damage'`, mais son malus de PV max
+   * « puissance » par son `kind: 'damage'`, mais son malus de PV max
    * est la decision qu'elle impose : le cout distingue, pas le genre. Une carte
    * de palier GRATUITE qui recoupe une commune ne serait que la commune en plus
    * gros, sans contrepartie.

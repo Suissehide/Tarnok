@@ -29,7 +29,7 @@ import { GOLD_MAX } from './protocol';
  */
 
 /**
- * Multiplicateur du nombre d'ennemis par vague au palier `k` : `1 + 0,15 k`.
+ * Multiplicateur du nombre d'ennemis par vague au palier `k` : `1 + 0,3 k`.
  *
  * Lineaire, la ou les PV sont exponentiels : le cout de simulation croit avec
  * la horde, et `MAX_ENTITIES` est une limite dure. Une croissance
@@ -40,7 +40,7 @@ export function waveCountScale(k: number): number {
 }
 
 /**
- * Multiplicateur de l'or du palier `k` : `1,12^k`. Depuis l'etape 15, ne sert
+ * Multiplicateur de l'or du palier `k` : `1,25^k`. Depuis l'etape 15, ne sert
  * plus qu'a `palierGold` — les PV suivent `levelHpScale`.
  */
 export function hpScale(k: number): number {

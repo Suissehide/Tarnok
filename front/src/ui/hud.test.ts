@@ -17,9 +17,11 @@ import {
   type HudElements,
   type HudSource,
   paintAbility,
+  paintAllies,
   paintHud,
   paintPassives,
   paintSynergy,
+  paintWeapons,
   passiveRows,
   synergyRatio,
 } from './hud';
@@ -57,6 +59,8 @@ describe('le cablage vers index.html', () => {
     expect(document.getElementById('hud-gold')).not.toBeNull();
     // Le bandeau du porteur de coffre.
     expect(document.getElementById('hud-porteur')).not.toBeNull();
+    // Ce qu'un joueur a terre peut faire.
+    expect(document.getElementById('hud-fantome')).not.toBeNull();
     // La barre de bouclier, posee sur celle des PV.
     expect(document.getElementById('hud-shield')).not.toBeNull();
     expect(document.getElementById('hud-shield-fill')).not.toBeNull();
@@ -248,8 +252,8 @@ describe('passiveRows — ce que la colonne a a dire', () => {
     const source = new FakeSource().prend(VITALITE, 4).prend(CADENCE, 1);
 
     expect(passiveRows(source)).toEqual([
-      { name: passiveOf(VITALITE).label, kind: passiveOf(VITALITE).kind, stacks: 4 },
-      { name: passiveOf(CADENCE).label, kind: passiveOf(CADENCE).kind, stacks: 1 },
+      { name: passiveOf(VITALITE).label, passive: passiveOf(VITALITE), stacks: 4 },
+      { name: passiveOf(CADENCE).label, passive: passiveOf(CADENCE), stacks: 1 },
     ]);
   });
 
@@ -310,8 +314,8 @@ describe('paintPassives — les emplacements a l ecran', () => {
     // ⚠️ **Le nombre est la moitie du message** : un passif pris quatre fois
     // n'est pas un passif pris une fois.
     paintPassives(el.passiveList, [
-      { name: 'vitalite', kind: 'maxHp', stacks: 4 },
-      { name: 'cadence', kind: 'fireRate', stacks: 1 },
+      { name: 'vitalite', passive: passiveOf(VITALITE), stacks: 4 },
+      { name: 'cadence', passive: passiveOf(CADENCE), stacks: 1 },
     ]);
 
     expect(lignes()).toEqual(['vitalite ×4', 'cadence ×1']);
@@ -320,8 +324,8 @@ describe('paintPassives — les emplacements a l ecran', () => {
   });
 
   it('repeint a chaque appel, sans cumuler les emplacements precedents', () => {
-    paintPassives(el.passiveList, [{ name: 'vitalite', kind: 'maxHp', stacks: 1 }]);
-    paintPassives(el.passiveList, [{ name: 'vitalite', kind: 'maxHp', stacks: 2 }]);
+    paintPassives(el.passiveList, [{ name: 'vitalite', passive: passiveOf(VITALITE), stacks: 1 }]);
+    paintPassives(el.passiveList, [{ name: 'vitalite', passive: passiveOf(VITALITE), stacks: 2 }]);
 
     expect(lignes()).toEqual(['vitalite ×2']);
     expect(el.passiveList.children).toHaveLength(1);
@@ -362,15 +366,24 @@ describe('paintHud — chaque case du HUD recoit son ecriture', () => {
     source.kills = 1284;
     paintHud(el, INFO, 0, 0, source);
     expect(el.xpFill.style.getPropertyValue('--v')).toBe('0.25');
-    // L'XP lisible sur sa jauge, et la jauge est BIEN celle du sous-PV, en bleu.
     expect(el.xpLabel?.textContent).toBe('500 / 2000');
-    expect(el.xpFill.classList.contains('bar__fill--xp')).toBe(true);
+    expect(el.xpFill.parentElement?.classList.contains('xp')).toBe(true);
     expect(el.kills.textContent).toBe(`1${THIN_SPACE}284`);
   });
 
-  it('montre les emplacements du loadout, la dague comprise, puis les vides', () => {
-    paintHud(el, INFO, 0, 0, source);
+  it('montre les armes tenues et rien d autre ; le menu Echap montre aussi les places libres', () => {
+    const loadout = new Loadout();
+    paintWeapons(el.weapons, loadout);
+    expect(el.weapons.children).toHaveLength(loadout.weaponIds.length);
+    paintWeapons(el.weapons, loadout, 68, true);
     expect(el.weapons.children).toHaveLength(WEAPON_SLOTS);
+  });
+
+  it('en danger, le mot et le bord rouge s allument ; au-dessus, rien', () => {
+    paintHud(el, { ...INFO, hp: 10 }, 0, 0, source);
+    expect(el.hp.textContent).toMatch(/^Danger : /);
+    paintHud(el, INFO, 0, 0, source);
+    expect(el.hp.textContent).not.toContain('Danger');
   });
 
   it('ecrit le niveau', () => {
@@ -533,6 +546,27 @@ describe('paintAbility — la case du verbe', () => {
       vues.add(el.icon.getAttribute('src') ?? '');
     }
     expect(vues.size).toBe(4);
+  });
+});
+
+describe('paintAllies — les plaques des allies', () => {
+  const allie = { id: 2, classId: 1, name: 'Maud', hp: 80, maxHp: 100, elements: [2] };
+
+  it('une plaque par allie, sa vie en jauge, l alerte sous le seuil, « À terre » a zero', () => {
+    const root = document.createElement('div');
+    paintAllies(root, [allie]);
+    const plq = root.firstElementChild;
+    expect(plq?.textContent).toContain('Maud');
+    expect(plq?.querySelector<HTMLElement>('.jau')?.style.getPropertyValue('--v')).toBe('0.8');
+    expect(plq?.querySelector('.alerte')?.classList.contains('hidden')).toBe(true);
+
+    paintAllies(root, [{ ...allie, hp: 20 }]);
+    // La meme plaque : seule la jauge bouge.
+    expect(root.firstElementChild).toBe(plq);
+    expect(plq?.querySelector('.alerte')?.classList.contains('hidden')).toBe(false);
+
+    paintAllies(root, [{ ...allie, hp: 0 }]);
+    expect(root.textContent).toContain('À terre');
   });
 });
 

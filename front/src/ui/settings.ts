@@ -2,8 +2,7 @@
  * Les options du joueur, gardees dans CE navigateur.
  *
  * ⚠️ **Seulement ce qui marche** : une option qui ne fait rien ment (pas de
- * secousse de camera, de chiffres de degats ni de langue tant que le jeu ne
- * les a pas).
+ * langue tant que le jeu n'en a qu'une).
  *
  * `localStorage` peut manquer ou lever (navigation privee, stockage bloque) :
  * chaque acces est garde, et les valeurs par defaut s'appliquent alors.
@@ -13,6 +12,16 @@ export interface Settings {
   combosOpen: boolean;
   /** La mini-carte est affichee. */
   minimap: boolean;
+  /** La camera tremble aux impacts et aux reactions. */
+  shake: boolean;
+  /** Les eclairs blancs sont francs ; sinon adoucis. */
+  flashes: boolean;
+  /** Les chiffres de degats sont affiches. */
+  damage: boolean;
+  /** Taille de l'interface de combat, en pour cent (80 a 115). */
+  uiScale: number;
+  /** Marge de l'ecran, en pour cent (0 a 8) : les televiseurs rognent les bords. */
+  margin: number;
   /** Volumes, de 0 a 100 (`audio/audio.ts`). */
   master: number;
   music: number;
@@ -22,6 +31,11 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   combosOpen: false,
   minimap: true,
+  shake: true,
+  flashes: true,
+  damage: true,
+  uiScale: 100,
+  margin: 3.5,
   master: 80,
   music: 50,
   sfx: 80,
@@ -37,10 +51,18 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | null = safeStor
       return { ...DEFAULT_SETTINGS };
     }
     const parsed = JSON.parse(raw) as Partial<Record<keyof Settings, unknown>>;
+    const bool = (key: 'combosOpen' | 'minimap' | 'shake' | 'flashes' | 'damage'): boolean => {
+      const v = parsed[key];
+      return typeof v === 'boolean' ? v : DEFAULT_SETTINGS[key];
+    };
     return {
-      combosOpen:
-        typeof parsed.combosOpen === 'boolean' ? parsed.combosOpen : DEFAULT_SETTINGS.combosOpen,
-      minimap: typeof parsed.minimap === 'boolean' ? parsed.minimap : DEFAULT_SETTINGS.minimap,
+      combosOpen: bool('combosOpen'),
+      minimap: bool('minimap'),
+      shake: bool('shake'),
+      flashes: bool('flashes'),
+      damage: bool('damage'),
+      uiScale: between(parsed.uiScale, 80, 115, DEFAULT_SETTINGS.uiScale),
+      margin: between(parsed.margin, 0, 8, DEFAULT_SETTINGS.margin),
       master: volume(parsed.master, DEFAULT_SETTINGS.master),
       music: volume(parsed.music, DEFAULT_SETTINGS.music),
       sfx: volume(parsed.sfx, DEFAULT_SETTINGS.sfx),
@@ -65,9 +87,21 @@ export function saveSettings(
 
 /** Un volume garde, borne a [0, 100] ; sinon la valeur par defaut. */
 function volume(v: unknown, fallback: number): number {
-  return typeof v === 'number' && Number.isFinite(v)
-    ? Math.min(100, Math.max(0, Math.round(v)))
-    : fallback;
+  return Math.round(between(v, 0, 100, fallback));
+}
+
+/** Un nombre garde, borne a [min, max] ; sinon la valeur par defaut. */
+function between(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+/** Pose sur la page les reglages que la CSS lit : taille et marge de l'interface de combat. */
+export function applySettings(
+  settings: Settings,
+  root: HTMLElement = document.documentElement,
+): void {
+  root.style.setProperty('--taille-ui', `${settings.uiScale}`);
+  root.style.setProperty('--bord-ecran', `${settings.margin}`);
 }
 
 const PICK_KEY = 'tarnok.pick';
@@ -128,11 +162,11 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** Les touches du jeu, pour l'onglet Commandes. */
-export const CONTROLS: readonly { action: string; keys: string }[] = [
-  { action: 'Se déplacer', keys: 'ZQSD · WASD · flèches' },
-  { action: 'Viser', keys: 'Souris' },
-  { action: 'Verbe de la classe', keys: 'Espace' },
-  { action: 'Aide des combinaisons', keys: 'H' },
-  { action: 'Menu', keys: 'Échap' },
+/** Les touches du jeu, pour les options (WASD et les fleches marchent aussi). */
+export const CONTROLS: readonly { action: string; keys: readonly string[] }[] = [
+  { action: 'Se déplacer', keys: ['Z', 'Q', 'S', 'D'] },
+  { action: 'Viser', keys: ['Souris'] },
+  { action: 'Verbe de la classe', keys: ['Espace'] },
+  { action: 'Combinaisons', keys: ['H'] },
+  { action: 'Menu', keys: ['Échap'] },
 ];

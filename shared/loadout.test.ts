@@ -238,19 +238,18 @@ describe('etape 13 : un malus est un bonus negatif', () => {
     expect(maxHpOf(l, 25)).toBe(PLAYER_MAX_HP + 25);
   });
 
-  it('bonus() sans malus somme toujours pareil : la branche de retrait ne derange pas ce chemin', () => {
-    // 'puissance' et 'acier' sont deux passifs DISTINCTS de genre 'damage',
-    // sans malus : la somme a travers un meme kind doit tenir malgre la
-    // branche de malus de `bonus()`.
+  it('bonus() somme a travers deux passifs du meme genre', () => {
+    // 'puissance' et 'fournaise' sont deux passifs DISTINCTS de genre
+    // 'damage' ; le malus de la seconde porte sur un autre genre.
     const puissance = PASSIVES.find((p) => p.name === 'puissance');
-    const acier = PASSIVES.find((p) => p.name === 'acier');
-    if (!puissance || !acier) {
-      throw new Error('fixture : puissance ou acier absent du catalogue');
+    const fournaise = PASSIVES.find((p) => p.name === 'fournaise');
+    if (!puissance || !fournaise) {
+      throw new Error('fixture : puissance ou fournaise absent du catalogue');
     }
     const l = new Loadout();
     l.addPassive(puissance.id);
-    l.addPassive(acier.id);
-    expect(l.bonus('damage')).toBeCloseTo(puissance.magnitude + acier.magnitude, 6);
+    l.addPassive(fournaise.id);
+    expect(l.bonus('damage')).toBeCloseTo(puissance.magnitude + fournaise.magnitude, 6);
   });
 });
 
