@@ -1323,6 +1323,10 @@
     display: grid;
     place-items: center;
   }
+  /* Le bandeau d'element prend la place : un nom sur deux lignes le touchait. */
+  .etiq:has(.draft-card__element) .nom {
+    margin: 7px -8px 0;
+  }
   .vers {
     width: 0;
     height: 0;

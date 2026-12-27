@@ -181,6 +181,8 @@ describe('l explosion du kamikaze', () => {
   it('dans le salon, un kamikaze au contact explose : il meurt, le joueur encaisse', () => {
     const room = new Room(5);
     room.join(1);
+    // Hors du cercle du monastere, qui soignerait la blessure mesuree.
+    room.debugPlace(1, 2000, 2000);
     room.step(DT);
     const pos = room.positionOf(1) ?? { x: 0, y: 0 };
     const pvAvant = room.hpOf(1);
@@ -199,6 +201,8 @@ describe('la reaction en chaine', () => {
   it('dans le salon, un kamikaze ABATTU explose aussi : le joueur dans son rayon encaisse', () => {
     const room = new Room(5);
     room.join(1);
+    // Hors du cercle du monastere, qui soignerait la blessure mesuree.
+    room.debugPlace(1, 2000, 2000);
     room.step(DT);
     const pos = room.positionOf(1) ?? { x: 0, y: 0 };
     // Dans le rayon de l'explosion, hors du contact : seule sa mort peut blesser.

@@ -2001,6 +2001,8 @@ describe('le passif de regeneration (etape 6a, tache 17)', () => {
    * le jeu ne peut pas produire.
    */
   function blesse(room: Room, playerId: number, waveId: number, ticks: number): number {
+    // Hors du cercle du monastere : il rendrait la blessure aussitot.
+    room.debugPlace(playerId, 2000, 2000);
     const avant = hpOf(room, playerId);
     const pos = positionOf(room, playerId);
     const monstre = spawnMonsterAt(room, waveId, pos.x, pos.y);
@@ -2116,6 +2118,9 @@ describe('le passif de regeneration (etape 6a, tache 17)', () => {
     prend(room, 1, REGAIN, 1);
     prend(room, 2, REGAIN, 1);
 
+    // Loin du monastere, qui soignerait le vivant.
+    room.debugPlace(1, 2000, 2000);
+    room.debugPlace(2, 2400, 2000);
     const p1 = positionOf(room, 1);
     const p2 = positionOf(room, 2);
     // Les deux positions de naissance sont assez ecartees pour qu'un monstre
@@ -2455,6 +2460,7 @@ describe('les bonus de compte entrent en jeu a la connexion (etape 7b, tache 6)'
       const room = new Room(0x07_6b_000b);
       room.join(1, grants);
 
+      room.debugPlace(1, 2000, 2000); // hors du cercle du monastere
       const pos = positionOf(room, 1);
       const monstre = spawnMonsterAt(room, 700, pos.x, pos.y);
       for (let t = 0; t < 40; t++) {
@@ -4354,6 +4360,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('annonce UNE fois, tient le boss immobile pendant le chargement, puis le fait traverser le couloir sans jamais rien annoncer de plus', () => {
     const room = new Room(0xc0de_5b15);
     room.join(1);
+    room.debugPlace(1, 3500, 2300); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const tickApparition = room.tick;
     const ancre = positionOf(room, 1);
@@ -4460,6 +4467,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('refait mal a la charge suivante, au meme joueur', () => {
     const room = new Room(0xc0de_5b16);
     room.join(1);
+    room.debugPlace(1, 2600, 3600); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const ancre = positionOf(room, 1);
     // ⚠️ Un cote DEGAGE : le boss qui charge bute sur un arbre ou un rocher
@@ -4575,6 +4583,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('la frappe du minotaure blesse une fois, puis le sol gele ralentit le joueur', () => {
     const room = new Room(0xc0de_5b15);
     room.join(1);
+    room.debugPlace(1, 1700, 2100); // loin du monastere, qui soignerait le coup
     const bossId = jusquAuBoss(room, archetypeIdOf('minotaur'));
     let charge: BossCharge | null = null;
     for (let t = 0; t < 5 * TICK_HZ && charge === null; t++) {
@@ -6950,7 +6959,7 @@ describe('le mort n est pas un leurre invulnerable', () => {
     const room = new Room(0x0d_ea_0001);
     room.join(1);
     room.join(2); // un vivant : la run continue, `step` ne revient pas en tete
-    room.debugPlace(1, 2000, 2000);
+    room.debugPlace(1, 2000, 2200);
     room.debugKill(1);
     room.applyInput(1, 1, 127, 0);
     const avant = positionOf(room, 1);

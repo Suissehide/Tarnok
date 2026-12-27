@@ -633,7 +633,8 @@ describe('le livrable du §13 sur quatre sockets reelles (etape 5a, tache 10)', 
     // donc chaque reaction a lieu sur la seule cible du salon.
     room.grantCard(a.playerId, { nature: CARD.WEAPON, refId: ARME_BRAISE });
     room.grantCard(a.playerId, { nature: CARD.WEAPON, refId: ARME_GIVRE });
-    const cible = poseCible(room, 9200, pa.x + DISTANCE_CIBLE, pa.y);
+    // A gauche : a droite, les murs du monastere arreteraient la cible, qui doit marcher.
+    const cible = poseCible(room, 9200, pa.x - DISTANCE_CIBLE, pa.y);
 
     // ⚠️ **La cible n'est PAS figee, contrairement aux autres decors de ce
     // fichier.** Une cible immobile verrait tous ses champs se rafraichir au

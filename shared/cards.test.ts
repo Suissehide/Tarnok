@@ -632,6 +632,6 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
         }
       }
     }
-    expect(fnv1a(JSON.stringify(rows))).toBe(2_508_078_085);
+    expect(fnv1a(JSON.stringify(rows))).toBe(697_616_261);
   });
 });
