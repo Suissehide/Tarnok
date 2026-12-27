@@ -136,6 +136,8 @@ interface Hit {
   power: number;
   seed: number;
   bornMs: number;
+  /** Le porteur d'une pulsation d'Encensoir : elle le suit. */
+  by?: number;
 }
 
 interface Burst {
@@ -229,7 +231,10 @@ export class EffectsRenderer {
   }
 
   /** Les coups vivants, pour les tests. */
-  get hits(): { impacts: readonly { weapon: number }[]; blasts: readonly { weapon: number }[] } {
+  get hits(): {
+    impacts: readonly { weapon: number }[];
+    blasts: readonly { weapon: number; x: number }[];
+  } {
     return { impacts: this.#impacts, blasts: this.#blasts };
   }
 
@@ -237,7 +242,7 @@ export class EffectsRenderer {
     // ⚠️ Avant la garde : les evenements s'observent meme si les planches ne
     // sont pas encore la, sinon ils partiraient tous a leur arrivee.
     this.#observe(f, nowMs);
-    this.#observeHits(f.hits, nowMs);
+    this.#observeHits(f, nowMs);
     const pen = this.pen;
     if (!pen.ready) {
       return;
@@ -364,7 +369,7 @@ export class EffectsRenderer {
    * Un flash d'impact vit 220 ms chez le client, un souffle dessine bien plus :
    * on le recopie a sa naissance, comme une reaction.
    */
-  #observeHits(hits: HitFlashes, nowMs: number): void {
+  #observeHits({ hits, players }: EffectsFrame, nowMs: number): void {
     let last = this.#lastHit;
     for (let i = 0; i < hits.count; i++) {
       const bornMs = hits.bornMs[i] ?? 0;
@@ -377,10 +382,14 @@ export class EffectsRenderer {
       if (list.length >= (radius > 0 ? MAX_BLASTS : MAX_IMPACTS)) {
         list.shift();
       }
+      const weapon = weaponOfTint(hits.tint[i] ?? 0);
+      const [x, y] = [hits.x[i] ?? 0, hits.y[i] ?? 0];
+      const by = weapon === CENSER && radius > 0 ? nearest(players, x, y)?.id : undefined;
       list.push({
-        weapon: weaponOfTint(hits.tint[i] ?? 0),
-        x: hits.x[i] ?? 0,
-        y: hits.y[i] ?? 0,
+        weapon,
+        x,
+        y,
+        ...(by === undefined ? {} : { by }),
         radius,
         power: hits.power[i] ?? 0,
         seed: this.#hits++,
@@ -444,11 +453,13 @@ export class EffectsRenderer {
     const lit = new Set<number>();
     for (let i = this.#blasts.length - 1; i >= 0; i--) {
       const b = this.#blasts[i];
-      if (!b || b.weapon !== CENSER || nowMs - b.bornMs > 16 * MS_PER_TICK) {
+      const by = b?.by === undefined ? undefined : f.players.find((p) => p.id === b.by);
+      if (!b || !by) {
         continue;
       }
-      const by = f.players.find((p) => p.hp > 0 && Math.hypot(p.x - b.x, p.y - b.y) < 60);
-      if (by && !lit.has(by.id)) {
+      b.x = by.x;
+      b.y = by.y;
+      if (by.hp > 0 && !lit.has(by.id) && nowMs - b.bornMs <= 16 * MS_PER_TICK) {
         lit.add(by.id);
         censer(this.pen, by.x, by.y, b.radius, clock);
       }
@@ -631,6 +642,16 @@ export class EffectsRenderer {
     }
     pen.veil = 1;
   }
+}
+
+/** Le joueur debout le plus proche : une pulsation part de son porteur. */
+function nearest(
+  players: EffectsFrame['players'],
+  x: number,
+  y: number,
+): EffectsFrame['players'][number] | undefined {
+  const d = (p: { x: number; y: number }): number => Math.hypot(p.x - x, p.y - y);
+  return players.filter((p) => p.hp > 0).sort((a, b) => d(a) - d(b))[0];
 }
 
 /** Retire de `list` ce qui a fini de jouer. */

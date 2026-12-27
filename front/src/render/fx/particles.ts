@@ -68,6 +68,8 @@ export const RAMPS = {
   givre: ['ffffff', 'c6f3ff', '7ad8ff', '2f74c4'],
   foudre: ['ffffff', 'fff7a0', 'f3e94b', 'c78a1a'],
   poix: ['e8a848', '8a5428', '53331d', '2b1c14'],
+  /** La fumee d'encens : la poix qui brule, claire sur l'herbe. */
+  encens: ['fff0c0', 'f2b550', 'b8742f', '5a3320'],
   chaux: ['ffffff', 'f7f1e0', 'e8dcc0', 'ab946e'],
   vif: ['ffffff', 'e2dfff', 'b9b4ff', '6a61b8'],
   suie: ['8d8a94', '5d5b68', '44424f', '2c2a38'],
