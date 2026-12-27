@@ -10,6 +10,7 @@ const calme: CueSnapshot = {
   level: 1,
   gold: 0,
   hp: 100,
+  boss: false,
   bossCharging: false,
   abilityCooldown: 0,
   pings: 0,
@@ -36,9 +37,18 @@ describe('cuesBetween — le son se deduit de ce qui change', () => {
     expect(cuesBetween({ ...calme, xp: 19 }, { ...calme, level: 2, xp: 0 })).toEqual(['levelup']);
   });
 
-  it('une blessure sonne, la mort non (le bilan s en charge)', () => {
+  it('une blessure, une chute et une releve ont chacune leur son', () => {
     expect(cuesBetween(calme, { ...calme, hp: 80 })).toEqual(['hurt']);
-    expect(cuesBetween(calme, { ...calme, hp: 0 })).toEqual([]);
+    expect(cuesBetween(calme, { ...calme, hp: 0 })).toEqual(['mort']);
+    expect(cuesBetween({ ...calme, hp: 0 }, { ...calme, hp: 0 })).toEqual([]);
+    expect(cuesBetween({ ...calme, hp: 0 }, { ...calme, hp: 50 })).toEqual(['releve']);
+  });
+
+  it('le boss s annonce a son arrivee, ni pendant ni a sa mort', () => {
+    const avecBoss = { ...calme, boss: true };
+    expect(cuesBetween(calme, avecBoss)).toEqual(['boss']);
+    expect(cuesBetween(avecBoss, avecBoss)).toEqual([]);
+    expect(cuesBetween(avecBoss, calme)).toEqual([]);
   });
 
   it('la charge du boss sonne a son depart, pas pendant', () => {
