@@ -12,6 +12,8 @@ export interface Settings {
   combosOpen: boolean;
   /** La mini-carte est affichee. */
   minimap: boolean;
+  /** Taille de la mini-carte, en pour cent (60 a 150). */
+  minimapScale: number;
   /** La camera tremble aux impacts et aux reactions. */
   shake: boolean;
   /** Les eclairs blancs sont francs ; sinon adoucis. */
@@ -31,6 +33,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   combosOpen: false,
   minimap: true,
+  minimapScale: 100,
   shake: true,
   flashes: true,
   damage: true,
@@ -58,6 +61,7 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> | null = safeStor
     return {
       combosOpen: bool('combosOpen'),
       minimap: bool('minimap'),
+      minimapScale: between(parsed.minimapScale, 60, 150, DEFAULT_SETTINGS.minimapScale),
       shake: bool('shake'),
       flashes: bool('flashes'),
       damage: bool('damage'),
@@ -95,12 +99,13 @@ function between(v: unknown, min: number, max: number, fallback: number): number
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 }
 
-/** Pose sur la page les reglages que la CSS lit : taille et marge de l'interface de combat. */
+/** Pose sur la page les reglages que la CSS lit : taille et marge de l'interface de combat, taille de la mini-carte. */
 export function applySettings(
   settings: Settings,
   root: HTMLElement = document.documentElement,
 ): void {
   root.style.setProperty('--taille-ui', `${settings.uiScale}`);
+  root.style.setProperty('--taille-carte', `${settings.minimapScale}`);
   root.style.setProperty('--bord-ecran', `${settings.margin}`);
 }
 

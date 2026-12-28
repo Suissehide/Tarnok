@@ -1138,8 +1138,8 @@
       inset 0 -4px 0 #cdb98f;
   }
   .mca canvas {
-    width: 240px;
-    height: 240px;
+    width: calc(3.2px * var(--taille-carte, 100));
+    height: calc(3.2px * var(--taille-carte, 100));
     display: block;
     border-radius: 50%;
     /* Un anneau, pas un drop-shadow : il se verrait a travers le terrain translucide. */

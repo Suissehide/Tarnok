@@ -32,6 +32,7 @@ describe('les options gardees dans le navigateur', () => {
     const gardees = {
       combosOpen: true,
       minimap: false,
+      minimapScale: 130,
       shake: false,
       flashes: false,
       damage: false,
@@ -63,6 +64,8 @@ describe('les options gardees dans le navigateur', () => {
     const s = memoire();
     s.setItem('tarnok.settings', JSON.stringify({ uiScale: 400, margin: -2 }));
     expect(loadSettings(s)).toMatchObject({ uiScale: 115, margin: 0 });
+    s.setItem('tarnok.settings', JSON.stringify({ minimapScale: 900 }));
+    expect(loadSettings(s).minimapScale).toBe(150);
   });
 
   it('survit a un stockage qui leve ou qui manque', () => {

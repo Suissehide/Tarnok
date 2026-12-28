@@ -31,10 +31,10 @@ export function paintVolumes(root: HTMLElement, draft: Settings): void {
 /** L'unite de chaque curseur de lisibilite : des pour-cent, a la virgule francaise. */
 const reglage = (v: number): string => `${v.toLocaleString('fr-FR')} %`;
 
-/** Peint les curseurs de lisibilite (taille, marge) et leur valeur. */
+/** Peint les curseurs de lisibilite (tailles, marge) et leur valeur. */
 export function paintSliders(root: HTMLElement, draft: Settings): void {
   for (const input of root.querySelectorAll<HTMLInputElement>('[data-reglage]')) {
-    const key = input.dataset.reglage as 'uiScale' | 'margin';
+    const key = input.dataset.reglage as 'uiScale' | 'margin' | 'minimapScale';
     input.value = String(draft[key]);
     const label = root.querySelector(`[data-reglage-value="${key}"]`);
     if (label) {
@@ -83,7 +83,7 @@ export function wireOptions(
   current: () => Settings,
   onApply: (draft: Settings) => void,
   onBack: () => void,
-  /** Le brouillon a entendre et voir tout de suite (volumes, taille, marge) ; Retour rend l'ancien. */
+  /** Le brouillon a entendre et voir tout de suite (volumes, tailles, marge) ; Retour rend l'ancien. */
   onPreview: (draft: Settings) => void = () => undefined,
 ): { open: () => void } {
   let draft: Settings = current();
@@ -109,7 +109,7 @@ export function wireOptions(
     });
   }
   for (const input of root.querySelectorAll<HTMLInputElement>('[data-reglage]')) {
-    const key = input.dataset.reglage as 'uiScale' | 'margin';
+    const key = input.dataset.reglage as 'uiScale' | 'margin' | 'minimapScale';
     input.addEventListener('input', () => {
       draft = { ...draft, [key]: Number(input.value) };
       paintSliders(root, draft);

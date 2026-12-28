@@ -231,6 +231,8 @@ const options = wireOptions(
     audio.setVolumes(draft);
     applySettings(draft);
     stage.comfort = draft;
+    // Appliquer depuis le menu Echap vaut aussi pour la partie en cours.
+    el('hud-minimap').parentElement?.classList.toggle('hidden', !draft.minimap);
     el('options-status').textContent = saveSettings(draft)
       ? 'Options enregistrées.'
       : 'Options appliquées pour cette session (stockage indisponible).';

@@ -333,6 +333,11 @@
                     <button type="button" data-value="false" class="btn"><span>Masquée</span></button>
                   </div>
                 </div>
+                <label class="reglage">
+                  <span class="options-label">Taille de la mini-carte</span>
+                  <input data-reglage="minimapScale" type="range" min="60" max="150" step="10" class="options-range" />
+                  <span data-reglage-value="minimapScale" class="options-value num"></span>
+                </label>
                 <h3 class="titre" style="font-size: 38px; margin: 14px 0 2px">Commandes</h3>
                 <ul id="options-controls" style="margin: 0; padding: 0; list-style: none"></ul>
               </div>
@@ -420,7 +425,7 @@
 
             <!-- Mini-carte : le voisinage du joueur, ronde, sans cadre. -->
             <div class="mca absolute" style="right: 0; bottom: 0">
-              <canvas id="hud-minimap" width="240" height="240" role="img" aria-label="Mini-carte"></canvas>
+              <canvas id="hud-minimap" width="320" height="320" role="img" aria-label="Mini-carte"></canvas>
             </div>
             <div class="row ol absolute" style="left: 0; bottom: 0; gap: 10px; font-size: 20px">
               <button id="hud-combos-toggle" type="button" aria-expanded="false" class="row pointer-events-auto" style="gap: 10px">
