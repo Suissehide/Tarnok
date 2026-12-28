@@ -1854,9 +1854,6 @@
   }
 
   /* Le voile des chargements de page (`#boot`, pose par `index.html`). */
-  :root {
-    --boot: visible;
-  }
   .boot__course {
     position: absolute;
     left: 864px;

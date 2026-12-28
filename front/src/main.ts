@@ -113,16 +113,39 @@ const el = <T extends HTMLElement>(id: string): T => {
  * Le voile `#boot` couvre la page des sa premiere image (`index.html`) et se
  * leve quand le menu est habille et ses boutons cables — ou au bout de
  * `BOOT_MAX_MS` : une planche ou un compte qui traine ne bloque pas l'entree.
+ *
+ * ⚠️ **Un fond uni d'abord, le reste d'un bloc (`pret`).** Peint a mesure, le
+ * voile se chargeait lui-meme sous les yeux, et deux fois : avant puis apres
+ * le rechargement. Une attente plus courte que `BOOT_CALM_MS` reste unie.
+ * Montre, il reste `BOOT_SHOWN_MS` : jamais un clignotement.
  */
+const BOOT_CALM_MS = 600;
+const BOOT_SHOWN_MS = 600;
+const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+let bootShown: Promise<void> | null = null;
 const BOOT_MAX_MS = 8000;
 const boot = el('boot');
 let wired!: () => void;
 const wiring = new Promise<void>((resolve) => {
   wired = resolve;
 });
+/** Les images du voile, lues la ou `main.css` les pose. */
+const bootImages = [...boot.querySelectorAll('.nuage, .boot__course')].map((node) => {
+  const img = new Image();
+  img.src = getComputedStyle(node).backgroundImage.slice(5, -2);
+  return img.decode?.();
+});
+void Promise.allSettled([
+  ...bootImages,
+  document.fonts?.load('600 64px "Grenze Gotisch"'),
+  delay(BOOT_CALM_MS),
+]).then(() => {
+  boot.classList.add('pret');
+  bootShown = delay(BOOT_SHOWN_MS);
+});
 /** Retour au menu (ou au salon, au rejeu) : le voile d'abord, la page se recharge dessous. */
 function reloadPage(): void {
-  boot.classList.remove('hidden');
+  boot.classList.remove('hidden', 'pret');
   window.location.reload();
 }
 
@@ -142,10 +165,9 @@ for (const img of document.querySelectorAll<HTMLImageElement>('img[data-icon]'))
 for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-scene]')) {
   dressing.push(paintScene(canvas, canvas.dataset.scene as SceneName));
 }
-void Promise.race([
-  Promise.allSettled([...dressing, wiring]),
-  new Promise((resolve) => window.setTimeout(resolve, BOOT_MAX_MS)),
-]).then(() => boot.classList.add('hidden'));
+void Promise.race([Promise.allSettled([...dressing, wiring]), delay(BOOT_MAX_MS)])
+  .then(() => bootShown)
+  .then(() => boot.classList.add('hidden'));
 // Les quatre chevaliers attendent sur l'ile du menu : `[joueur, classe, x, y]`.
 for (const [player, classId, x, y] of [
   [3, 2, 950, 645],
