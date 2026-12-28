@@ -661,10 +661,12 @@ function join(code: string, rejoining = false, replaying = false): void {
       hud.toggleAttribute('inert', true);
       el('draft').toggleAttribute('inert', true);
       el('portal-layer').toggleAttribute('inert', true);
+      const tone = summaryTone(client.portalDecision, client.portalGold, client.gold);
+      audio.playMusic(tone.victory ? 'victoire' : 'defaite');
       paintSummary(
         summaryElements,
         result,
-        summaryTone(client.portalDecision, client.portalGold, client.gold),
+        tone,
         client.roster.map(({ playerId, classId }) => ({
           id: playerId,
           classId,
@@ -1065,6 +1067,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         level: client.level,
         gold: client.gold,
         hp: state.players.find((p) => p.id === state.localId)?.hp ?? 0,
+        boss: client.boss !== null,
         bossCharging:
           client.bossCharge !== null && chargeWindsUpAt(client.bossCharge, client.hordeTick),
         abilityCooldown: client.abilityCooldownTicks,
@@ -1075,6 +1078,10 @@ function join(code: string, rejoining = false, replaying = false): void {
       };
       for (const cue of cuesBetween(lastCues, cur)) {
         audio.play(cue);
+      }
+      // Au bilan, la victoire ou la defaite garde la main.
+      if (cur.boss !== (lastCues?.boss ?? false) && summary.classList.contains('hidden')) {
+        audio.playMusic(cur.boss ? 'boss' : 'game');
       }
       lastCues = cur;
     }

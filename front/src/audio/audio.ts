@@ -1,8 +1,7 @@
 /**
  * Le son et la musique, SYNTHETISES dans le navigateur (Web Audio) : aucun
- * fichier, donc ni licence ni depot sur MinIO. Les effets sont de courtes
- * enveloppes d'oscillateurs et de bruit ; la musique est une boucle generee a
- * la volee, une gamme et une progression fixes, une melodie tiree au hasard.
+ * fichier, donc ni licence ni depot sur MinIO. Les musiques sont ecrites dans
+ * `score.ts`, les effets dans `cues.ts`, et `band.ts` joue les deux.
  *
  * ⚠️ **Le contexte audio nait au premier geste du joueur.** Les navigateurs
  * refusent de jouer un son avant une interaction (`unlock`) ; tout appel avant
@@ -13,6 +12,10 @@
 
 import { PING_INTENTS } from '@shared/ping';
 
+import { Band } from './band';
+import { playCue } from './cues';
+import { barNotes, PIECES, type Track } from './score';
+
 export type Cue =
   | 'hit'
   | 'kill'
@@ -20,8 +23,11 @@ export type Cue =
   | 'coin'
   | 'levelup'
   | 'hurt'
+  | 'mort'
+  | 'releve'
   | 'reaction'
   | 'charge'
+  | 'boss'
   | 'ability'
   | 'click'
   | 'ping-viens'
@@ -40,6 +46,8 @@ export interface CueSnapshot {
   level: number;
   gold: number;
   hp: number;
+  /** Un boss est-il en vie ? */
+  boss: boolean;
   bossCharging: boolean;
   abilityCooldown: number;
   /** Pings recus depuis la connexion. */
@@ -81,6 +89,15 @@ export function cuesBetween(prev: CueSnapshot | null, cur: CueSnapshot): Cue[] {
   if (cur.hp < prev.hp && cur.hp > 0) {
     out.push('hurt');
   }
+  if (cur.hp <= 0 && prev.hp > 0) {
+    out.push('mort');
+  }
+  if (cur.hp > 0 && prev.hp <= 0) {
+    out.push('releve');
+  }
+  if (cur.boss && !prev.boss) {
+    out.push('boss');
+  }
   if (cur.bossCharging && !prev.bossCharging) {
     out.push('charge');
   }
@@ -120,8 +137,11 @@ const MIN_GAP_S: Record<Cue, number> = {
   coin: 0.08,
   levelup: 0.5,
   hurt: 0.25,
+  mort: 1,
+  releve: 1,
   reaction: 0.12,
   charge: 0.5,
+  boss: 1,
   ability: 0.2,
   click: 0.05,
   'ping-viens': 0.15,
@@ -132,30 +152,33 @@ const MIN_GAP_S: Record<Cue, number> = {
   evenement: 1,
 };
 
-/** Re pour la musique : une gamme dorienne, modale et un peu medievale. */
-const DORIAN = [0, 2, 3, 5, 7, 9, 10];
-const ROOT_HZ = 146.83; // Re3
-const hz = (semitones: number): number => ROOT_HZ * 2 ** (semitones / 12);
-
-/** Les accords de la boucle, en degres de la gamme (i, VII, IV, i). */
-const PROGRESSION = [0, 6, 3, 0];
-
-export type Track = 'menu' | 'game';
+/** Des orbes ramassees a moins de ca l'une de l'autre montent la gamme, en secondes. */
+const STREAK_S = 0.6;
+/** Fondu d'une musique a l'autre, en secondes. */
+const FADE_S = 1.2;
+/**
+ * Avance de pose des mesures, en secondes. Plus d'une seconde : un onglet cache
+ * ne reveille ses minuteries qu'une fois par seconde, et la musique y tient.
+ */
+const AHEAD_S = 1.3;
 
 export class AudioEngine {
   #ctx: AudioContext | null = null;
   #master: GainNode | null = null;
   #musicBus: GainNode | null = null;
   #sfxBus: GainNode | null = null;
-  #noise: AudioBuffer | null = null;
+  #music: Band | null = null;
+  #sfx: Band | null = null;
+  #sfxStrip: GainNode | null = null;
   #volumes: Volumes;
   #last = new Map<Cue, number>();
+  #streak = 0;
   #track: Track | null = null;
   #wanted: Track | null = null;
+  #strip: GainNode | null = null;
   #timer: number | null = null;
-  #nextBeat = 0;
-  #beat = 0;
-  #melody = 0;
+  #nextBar = 0;
+  #bar = 0;
 
   constructor(volumes: Volumes) {
     this.#volumes = volumes;
@@ -172,18 +195,18 @@ export class AudioEngine {
       }
       const ctx = new Ctor();
       this.#ctx = ctx;
+      // Vingt morts d'un coup s'additionnent : le compresseur evite la saturation.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.connect(ctx.destination);
       this.#master = ctx.createGain();
-      this.#master.connect(ctx.destination);
+      this.#master.connect(limiter);
       this.#musicBus = ctx.createGain();
       this.#musicBus.connect(this.#master);
       this.#sfxBus = ctx.createGain();
       this.#sfxBus.connect(this.#master);
-      const len = Math.floor(ctx.sampleRate * 0.5);
-      this.#noise = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = this.#noise.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
+      this.#music = new Band(ctx, this.#musicBus);
+      this.#sfx = new Band(ctx, this.#sfxBus);
+      this.#sfxStrip = this.#sfx.strip();
       this.setVolumes(this.#volumes);
       if (this.#wanted) {
         this.playMusic(this.#wanted);
@@ -197,134 +220,33 @@ export class AudioEngine {
     const t = this.#ctx?.currentTime ?? 0;
     // Courbe au carre : l'oreille entend le volume en logarithme.
     this.#master?.gain.setTargetAtTime((v.master / 100) ** 2, t, 0.02);
-    this.#musicBus?.gain.setTargetAtTime(0.5 * (v.music / 100) ** 2, t, 0.02);
+    this.#musicBus?.gain.setTargetAtTime(0.8 * (v.music / 100) ** 2, t, 0.02);
     this.#sfxBus?.gain.setTargetAtTime((v.sfx / 100) ** 2, t, 0.02);
   }
 
   /** Joue un effet, s'il n'a pas deja sonne a l'instant. */
   play(cue: Cue): void {
     const ctx = this.#ctx;
-    const bus = this.#sfxBus;
-    if (!ctx || !bus || ctx.state !== 'running') {
+    if (!ctx || !this.#sfx || !this.#sfxStrip || ctx.state !== 'running') {
       return;
     }
     const now = ctx.currentTime;
-    if (now - (this.#last.get(cue) ?? -1) < MIN_GAP_S[cue]) {
+    const since = now - (this.#last.get(cue) ?? Number.NEGATIVE_INFINITY);
+    if (since < MIN_GAP_S[cue]) {
       return;
     }
     this.#last.set(cue, now);
-    const tone = (
-      type: OscillatorType,
-      from: number,
-      to: number,
-      at: number,
-      dur: number,
-      gain: number,
-    ): void => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = type;
-      o.frequency.setValueAtTime(from, now + at);
-      o.frequency.exponentialRampToValueAtTime(Math.max(20, to), now + at + dur);
-      g.gain.setValueAtTime(0.0001, now + at);
-      g.gain.exponentialRampToValueAtTime(gain, now + at + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + at + dur);
-      o.connect(g).connect(bus);
-      o.start(now + at);
-      o.stop(now + at + dur + 0.02);
-    };
-    const noise = (at: number, dur: number, gain: number, freq: number): void => {
-      if (!this.#noise) {
-        return;
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = this.#noise;
-      const f = ctx.createBiquadFilter();
-      f.type = 'bandpass';
-      f.frequency.value = freq;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(gain, now + at);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + at + dur);
-      src.connect(f).connect(g).connect(bus);
-      src.start(now + at);
-      src.stop(now + at + dur + 0.02);
-    };
-    switch (cue) {
-      case 'hit':
-        noise(0, 0.05, 0.12, 2200);
-        break;
-      case 'kill':
-        noise(0, 0.12, 0.2, 900);
-        tone('square', 220, 90, 0, 0.1, 0.05);
-        break;
-      case 'xp':
-        tone('sine', 880 + Math.random() * 120, 1320, 0, 0.09, 0.08);
-        break;
-      case 'coin':
-        tone('square', 988, 988, 0, 0.07, 0.05);
-        tone('square', 1319, 1319, 0.07, 0.16, 0.05);
-        break;
-      case 'levelup':
-        [0, 4, 7, 12].forEach((s, k) => {
-          tone('triangle', hz(12 + s), hz(12 + s), k * 0.09, 0.3, 0.12);
-        });
-        break;
-      case 'porteur':
-        // Un arpege ASCENDANT et brillant, plus haut et plus serre que
-        // `levelup` : « quelque chose a chasser », pas « un palier franchi ».
-        [0, 4, 7, 12, 16].forEach((s, k) => {
-          tone('square', hz(19 + s), hz(19 + s), k * 0.06, 0.16, 0.06);
-        });
-        break;
-      case 'evenement':
-        // Trois notes GRAVES puis une quinte : « un objectif », distinct de
-        // l'arpege brillant du porteur. La reussite n'a pas de son : le
-        // bandeau l'annonce, et son LEVEL_UP ne monte pas le niveau.
-        [0, 0, 0, 7].forEach((s, k) => {
-          tone('triangle', hz(-12 + s), hz(-12 + s), k * 0.16, 0.22, 0.12);
-        });
-        break;
-      case 'hurt':
-        tone('sawtooth', 160, 60, 0, 0.18, 0.12);
-        noise(0, 0.1, 0.15, 400);
-        break;
-      case 'reaction':
-        tone('sawtooth', 300, 1200, 0, 0.18, 0.06);
-        noise(0.02, 0.25, 0.12, 3000);
-        break;
-      case 'charge':
-        tone('sawtooth', 70, 45, 0, 0.7, 0.18);
-        noise(0, 0.6, 0.1, 200);
-        break;
-      case 'ability':
-        tone('triangle', 440, 880, 0, 0.15, 0.1);
-        tone('sine', 660, 1320, 0.05, 0.2, 0.06);
-        break;
-      case 'ping-viens':
-        tone('sine', 660, 660, 0, 0.12, 0.08);
-        tone('sine', 880, 880, 0.1, 0.14, 0.08);
-        break;
-      case 'ping-danger':
-        // Le plus percant des quatre : deux impulsions carrees, aigues.
-        tone('square', 1320, 1100, 0, 0.08, 0.07);
-        tone('square', 1320, 1100, 0.12, 0.08, 0.07);
-        break;
-      case 'ping-boss':
-        tone('sawtooth', 220, 165, 0, 0.3, 0.09);
-        break;
-      case 'ping-jePrends':
-        tone('triangle', 520, 780, 0, 0.12, 0.08);
-        break;
-      case 'click':
-        tone('square', 600, 400, 0, 0.04, 0.04);
-        break;
+    if (cue === 'xp') {
+      this.#streak = since < STREAK_S ? this.#streak + 1 : 0;
     }
+    playCue(this.#sfx, this.#sfxStrip, cue, now, this.#streak);
   }
 
-  /** Lance une piste (ou la garde pour le premier geste) ; `null` coupe. */
+  /** Lance une piste en fondu (ou la garde pour le premier geste) ; `null` coupe. */
   playMusic(track: Track | null): void {
     this.#wanted = track;
-    if (!this.#ctx || track === this.#track) {
+    const ctx = this.#ctx;
+    if (!ctx || !this.#music || track === this.#track) {
       return;
     }
     this.#track = track;
@@ -332,81 +254,74 @@ export class AudioEngine {
       window.clearInterval(this.#timer);
       this.#timer = null;
     }
+    const old = this.#strip;
+    if (old) {
+      // Les notes deja posees s'eteignent avec leur tranche.
+      old.gain.setTargetAtTime(0, ctx.currentTime, FADE_S / 4);
+      window.setTimeout(() => old.disconnect(), FADE_S * 2000);
+      this.#strip = null;
+    }
     if (!track) {
       return;
     }
-    this.#nextBeat = this.#ctx.currentTime + 0.1;
-    this.#beat = 0;
-    this.#melody = 2;
-    // Ordonnancement par anticipation : on pose les notes des 200 ms a venir.
-    this.#timer = window.setInterval(() => this.#schedule(), 50);
+    this.#strip = this.#music.strip();
+    this.#nextBar = ctx.currentTime + (old ? FADE_S / 2 : 0.1);
+    this.#bar = 0;
+    this.#schedule();
+    this.#timer = window.setInterval(() => this.#schedule(), 200);
   }
 
+  /** Pose les mesures a venir jusqu'a `AHEAD_S`. */
   #schedule(): void {
     const ctx = this.#ctx;
-    const bus = this.#musicBus;
-    if (!ctx || !bus || !this.#track) {
+    if (!ctx || !this.#music || !this.#strip || !this.#track) {
       return;
     }
-    const game = this.#track === 'game';
-    const beatS = 60 / (game ? 112 : 76);
-    while (this.#nextBeat < ctx.currentTime + 0.2) {
-      const t = this.#nextBeat;
-      const bar = Math.floor(this.#beat / 4) % PROGRESSION.length;
-      const chord = PROGRESSION[bar] ?? 0;
-      const step = this.#beat % 4;
-      const note = (degree: number, octave: number): number => {
-        const d = ((degree % 7) + 7) % 7;
-        const o = Math.floor(degree / 7) + octave;
-        return hz((DORIAN[d] ?? 0) + 12 * o);
-      };
-      const voice = (type: OscillatorType, f: number, dur: number, gain: number): void => {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.type = type;
-        o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        o.connect(g).connect(bus);
-        o.start(t);
-        o.stop(t + dur + 0.05);
-      };
-      // La basse : la fondamentale de l'accord, au premier et troisieme temps.
-      if (step === 0 || (game && step === 2)) {
-        voice('triangle', note(chord, -1), beatS * (game ? 1.8 : 3.6), 0.22);
-      }
-      // L'accord tenu, doux, au debut de chaque mesure.
-      if (step === 0) {
-        for (const k of [0, 2, 4]) {
-          voice('sine', note(chord + k, 0), beatS * 3.8, 0.05);
+    // Minuterie en retard (page gelee) : on reprend ici, sans rejouer le manque d'un bloc.
+    this.#nextBar = Math.max(this.#nextBar, ctx.currentTime + 0.02);
+    while (this.#nextBar < ctx.currentTime + AHEAD_S) {
+      const piece = PIECES[this.#track];
+      const length = playBar(this.#music, this.#strip, this.#track, this.#bar, this.#nextBar);
+      if (length === null) {
+        // Finie : la suivante attend que la derniere note posee ait sonne.
+        const next = piece.next ?? null;
+        if (ctx.currentTime >= this.#nextBar - 0.1) {
+          this.playMusic(next);
         }
+        return;
       }
-      // La melodie : une marche au hasard dans la gamme, accrochee a l'accord.
-      if (game || step % 2 === 0) {
-        const r = Math.random();
-        this.#melody += r < 0.4 ? 1 : r < 0.8 ? -1 : r < 0.9 ? 2 : -2;
-        this.#melody = Math.max(chord, Math.min(chord + 9, this.#melody));
-        if (Math.random() < (game ? 0.8 : 0.6)) {
-          voice('square', note(this.#melody, 1), beatS * 0.9, game ? 0.035 : 0.025);
-        }
-      }
-      // En partie, un tambour de bruit sur les temps.
-      if (game && this.#noise) {
-        const src = ctx.createBufferSource();
-        src.buffer = this.#noise;
-        const f = ctx.createBiquadFilter();
-        f.type = step % 2 === 0 ? 'lowpass' : 'highpass';
-        f.frequency.value = step % 2 === 0 ? 180 : 6000;
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(step % 2 === 0 ? 0.35 : 0.06, t);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + (step % 2 === 0 ? 0.18 : 0.05));
-        src.connect(f).connect(g).connect(bus);
-        src.start(t);
-        src.stop(t + 0.25);
-      }
-      this.#nextBeat += beatS;
-      this.#beat++;
+      this.#nextBar += length;
+      this.#bar++;
     }
   }
+}
+
+/** Joue la mesure `bar` de `track` a l'instant `t` ; rend sa duree, `null` si la piece est finie. */
+export function playBar(
+  band: Band,
+  strip: AudioNode,
+  track: Track,
+  bar: number,
+  t: number,
+): number | null {
+  const piece = PIECES[track];
+  const notes = barNotes(piece, bar);
+  if (!notes) {
+    return null;
+  }
+  const eighth = 30 / piece.bpm;
+  for (const n of notes) {
+    // Une main humaine : ni la meme force, ni l'instant exact.
+    const late = Math.random() * 0.008;
+    const force = 0.85 + Math.random() * 0.3;
+    band.note(
+      strip,
+      n.instrument,
+      n.midi,
+      t + n.at * eighth + late,
+      n.len * eighth,
+      n.gain * force,
+    );
+  }
+  return piece.meter * eighth;
 }
