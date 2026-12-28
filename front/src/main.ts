@@ -107,6 +107,23 @@ const el = <T extends HTMLElement>(id: string): T => {
   return node as T;
 };
 
+/**
+ * Le voile `#boot` couvre la page des sa premiere image (`index.html`) et se
+ * leve quand le menu est habille et ses boutons cables — ou au bout de
+ * `BOOT_MAX_MS` : une planche ou un compte qui traine ne bloque pas l'entree.
+ */
+const BOOT_MAX_MS = 8000;
+const boot = el('boot');
+let wired!: () => void;
+const wiring = new Promise<void>((resolve) => {
+  wired = resolve;
+});
+/** Retour au menu (ou au salon, au rejeu) : le voile d'abord, la page se recharge dessous. */
+function reloadPage(): void {
+  boot.classList.remove('hidden');
+  window.location.reload();
+}
+
 /** Replie ou deplie l'aide des combinaisons (un onglet, replie par defaut). */
 function toggleCombos(): void {
   const panel = el('hud-combos-panel');
@@ -116,13 +133,17 @@ function toggleCombos(): void {
 
 // Sans attendre : les menus s'affichent d'abord en cadres unis, puis
 // s'habillent d'un bloc (voir `ui/skin.ts`).
-void applySkin();
+const dressing: Promise<unknown>[] = [applySkin(), document.fonts?.ready];
 for (const img of document.querySelectorAll<HTMLImageElement>('img[data-icon]')) {
   img.src = iconUrl(img.dataset.icon ?? '');
 }
 for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-scene]')) {
-  void paintScene(canvas, canvas.dataset.scene as SceneName);
+  dressing.push(paintScene(canvas, canvas.dataset.scene as SceneName));
 }
+void Promise.race([
+  Promise.allSettled([...dressing, wiring]),
+  new Promise((resolve) => window.setTimeout(resolve, BOOT_MAX_MS)),
+]).then(() => boot.classList.add('hidden'));
 // Les quatre chevaliers attendent sur l'ile du menu : `[joueur, classe, x, y]`.
 for (const [player, classId, x, y] of [
   [3, 2, 950, 645],
@@ -264,7 +285,7 @@ function backToCaller(): void {
   }
 }
 // Le salon refuse : la page se recharge sur l'accueil, comme `leave`.
-el<HTMLButtonElement>('refusal-back').addEventListener('click', () => window.location.reload());
+el<HTMLButtonElement>('refusal-back').addEventListener('click', reloadPage);
 // Echap ferme l'ecran de menu ouvert (options, guide, boutique), comme son
 // bouton « Retour » ; en jeu, le menu de pause a sa propre gestion plus bas.
 const MENU_BACKS: readonly [HTMLElement, string][] = [
@@ -627,7 +648,7 @@ function join(code: string, rejoining = false, replaying = false): void {
     client.disconnect();
     // Meme reinitialisation que le bilan : `Stage`/`Keyboard` ne se
     // demontent pas proprement, et le lobby se recharge de toute facon.
-    window.location.reload();
+    reloadPage();
   };
 
   /**
@@ -644,7 +665,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         summary.classList.contains('hidden');
       if (shouldRejoin(closeCode, inRun, quitting)) {
         rememberRejoin(window.sessionStorage, code, Date.now());
-        window.location.reload();
+        reloadPage();
         return;
       }
       if (rejoining && !loading.mapReady) {
@@ -782,7 +803,7 @@ function join(code: string, rejoining = false, replaying = false): void {
       quitting = true;
       writeReplay(window.sessionStorage, code);
       client.disconnect();
-      window.location.reload();
+      reloadPage();
       return;
     }
     // Premier LOBBY de la page (quitter recharge) : on rejoue le dernier choix
@@ -1146,3 +1167,5 @@ function onStatus(status: ConnectionStatus, code?: number): void {
     el('refusal-back').focus();
   }
 }
+
+wired();

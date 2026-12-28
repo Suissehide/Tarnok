@@ -106,34 +106,71 @@ export function renderChallenges(
   grid.replaceChildren(...CHALLENGES.map((c) => card(c, stats)));
 }
 
+/** Un record battu : sa cle, et sa valeur telle qu'elle s'affiche. */
+export interface NewRecord {
+  key: keyof AccountStats;
+  value: string;
+}
+export interface RunNews {
+  challenges: Challenge[];
+  records: NewRecord[];
+}
+
 /**
- * Ce que la partie finie a change, a annoncer au bilan : les defis accomplis,
- * puis les records battus.
+ * Ce que la partie finie a change, a annoncer au bilan : les defis accomplis
+ * et les records battus.
  *
  * ⚠️ **Aucun record sur la premiere partie d'un compte** : tous le seraient.
  */
-export function runNews(before: AccountStats, after: AccountStats): string[] {
-  const news = newlyDone(before, after).map(
-    (c) => `Défi accompli : ${c.label}, + ${formatGold(c.gold)} or`,
-  );
-  if (before.runs > 0) {
-    for (const r of RECORDS) {
-      if (after[r.key] > before[r.key]) {
-        news.push(`Nouveau record : ${r.label.toLowerCase()}, ${format(after[r.key], r.time)}`);
-      }
-    }
-  }
-  return news;
+export function runNews(before: AccountStats, after: AccountStats): RunNews {
+  return {
+    challenges: newlyDone(before, after),
+    records:
+      before.runs > 0
+        ? RECORDS.filter((r) => after[r.key] > before[r.key]).map((r) => ({
+            key: r.key,
+            value: format(after[r.key], r.time),
+          }))
+        : [],
+  };
 }
 
-/** Les annonces du bilan, une par ligne ; rien a dire, rien a l'ecran. */
-export function paintNews(root: HTMLElement, news: readonly string[]): void {
-  root.replaceChildren(
-    ...news.map((text) => {
-      const li = document.createElement('li');
-      li.textContent = text;
-      return li;
-    }),
-  );
-  root.classList.toggle('hidden', news.length === 0);
+/** Un defi accompli : sa medaille, son nom, sa prime. */
+function doneRow(c: Challenge): HTMLElement {
+  const li = document.createElement('li');
+  li.className = 'accompli';
+  li.title = c.text;
+  const medal = document.createElement('i');
+  medal.className = 'medaille';
+  const name = document.createElement('span');
+  name.className = 'accompli__nom';
+  name.textContent = c.label;
+  const prime = document.createElement('b');
+  prime.className = 'num accompli__prime';
+  prime.textContent = `+ ${formatGold(c.gold)}`;
+  li.append(medal, name, prime, iconImg('bonus-gold', 38, 'or'));
+  return li;
+}
+
+/**
+ * Les annonces du bilan : une ligne par defi dans le rouleau `#summary-news`,
+ * et un sceau « Nouveau record » sous chaque chiffre battu, la ou il est deja
+ * ecrit (`data-record`). Les boss n'ont de chiffre a l'ecran que battus.
+ */
+export function paintNews(root: HTMLElement, news: RunNews): void {
+  root.querySelector('.accomplis')?.replaceChildren(...news.challenges.map(doneRow));
+  const title = root.querySelector('h3');
+  if (title) {
+    title.textContent = news.challenges.length > 1 ? 'Défis accomplis' : 'Défi accompli';
+  }
+  root.classList.toggle('hidden', news.challenges.length === 0);
+  for (const seal of document.querySelectorAll<HTMLElement>('[data-record]')) {
+    seal.classList.toggle('hidden', !news.records.some((r) => r.key === seal.dataset.record));
+  }
+  const bosses = news.records.find((r) => r.key === 'bestBosses');
+  const count = document.getElementById('summary-bosses');
+  if (count) {
+    count.textContent = bosses?.value ?? '';
+    count.parentElement?.classList.toggle('hidden', !bosses);
+  }
 }
