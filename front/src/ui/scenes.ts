@@ -12,7 +12,7 @@ import {
   TILE,
   type TileRef,
 } from '../render/terrain-layout';
-import { composeTileset, TERRAIN_SHEETS } from '../render/terrain-renderer';
+import { composeTileset, FPS, TERRAIN_SHEETS } from '../render/terrain-renderer';
 import { ASSETS_BASE } from './config';
 
 /**
@@ -98,7 +98,7 @@ export const PLANS = {
       ['d01', 620, 470],
       ['d03', 540, 452],
       ['w2', 360, 300],
-      ['w4', 940, 60],
+      ['w4', 944, 210],
       ['w1', 560, 508],
       ['w3', 330, 150],
       ['canard', 640, 500],
@@ -263,8 +263,6 @@ const WIDTH = 960;
 const HEIGHT = 540;
 /** Marge du plan autour du cadre, en tuiles : un rivage de bord a besoin de voisins. */
 const PAD = 2;
-/** Une image fixe de l'ecume et des arbres. */
-const FRAME = 2;
 
 export function sceneLayout(plan: Plan): Layout {
   const size = 36;
@@ -343,6 +341,9 @@ function sharedTileset(): Promise<HTMLCanvasElement> {
   return tileset;
 }
 
+/** Ces decors bougent : l'ecume bat le rivage, les arbres se balancent. Les fins de partie sont fixes. */
+const ANIMATED: ReadonlySet<SceneName> = new Set(['menu', 'salon']);
+
 /** Dessine `name` sur `canvas` (1920 x 1080). Ne leve jamais : sans planches, reste la mer. */
 export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Promise<void> {
   const g = canvas.getContext('2d');
@@ -363,14 +364,21 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
     const sprites = new Map(names.map((n, i) => [n, sheets[i]]));
     canvas.width = WIDTH * 2;
     canvas.height = HEIGHT * 2;
+    // Le sol ne bouge pas : dessine une fois a part, puis pose sur l'ecume a chaque image.
+    const still = document.createElement('canvas');
+    still.width = canvas.width;
+    still.height = canvas.height;
+    const land = still.getContext('2d');
+    if (!land) {
+      return;
+    }
     g.imageSmoothingEnabled = false;
-    g.fillStyle = '#47aba9';
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    g.setTransform(2, 0, 0, 2, -PAD * TILE * 2, -PAD * TILE * 2);
+    land.imageSmoothingEnabled = false;
+    land.setTransform(2, 0, 0, 2, -PAD * TILE * 2, -PAD * TILE * 2);
     const tile = (t: TileRef): void => {
-      g.drawImage(tiles, t.sx * 64, t.sy * 64, 64, 64, t.tx * TILE, t.ty * TILE, TILE, TILE);
+      land.drawImage(tiles, t.sx * 64, t.sy * 64, 64, 64, t.tx * TILE, t.ty * TILE, TILE, TILE);
     };
-    const prop = (p: Prop): void => {
+    const prop = (p: Prop, frame: number): void => {
       const img = sprites.get(p.name);
       if (!img) {
         return;
@@ -379,7 +387,7 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
       const n = Math.max(1, Math.floor(img.width / w));
       g.drawImage(
         img,
-        (p.phase % n) * w,
+        ((frame + p.phase) % n) * w,
         0,
         w,
         img.height,
@@ -390,26 +398,42 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
       );
     };
     const ground = groundTiles(layout);
-    for (const c of ground.foam) {
-      const k = Math.floor(FRAME + hash01(c.tx, c.ty, 3) * 16) % 16;
-      g.drawImage(foam, k * 192, 0, 192, 192, (c.tx - 1) * TILE, (c.ty - 1) * TILE, 96, 96);
-    }
-    for (const p of layout.props) {
-      if (p.layer === 'water') {
-        prop(p);
-      }
-    }
     ground.base.forEach(tile);
     for (const l of ground.levels) {
       for (const c of l.shadows) {
-        g.drawImage(shadow, (c.tx - 1) * TILE, c.ty * TILE + 12, 96, 96);
+        land.drawImage(shadow, (c.tx - 1) * TILE, c.ty * TILE + 12, 96, 96);
       }
       l.tiles.forEach(tile);
     }
-    for (const p of layout.props) {
-      if (p.layer !== 'water') {
-        prop(p);
+    const paint = (frame: number): void => {
+      g.setTransform(2, 0, 0, 2, -PAD * TILE * 2, -PAD * TILE * 2);
+      g.fillStyle = '#47aba9';
+      g.fillRect(PAD * TILE, PAD * TILE, WIDTH, HEIGHT);
+      for (const c of ground.foam) {
+        const k = Math.floor(frame + hash01(c.tx, c.ty, 3) * 16) % 16;
+        g.drawImage(foam, k * 192, 0, 192, 192, (c.tx - 1) * TILE, (c.ty - 1) * TILE, 96, 96);
       }
+      for (const p of layout.props) {
+        if (p.layer === 'water') {
+          prop(p, frame);
+        }
+      }
+      g.drawImage(still, PAD * TILE, PAD * TILE, WIDTH, HEIGHT);
+      for (const p of layout.props) {
+        if (p.layer !== 'water') {
+          prop(p, frame);
+        }
+      }
+    };
+    paint(0);
+    if (ANIMATED.has(name) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let frame = 0;
+      window.setInterval(() => {
+        // Ecran cache, en partie surtout : rien a peindre.
+        if (!document.hidden && canvas.offsetParent !== null) {
+          paint(++frame);
+        }
+      }, 1000 / FPS);
     }
     if (name === 'victoire') {
       // Le coffre de l'equipe, ouvert au sommet.

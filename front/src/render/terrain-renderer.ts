@@ -32,7 +32,7 @@ const CHUNK = 16;
 /** Marge autour de l'ecran, en px : la hauteur d'un arbre. */
 const CULL_PX = 192;
 /** Images par seconde des arbres, de l'ecume et des moutons. */
-const FPS = 9;
+export const FPS = 9;
 
 const TILESETS = [1, 2, 3, 4, 5].map((i) => `Terrain/Tileset/Tilemap_color${i}.png`);
 const STAIRS = 'Terrain/Ground/Tilemap_Elevation.png';
