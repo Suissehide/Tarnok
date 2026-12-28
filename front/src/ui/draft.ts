@@ -281,6 +281,9 @@ export function cardName(card: Card): string {
   return card.nature === CARD.PASSIVE ? passiveOf(card.refId).label : weaponOf(card.refId).name;
 }
 
+/** Ce que servent les passifs qui ajoutent un aspect d'arme — voir `isAimed`. */
+const VISEES = 'armes à viser';
+
 /**
  * L'unite dans laquelle se lit la `magnitude` d'un passif, par genre.
  *
@@ -306,12 +309,12 @@ const UNITES: Record<PassiveKind, (magnitude: number) => string> = {
   critDamage: (m) => `+${pourcent(m)} % dégâts critiques`,
   salvo: (m) => {
     const s = m > 1 ? 's' : '';
-    return `+${m} projectile${s}, éclair${s}, rayon${s} ou onde${s}`;
+    return `+${m} projectile${s}, éclair${s} ou rayon${s}, ${VISEES}`;
   },
-  zone: (m) => `+${pourcent(m * EFFECT_RADIUS_PER_STACK)} % zone ou taille des projectiles`,
-  range: (m) => `+${pourcent(m * RANGE_PER_UPGRADE)} % portée et durée`,
-  venom: (m) => `+${pourcent(m * VENOM_PER_UPGRADE)} % des dégâts en poison`,
-  bounce: (m) => `+${m} ricochet`,
+  zone: (m) =>
+    `+${pourcent(m * EFFECT_RADIUS_PER_STACK)} % zone ou taille des projectiles, ${VISEES}`,
+  venom: (m) => `+${pourcent(m * VENOM_PER_UPGRADE)} % des dégâts en poison, ${VISEES}`,
+  bounce: (m) => `+${m} ricochet, ${VISEES}`,
   resist: (m) => `+${pourcent(m)} % résistance`,
   thorns: (m) => `+${m} dégâts alentour quand on vous touche`,
   lifesteal: (m) =>

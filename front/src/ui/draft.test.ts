@@ -340,19 +340,18 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
   it.each([
     ['critChance', '+4 % critique'],
     ['critDamage', '+30 % dégâts critiques'],
-    ['salvo', '+1 projectile, éclair, rayon ou onde'],
-    ['zone', '+15 % zone ou taille des projectiles'],
+    ['salvo', '+3 projectiles, éclairs ou rayons, armes à viser'],
+    ['zone', '+60 % zone ou taille des projectiles, armes à viser'],
     ['echo', '+100 % dégâts de vos réactions'],
     ['colossus', '+1 % dégâts par 10 PV max'],
     ['resist', '+10 % résistance'],
     ['pickupRadius', '+30 px de ramassage'],
-    ['range', '+20 % portée et durée'],
-    ['venom', '+40 % des dégâts en poison'],
-    ['bounce', '+1 ricochet'],
+    ['venom', '+40 % des dégâts en poison, armes à viser'],
+    ['bounce', '+1 ricochet, armes à viser'],
     ['thorns', '+25 dégâts alentour quand on vous touche'],
     ['lifesteal', '+3 % des dégâts en PV, 1,5 PV/s au plus'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
-    const passive = PASSIVES.find((p) => p.kind === kind);
+    const passive = PASSIVES.find((p) => p.kind === kind && p.magnitude > 0);
     if (!passive) {
       throw new Error(`fixture : aucun passif de genre ${kind}`);
     }

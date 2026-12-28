@@ -31,7 +31,7 @@ import {
 } from './weapons';
 
 function genre(kind: PassiveKind): number {
-  const p = PASSIVES.find((x) => x.kind === kind);
+  const p = PASSIVES.find((x) => x.kind === kind && x.magnitude > 0);
   if (!p) {
     throw new Error(`fixture : aucun passif de genre ${kind}`);
   }
@@ -61,33 +61,27 @@ const TIR = arme((w) => w.kind === 'tir' && w.perks.includes(UPGRADE.SALVO), 'de
 const HALO = arme((w) => w.kind === 'halo', 'halo');
 
 describe('etape 10 : crans de l arme + crans des passifs (weaponUpgrades)', () => {
-  it('Volee ajoute un cran de salve par carte a une arme de TIR', () => {
+  it('Nuee ajoute ses crans de salve a une arme visee, en plus des cartes de l arme', () => {
     const l = avec('salvo', 2, TIR.id);
-    expect(weaponUpgrades(l, TIR)(UPGRADE.SALVO)).toBe(2);
-    // Et se cumule aux cartes « salve » de l'arme elle-meme.
+    expect(weaponUpgrades(l, TIR)(UPGRADE.SALVO)).toBe(l.bonus('salvo'));
+    expect(l.bonus('salvo')).toBeGreaterThan(0);
     l.addWeapon(TIR.id, UPGRADE.SALVO);
-    expect(weaponUpgrades(l, TIR)(UPGRADE.SALVO)).toBe(3);
-  });
-
-  it('Volee ne touche PAS un halo', () => {
-    const l = avec('salvo', 3, HALO.id);
-    expect(weaponUpgrades(l, HALO)(UPGRADE.SALVO)).toBe(0);
-  });
-
-  it('Ampleur ajoute un cran de zone par carte a TOUTES les armes', () => {
-    const l = avec('zone', 2, TIR.id, HALO.id);
-    expect(weaponUpgrades(l, TIR)(UPGRADE.ZONE)).toBe(2);
-    expect(weaponUpgrades(l, HALO)(UPGRADE.ZONE)).toBe(2);
+    expect(weaponUpgrades(l, TIR)(UPGRADE.SALVO)).toBe(l.bonus('salvo') + 1);
     // Et rien d'autre.
-    expect(weaponUpgrades(l, HALO)(UPGRADE.PIERCE)).toBe(0);
+    expect(weaponUpgrades(l, TIR)(UPGRADE.PIERCE)).toBe(0);
   });
 
-  it('armedWeapon applique ces crans : salve elargie, cercle elargi', () => {
-    expect(armedWeapon(avec('salvo', 1, TIR.id), TIR.id).projectileCount).toBe(salvoCount(TIR, 2));
-    expect(armedWeapon(avec('zone', 1, HALO.id), HALO.id).blastRadius).toBeCloseTo(
-      effectRadius(HALO, 2),
-      6,
-    );
+  it('un halo ne lit que ses propres cartes', () => {
+    const l = avec('zone', 2, TIR.id, HALO.id);
+    expect(weaponUpgrades(l, TIR)(UPGRADE.ZONE)).toBe(l.bonus('zone'));
+    expect(weaponUpgrades(l, HALO)(UPGRADE.ZONE)).toBe(0);
+    l.addWeapon(HALO.id, UPGRADE.ZONE);
+    expect(armedWeapon(l, HALO.id).blastRadius).toBeCloseTo(effectRadius(HALO, 2), 6);
+  });
+
+  it('armedWeapon applique ces crans : salve elargie', () => {
+    const l = avec('salvo', 1, TIR.id);
+    expect(armedWeapon(l, TIR.id).projectileCount).toBe(salvoCount(TIR, 1 + l.bonus('salvo')));
   });
 
   it('sans rien d ameliore, armedWeapon rend l entree du catalogue elle-meme', () => {

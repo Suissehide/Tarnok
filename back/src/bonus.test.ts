@@ -81,7 +81,7 @@ describe('le venin suit chaque famille d arme', () => {
 
     const o = champ();
     resolveOndes(
-      [{ ...base, bornTick: 0, speed: 300, maxRadius: 100 }],
+      [{ ...base, bornTick: 0, speed: 300, maxRadius: 100, struck: new Set() }],
       o.horde,
       o.orbs,
       0,

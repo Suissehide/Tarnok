@@ -3,7 +3,7 @@ import type { Horde } from './horde';
 
 /**
  * Les deux familles d'armes qui ne posent aucun projectile :
- * l'ONDE (un anneau qui s'agrandit depuis le point de tir) et la FRAPPE (des
+ * l'ONDE (un anneau qui s'agrandit autour du tireur) et la FRAPPE (des
  * impacts differes autour d'un point vise).
  *
  * ⚠️ **La logique PURE seulement, partagee par les deux cotes** : le serveur
@@ -14,7 +14,10 @@ import type { Horde } from './horde';
  * ⚠️ **Pas `waves.ts`** : ce fichier-la parle des vagues d'ENNEMIS.
  */
 
-/** Une onde vivante : un anneau centre sur le point de tir, fige. */
+/**
+ * Une onde vivante : un anneau centre sur son tireur, qu'il suit (`anchorOf`) ;
+ * `x`/`y` ne servent que si celui-ci a quitte le salon.
+ */
 export interface Onde {
   readonly x: number;
   readonly y: number;
@@ -29,6 +32,8 @@ export interface Onde {
   readonly by: number;
   /** Part de chaque coup rendue en poison — `Weapon.venom`. */
   readonly venom?: number;
+  /** Les ennemis deja frappes — voir `ondeStrikes`. */
+  readonly struck: Set<number>;
 }
 
 /** Ticks entre deux anneaux d'une meme cloche — carte SALVO, passif Volee. */
@@ -46,35 +51,10 @@ export function ondeRadiusAt(onde: Onde, tick: number): number {
   return Math.min(onde.maxRadius, (onde.speed * age) / TICK_HZ);
 }
 
-/**
- * La bande que l'onde balaie a ce tick, `(inner, outer]`, ou `null` si elle
- * n'est pas nee ou deja eteinte.
- *
- * ⚠️ **Chaque ennemi n'est frappe qu'une fois par onde, sans ensemble a
- * tenir** : les bandes de deux ticks successifs se touchent sans se
- * recouvrir. Au tick de naissance, la bande est `[0, 0]` (`inner` vaut -1)
- * pour qu'un ennemi pile sur le tireur ne passe pas au travers.
- *
- * Vie de l'onde : jusqu'au tick ou `outer` atteint `maxRadius`, compris.
- */
-export function ondeBand(
-  onde: Onde,
-  tick: number,
-): { readonly inner: number; readonly outer: number } | null {
-  const age = tick - onde.bornTick;
-  if (age < 0) {
-    return null;
-  }
-  const inner = age === 0 ? -1 : ondeRadiusAt(onde, tick - 1);
-  if (inner >= onde.maxRadius) {
-    return null;
-  }
-  return { inner, outer: ondeRadiusAt(onde, tick) };
-}
-
-/** L'onde vit-elle a ce tick (a-t-elle une bande a balayer) ? */
+/** L'onde vit-elle a ce tick ? Jusqu'au tick ou elle atteint son rayon max, compris. */
 export function ondeIsAlive(onde: Onde, tick: number): boolean {
-  return ondeBand(onde, tick) !== null;
+  const age = tick - onde.bornTick;
+  return age === 0 || (age > 0 && ondeRadiusAt(onde, tick - 1) < onde.maxRadius);
 }
 
 /** Peut-on oublier l'onde a ce tick ? Un anneau pas encore ne se garde. */
@@ -82,10 +62,20 @@ export function ondeIsOver(onde: Onde, tick: number): boolean {
   return tick >= onde.bornTick && !ondeIsAlive(onde, tick);
 }
 
-/** Ce tick de l'onde frappe-t-il un ennemi a la distance `dist` de son centre ? */
-export function ondeStrikes(onde: Onde, tick: number, dist: number): boolean {
-  const band = ondeBand(onde, tick);
-  return band !== null && dist > band.inner && dist <= band.outer;
+/**
+ * L'onde, de rayon courant `radius`, rattrape-t-elle l'ennemi `id` a la distance
+ * `dist` ? Oui une seule fois : elle le retient dans `struck`.
+ *
+ * ⚠️ **Une bande `(precedent, courant]` ne suffit pas** : l'onde suit son
+ * tireur, donc un ennemi change de distance entre deux ticks. Il passerait
+ * entre deux bandes, ou serait frappe par les deux.
+ */
+export function ondeStrikes(onde: Onde, radius: number, dist: number, id: number): boolean {
+  if (dist > radius || onde.struck.has(id)) {
+    return false;
+  }
+  onde.struck.add(id);
+  return true;
 }
 
 /** Jusqu'ou une frappe cherche ses cibles autour du point vise, en pixels monde. */
