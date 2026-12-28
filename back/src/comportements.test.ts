@@ -3,6 +3,7 @@ import {
   archetypeIdOf,
   GUARD_BODY,
   GUARD_RING_RADIUS,
+  KAMIKAZE_FUSE_S,
   KAMIKAZE_MONSTER_DAMAGE,
   KAMIKAZE_PLAYER_DAMAGE,
   KAMIKAZE_RADIUS,
@@ -14,16 +15,14 @@ import {
   SHAMAN_AURA_RADIUS,
   SHAMAN_AURA_REDUCTION,
   SHIELD_BLOCK,
-  SHOOTER_PERIOD_TICKS,
-  SHOOTER_RANGE,
-  SHOT_LIFETIME_S,
-  SHOT_SPEED,
+  SHOTS,
+  type ShotDef,
   SPLIT_CHILD,
   SPLIT_COUNT,
   THIEF_STEAL_SHARE,
 } from '@shared/archetypes';
-import { CONTACT_RADIUS, TICK_HZ } from '@shared/constants';
-import { EnemyShots, shotPhase } from '@shared/enemy-shots';
+import { CONTACT_RADIUS, PLAYER_SPEED, TICK_HZ } from '@shared/constants';
+import { EnemyShots, Fuses, shotPhase, shotRays } from '@shared/enemy-shots';
 import { guardAngle, Horde, pushOutOfGuards } from '@shared/horde';
 import { Projectiles } from '@shared/projectiles';
 import { FORMATION, type WaveOrder } from '@shared/waves';
@@ -226,11 +225,17 @@ describe('la reaction en chaine', () => {
     const temoin = poser(room.horde, 990_103, pos.x + 20 + KAMIKAZE_RADIUS * 1.6, pos.y, 2);
     const morts: number[] = [];
     for (let t = 0; t < 2 * TICK_HZ && !morts.includes(temoin); t++) {
-      // Le temoin reste en place : on mesure l'explosion, pas sa marche.
-      const s3 = room.horde.slotOf(temoin);
-      if (s3 >= 0) {
-        room.horde.x[s3] = pos.x + 20 + KAMIKAZE_RADIUS * 1.6;
-        room.horde.y[s3] = pos.y;
+      // Second et temoin restent en place : on mesure l'explosion, pas leur
+      // marche pendant que brule la meche du premier.
+      for (const [id, rayons] of [
+        [second, 0.8],
+        [temoin, 1.6],
+      ] as const) {
+        const slot = room.horde.slotOf(id);
+        if (slot >= 0) {
+          room.horde.x[slot] = pos.x + 20 + KAMIKAZE_RADIUS * rayons;
+          room.horde.y[slot] = pos.y;
+        }
       }
       room.step(DT);
       for (const d of room.drainDeaths()) {
@@ -282,34 +287,84 @@ describe('l aura du chaman', () => {
 });
 
 describe('le tireur', () => {
-  const TIREUR = de('tir');
+  const TIREURS = Object.keys(SHOTS).map(archetypeIdOf);
+  const OS = archetypeIdOf('gnoll');
+  const def = (archetype: number) => SHOTS[ARCHETYPES[archetype]?.name ?? ''] as ShotDef;
+  const tir = { ux: 1, uy: 0, life: 1, speed: 100, radius: 7, archetype: OS };
 
-  it('tire a son temps, dans sa direction, et le tir s eteint au bout de sa portee', () => {
+  it('chaque tireur a son tir, et aucun ne blesse plus par seconde que l ancien tir commun', () => {
+    expect(TIREURS.length).toBe(ARCHETYPES.filter((a) => a.behavior === 'tir').length);
+    for (const a of TIREURS) {
+      const d = def(a);
+      expect(ARCHETYPES[a]?.behavior).toBe('tir');
+      expect(d.damage / d.period).toBeLessThanOrEqual(7 / 54);
+      // Le tir porte au-dela de l'arret, et la visee finit avant la suivante.
+      expect(d.speed * d.life).toBeGreaterThan(d.range);
+      expect(d.windup * TICK_HZ).toBeLessThan(d.period);
+    }
+  });
+
+  it('vise d abord, puis tire dans la direction figee, meme si sa cible a bouge', () => {
     const horde = new Horde(4);
-    const id = poser(horde, 1, 1000, 1000, TIREUR);
+    const id = poser(horde, 1, 1000, 1000, OS);
+    const d = def(OS);
     horde.retarget([1000], [1500]);
     expect(horde.stopped[0]).toBe(0);
     horde.stopped[0] = 1;
     const shots = new EnemyShots();
-    const tir = (SHOOTER_PERIOD_TICKS - shotPhase(id)) % SHOOTER_PERIOD_TICKS;
-    shots.step(horde, tir - 1 + SHOOTER_PERIOD_TICKS, DT);
+    const t0 = 2 * d.period - shotPhase(id, d.period);
+    shots.step(horde, t0 - 1, DT);
+    expect(shots.aims).toHaveLength(0);
+    shots.step(horde, t0, DT);
+    expect(shots.aims).toHaveLength(1);
     expect(shots.shots).toHaveLength(0);
-    shots.step(horde, tir + SHOOTER_PERIOD_TICKS, DT);
-    expect(shots.shots).toHaveLength(1);
-    expect(shots.shots[0]?.x).toBeCloseTo(1000);
-    expect(shots.shots[0]?.y).toBeCloseTo(1000 + SHOT_SPEED * DT);
-    // Un tireur en marche (pas arrete) ne tire pas.
+    // Le joueur s'ecarte pendant la visee ; un monde gele la suspend.
+    horde.aimX = [1500];
+    horde.aimY = [1000];
+    shots.step(horde, t0 + 1, 0);
+    expect(shots.aims[0]?.wait).toBe(d.windup);
+    let t = t0;
+    while (shots.shots.length === 0 && t < t0 + d.period) {
+      shots.step(horde, ++t, DT);
+    }
+    expect((t - t0) * DT).toBeCloseTo(d.windup, 1);
+    expect(shots.shots[0]?.ux).toBeCloseTo(0);
+    expect(shots.shots[0]?.y).toBeCloseTo(1000 + d.speed * DT);
+    // Il s'eteint au bout de sa portee, et le dit.
+    const finis: number[] = [];
+    shots.onEnd = (s) => finis.push(s.archetype);
     horde.stopped[0] = 0;
-    shots.step(horde, tir + 2 * SHOOTER_PERIOD_TICKS, DT);
-    expect(shots.shots).toHaveLength(1);
-    shots.step(horde, 0, SHOT_LIFETIME_S);
+    shots.step(horde, 0, d.life);
+    expect(shots.shots).toHaveLength(0);
+    expect(finis).toEqual([OS]);
+  });
+
+  it('un tireur abattu pendant sa visee ne tire pas', () => {
+    const horde = new Horde(4);
+    const id = poser(horde, 1, 1000, 1000, OS);
+    horde.retarget([1000], [1100]);
+    const shots = new EnemyShots();
+    shots.step(horde, 2 * def(OS).period - shotPhase(id, def(OS).period), DT);
+    expect(shots.aims).toHaveLength(1);
+    horde.kill([id]);
+    shots.step(horde, 1, def(OS).windup);
+    expect(shots.aims).toHaveLength(0);
     expect(shots.shots).toHaveLength(0);
   });
 
-  it('un tir qui touche un joueur disparait et compte pour lui seul', () => {
+  it('l eventail s ouvre de part et d autre de la visee', () => {
+    const rayons = shotRays(SHOTS['slingshot-gnome'] as ShotDef, 1, 0);
+    expect(rayons).toHaveLength(3);
+    expect(rayons[1]?.uy).toBeCloseTo(0);
+    expect(rayons[0]?.uy).toBeCloseTo(-(rayons[2]?.uy ?? 0));
+    expect(rayons[2]?.uy).toBeGreaterThan(0.2);
+  });
+
+  it('un tir qui touche un joueur disparait ; un eventail recu de pres ne compte qu une fois', () => {
     const shots = new EnemyShots();
-    shots.shots.push({ x: 100, y: 100, ux: 1, uy: 0, life: 1, archetype: 0 });
-    shots.shots.push({ x: 500, y: 500, ux: 1, uy: 0, life: 1, archetype: 0 });
+    shots.shots.push({ ...tir, x: 100, y: 100, damage: 5 });
+    shots.shots.push({ ...tir, x: 102, y: 100, damage: 8 });
+    shots.shots.push({ ...tir, x: 500, y: 500, damage: 5 });
     expect(
       shots.hits(
         [
@@ -318,26 +373,60 @@ describe('le tireur', () => {
         ],
         17,
       ),
-    ).toEqual([1, 0]);
+    ).toEqual([8, 0]);
     expect(shots.shots).toHaveLength(1);
   });
 
-  it('dans le salon, il s arrete a distance et blesse le joueur de loin', () => {
+  it.each(TIREURS)('dans le salon, le tireur %i s arrete a distance et blesse de loin', (a) => {
     const room = new Room(5);
     room.join(1);
+    // Hors du cercle du monastere, qui soignerait la blessure mesuree.
+    room.debugPlace(1, 2000, 2000);
     room.step(DT);
     const pos = room.positionOf(1) ?? { x: 0, y: 0 };
     const pvAvant = room.hpOf(1);
-    const t = poser(room.horde, 990_001, pos.x + 260, pos.y, TIREUR);
+    const t = poser(room.horde, 990_001, pos.x + def(a).range - 40, pos.y, a);
     room.horde.hp[room.horde.slotOf(t)] = 1e9;
-    for (let k = 0; k < 4 * TICK_HZ; k++) {
+    let pire = pvAvant;
+    for (let k = 0; k < 8 * TICK_HZ; k++) {
       room.step(DT);
+      pire = Math.min(pire, room.hpOf(1));
     }
     const slot = room.horde.slotOf(t);
     expect(slot).toBeGreaterThanOrEqual(0);
     const d = Math.hypot((room.horde.x[slot] ?? 0) - pos.x, (room.horde.y[slot] ?? 0) - pos.y);
-    expect(d).toBeGreaterThan(SHOOTER_RANGE / 2);
-    expect(room.hpOf(1)).toBeLessThan(pvAvant);
+    expect(d).toBeGreaterThan(def(a).range / 2);
+    expect(pire).toBeLessThan(pvAvant);
+  });
+});
+
+describe('la meche du kamikaze', () => {
+  it('s allume au contact, ne s eteint plus, et laisse le temps de sortir du rayon', () => {
+    const horde = new Horde(4);
+    const id = poser(horde, 1, 1000, 1000, KAMIKAZE);
+    const fuses = new Fuses();
+    horde.retarget([1400], [1000]);
+    expect(fuses.step(horde, DT)).toEqual([]);
+    expect(fuses.left.size).toBe(0);
+    horde.retarget([1010], [1000]);
+    expect(horde.stopped[0]).toBe(1);
+    // Le joueur fuit : il reste la, meche allumee.
+    horde.retarget([1400], [1000]);
+    expect(horde.stopped[0]).toBe(1);
+    let ticks = 0;
+    let finis: number[] = [];
+    while (finis.length === 0 && ticks < 2 * TICK_HZ) {
+      expect(fuses.step(horde, 0)).toEqual([]);
+      finis = fuses.step(horde, DT);
+      ticks++;
+    }
+    expect(finis).toEqual([id]);
+    expect(ticks * DT).toBeCloseTo(KAMIKAZE_FUSE_S, 1);
+    // Une reaction de 0,25 s comprise, on sort du rayon en marchant.
+    expect((KAMIKAZE_FUSE_S - 0.25) * PLAYER_SPEED).toBeGreaterThan(KAMIKAZE_RADIUS);
+    horde.kill([id]);
+    fuses.step(horde, DT);
+    expect(fuses.left.size).toBe(0);
   });
 });
 
