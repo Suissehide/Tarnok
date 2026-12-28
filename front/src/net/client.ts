@@ -311,7 +311,7 @@ const EVENT_START_BANNERS: readonly string[] = [
   "Les sceaux s'éveillent !",
   "La forge s'allume !",
   'Un convoi attend son escorte !',
-  'Un totem appelle ses défenseurs !',
+  'Une tour appelle ses défenseurs !',
   'Une relique attend son porteur !',
   'Des proies rôdent !',
   'La nuit tombe !',
@@ -327,7 +327,7 @@ const EVENT_END_BANNERS: readonly string[] = [
 /** « Detruit » se dit selon ce qui l'a ete (etape 16, §9.1). */
 const EVENT_DESTROYED_BANNERS: Readonly<Record<number, string>> = {
   [EVENT_KIND.CONVOI]: 'Le convoi est détruit…',
-  [EVENT_KIND.SIEGE]: 'Le totem est tombé…',
+  [EVENT_KIND.SIEGE]: 'La tour est tombée…',
   [EVENT_KIND.NOIR]: "La lanterne s'éteint…",
 };
 

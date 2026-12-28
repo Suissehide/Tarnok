@@ -27,6 +27,7 @@ import { BossBarRenderer } from './boss-bar-renderer';
 import { ChargeRenderer } from './charge-renderer';
 import { DamageNumberRenderer } from './damage-renderer';
 import { DarknessRenderer } from './darkness-renderer';
+import { EventBuildings } from './event-buildings';
 import { type EffectsFrame, EffectsRenderer } from './fx/effects-renderer';
 import { HordeRenderer } from './horde-renderer';
 import { MarkRingRenderer } from './mark-renderer';
@@ -94,6 +95,9 @@ export class Stage {
   readonly #effects = new EffectsRenderer();
   readonly #charge = new ChargeRenderer();
   readonly #behaviors = new BehaviorRenderer(ASSETS_BASE);
+  /** Les batiments des evenements, tries avec les joueurs. */
+  readonly #buildings = new EventBuildings(this.#depth, ASSETS_BASE);
+  #lastEvent: EventView | null = null;
   readonly #marks = new MarkRingRenderer();
   readonly #orbs = new OrbRenderer();
   readonly #projectiles = new ProjectileRenderer();
@@ -325,7 +329,9 @@ export class Stage {
     );
 
     this.#centerOn(state);
-    this.#terrain?.update(this.viewRect(), performance.now(), this.#bodiesIn(state.players));
+    const bodies = this.#bodiesIn(state.players);
+    this.#terrain?.update(this.viewRect(), performance.now(), bodies);
+    this.#buildings.update(this.#lastEvent, bodies, performance.now());
   }
 
   /**
@@ -406,6 +412,8 @@ export class Stage {
       return Promise.resolve();
     }
     this.#obstaclesDrawn = true;
+    this.#buildings.world = map.world;
+    this.#buildings.load();
     // La carte en tuiles (`terrain-renderer.ts`) sous TOUS les calques, index
     // 0. Si une planche manque, l'ancien dessin reprend : index 1, juste
     // au-dessus de la grille, en dessous des orbes/horde/projectiles/flashs et
@@ -469,6 +477,7 @@ export class Stage {
     fuses?: ReadonlyMap<number, number>,
     tick = 0,
   ): void {
+    this.#lastEvent = event;
     const view = this.viewRect();
     this.#behaviors.draw(horde, blasts, shots, view, timeMs, event, players, fuses, tick);
   }
