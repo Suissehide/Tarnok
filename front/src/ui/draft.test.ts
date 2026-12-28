@@ -348,7 +348,7 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
     ['pickupRadius', '+30 px de ramassage'],
     ['venom', '+40 % des dégâts en poison, armes à viser'],
     ['bounce', '+1 ricochet, armes à viser'],
-    ['thorns', '+25 dégâts alentour quand on vous touche'],
+    ['thorns', '+60 dégâts alentour quand on vous touche'],
     ['lifesteal', '+3 % des dégâts en PV, 1,5 PV/s au plus'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
     const passive = PASSIVES.find((p) => p.kind === kind && p.magnitude > 0);
@@ -1038,14 +1038,14 @@ describe('upgradeLabel — les familles de l etape 12', () => {
   };
 
   it('compte des eclairs et une portee sur une frappe', () => {
-    expect(upgradeLabel(carte('frappe', UPGRADE.SALVO))).toBe('+1 éclair');
+    expect(upgradeLabel(carte('frappe', UPGRADE.SALVO))).toBe('+30 % dégâts, +1 éclair');
     expect(upgradeLabel(carte('frappe', UPGRADE.RANGE))).toContain('portée');
   });
 
   it('agrandit la zone d une onde', () => {
     expect(upgradeLabel(carte('onde', UPGRADE.ZONE))).toContain('zone');
-    expect(upgradeLabel(carte('onde', UPGRADE.SALVO))).toBe('+1 onde');
-    expect(upgradeLabel(carte('faisceau', UPGRADE.SALVO))).toBe('+1 rayon');
+    expect(upgradeLabel(carte('onde', UPGRADE.SALVO))).toBe('+30 % dégâts, +1 onde');
+    expect(upgradeLabel(carte('faisceau', UPGRADE.SALVO))).toBe('+30 % dégâts, +1 rayon');
   });
 });
 

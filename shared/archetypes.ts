@@ -48,8 +48,8 @@ export interface Archetype {
   armor: number;
   /**
    * De combien le CORPS dessine deborde la hitbox de tir, **pour cet
-   * archetype** — `1` pour la plupart, davantage pour le boss, le colosse et
-   * le porteur.
+   * archetype** — `1` pour la plupart, davantage pour la brute, le colosse, le
+   * porteur, la proie et le boss.
    *
    * ⚠️ **Ce n'est PAS `BODY_SCALE`, et les deux se multiplient.**
    * `front/src/render/horde-renderer.ts` porte un facteur COMMUN
@@ -84,26 +84,17 @@ export interface Archetype {
 }
 
 /**
- * PV de la pietaille legere. **Strictement SOUS `damage` de la dague**
- * (`shared/weapons.ts`, arme 0) : elle meurt en un coup au niveau 1, et la
- * marge (4 contre 5) absorbe les premiers niveaux de `monsterHp`
- * (`shared/paliers.ts`) avant qu'il ne faille deux coups sans carte de degats.
- * Avant l'etape 15 elle valait EXACTEMENT la dague, et c'est ce qui l'exemptait
- * de toute montee.
- *
- * ⚠️ Si la dague change de degats, cette valeur doit rester dessous — le test
- * `archetypes.test.ts` les compare.
+ * PV de la troupe : deux ou trois tirs au niveau 1. Moins nombreuse que la nuee
+ * et plus robuste, elle vit assez longtemps pour porter un element et reagir —
+ * un ennemi tue au premier impact n'est jamais marque (`resolveProjectileDamage`).
  */
-export const LIGHT_HP = 4;
+export const LIGHT_HP = 12;
 
 /**
- * PV de la pietaille lourde : quatre coups de dague **avant l'armure**, cinq
- * depuis `HEAVY_ARMOR` (20 / (5 x 0,85) = 4,7).
- *
- * Un ennemi qui meurt en un coup ne porte jamais d'element assez longtemps
- * pour reagir : il faut donc que la reserve VARIE par archetype.
+ * PV de la brute : la cible des armes mono-cible. Une reaction la tue toujours
+ * d'un coup (voir `HEAVY_ARMOR`), une dizaine de coups de dague aussi.
  */
-export const HEAVY_HP = 20;
+export const HEAVY_HP = 45;
 
 /**
  * Nom de l'archetype de boss : le troll, la plus grosse cellule du pack
@@ -125,8 +116,8 @@ const BOSS_NAMES: readonly string[] = [BOSS_NAME, 'minotaur', 'bear'];
  *
  * ⚠️ **PAR JOUEUR, et le nom le dit** : meme forme que le seuil d'experience
  * (`LEVEL_XP_BASE * niveau * joueurs`), donc cette constante est la part d'UN
- * joueur, celle qui se multiplie. A quatre joueurs, le boss vaut 300 fois la
- * pietaille lourde (6 000 PV) ; en solo, 75 fois.
+ * joueur, celle qui se multiplie. A quatre joueurs, le boss vaut 140 fois la
+ * pietaille lourde (6 300 PV) ; en solo, 35 fois.
  *
  * Reglee au banc `back/bench/boss.bench.ts` (4 joueurs, palier 0) : le combat
  * doit durer entre 30 et 90 s. La mesure tombe haut dans la bande ; si le
@@ -139,7 +130,7 @@ const BOSS_NAMES: readonly string[] = [BOSS_NAME, 'minotaur', 'bear'];
  * rapport suive la pietaille lourde si elle change. Un test garde
  * `BOSS_HP_MULTIPLE * MAX_PLAYERS`.
  */
-export const BOSS_HP_MULTIPLE = 75;
+export const BOSS_HP_MULTIPLE = 35;
 export const BOSS_HP_PER_PLAYER = HEAVY_HP * BOSS_HP_MULTIPLE;
 
 /**
@@ -356,7 +347,7 @@ export const PORTEUR_NAME = 'porteur';
  * puis `monsterHp`. Il vient a l'equipe : sans le facteur joueurs, quatre
  * l'abattraient avant la premiere ouverture.
  */
-export const PORTEUR_HP_MULTIPLE = 20;
+export const PORTEUR_HP_MULTIPLE = 9;
 export const PORTEUR_HP = HEAVY_HP * PORTEUR_HP_MULTIPLE;
 /** Sa vitesse en part de `PLAYER_SPEED` : on le distance, mais il revient. */
 export const PORTEUR_SPEED_FACTOR = 0.6;
@@ -394,8 +385,8 @@ export const PORTEUR_BODY_SCALE = 1.6;
  * attend loin, et fuit le plus proche sous `PROIE_FLEE_RADIUS` (`Horde.retarget`).
  */
 export const PROIE_NAME = 'proie';
-/** Ses PV, en multiple de `HEAVY_HP` : 160 au niveau 1, puis `monsterHp` (etape 15). */
-export const PROIE_HP_MULTIPLE = 8;
+/** Ses PV, en multiple de `HEAVY_HP` : 180 au niveau 1, puis `monsterHp` (etape 15). */
+export const PROIE_HP_MULTIPLE = 4;
 export const PROIE_HP = HEAVY_HP * PROIE_HP_MULTIPLE;
 /**
  * Elle fuit si le joueur le plus proche — positions RETARDEES, celles du
@@ -404,8 +395,8 @@ export const PROIE_HP = HEAVY_HP * PROIE_HP_MULTIPLE;
 export const PROIE_FLEE_RADIUS = 400;
 /** 195 px/s : on la rattrape a 65 px/s. */
 export const PROIE_SPEED_FACTOR = 0.75;
-/** Dessinee 1,6 fois plus grande — et touchee 1,6 fois plus large, comme le porteur. */
-export const PROIE_BODY_SCALE = 1.6;
+/** Dessinee et touchee deux fois plus large qu'une troupe : un cran au-dessus du gnoll, une brute. */
+export const PROIE_BODY_SCALE = 2;
 
 /** Le diviseur laisse ce nombre de petits a sa mort. */
 export const SPLIT_COUNT = 3;
@@ -439,7 +430,7 @@ export const KAMIKAZE_RADIUS = 110;
 /** Ce que l'explosion retire a un JOUEUR dans le rayon (avant son armure). */
 export const KAMIKAZE_PLAYER_DAMAGE = 22;
 /** Ce que l'explosion retire a un MONSTRE dans le rayon : elle ne distingue pas les camps. */
-export const KAMIKAZE_MONSTER_DAMAGE = 30;
+export const KAMIKAZE_MONSTER_DAMAGE = 60;
 /** Le rayon de l'aura d'un chaman, en px monde. */
 export const SHAMAN_AURA_RADIUS = 200;
 /** La part des degats que l'aura retire, combinee a l'armure (1 - (1 - a)(1 - r)). */
@@ -461,37 +452,65 @@ export interface RoleDef {
   armor: number;
   /** Multiplie l'effectif tire pour la vague. */
   countFactor: number;
-  /** Le corps (et la hitbox) par rapport a la pietaille. Voir `Archetype.bodyScale`. */
+  /**
+   * Le corps (et la hitbox) par rapport a la nuee : la taille dit la resistance
+   * (Leo, 28/12/2026). ⚠️ Par demi-unites : c'est ce qui garde le dessin net. Voir `Archetype.bodyScale`.
+   */
   bodyScale: number;
   /** Premiere vague (1-based) ou le role peut etre tire. */
   firstWave: number;
   /** Poids du role au tirage, une fois ouvert. */
   weight: number;
+  /**
+   * L'experience d'une mort, la nuee valant 1 (`Room#orbXp`). ⚠️ `x XP_PER_ORB`
+   * doit rester ENTIER : l'XP voyage en entier.
+   */
+  xp: number;
 }
 
-/** Les PV de la nuee : un coup de dague, comme la troupe, mais plus nombreuse et plus vive. */
-export const SWARM_HP = 3;
-/** Les PV du colosse : trois brutes. */
-export const COLOSSUS_HP = 60;
+/** Les PV de la nuee : un coup de dague au niveau 1. C'est elle, la masse. */
+export const SWARM_HP = 4;
+/** Les PV du colosse : trois brutes et demie. */
+export const COLOSSUS_HP = 160;
 
 export const ROLES: Readonly<Record<Role, RoleDef>> = {
-  nuee: { hp: SWARM_HP, armor: 0, countFactor: 1.8, bodyScale: 1, firstWave: 1, weight: 0.35 },
-  troupe: { hp: LIGHT_HP, armor: 0, countFactor: 1, bodyScale: 1, firstWave: 1, weight: 0.45 },
+  nuee: {
+    hp: SWARM_HP,
+    armor: 0,
+    countFactor: 1.8,
+    bodyScale: 1,
+    firstWave: 1,
+    weight: 0.35,
+    xp: 1,
+  },
+  troupe: {
+    hp: LIGHT_HP,
+    armor: 0,
+    countFactor: 0.5,
+    bodyScale: 1,
+    // Les trois premieres vagues sont de la nuee seule : au niveau 1, la dague
+    // ne tient pas des ennemis a trois coups (`bench:niveau2`).
+    firstWave: 4,
+    weight: 0.45,
+    xp: 2.5,
+  },
   brute: {
     hp: HEAVY_HP,
     armor: HEAVY_ARMOR,
-    countFactor: 0.45,
-    bodyScale: 1,
+    countFactor: 0.25,
+    bodyScale: 1.5,
     firstWave: 6,
     weight: 0.2,
+    xp: 5,
   },
   colosse: {
     hp: COLOSSUS_HP,
     armor: 0.3,
-    countFactor: 0.15,
-    bodyScale: 1.35,
+    countFactor: 0.1,
+    bodyScale: 2,
     firstWave: 10,
     weight: 0.12,
+    xp: 12,
   },
 };
 

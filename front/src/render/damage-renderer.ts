@@ -27,7 +27,7 @@ const BOUNDS_MARGIN = 256;
 export const DIGIT_CELL_PX = 32;
 
 /** Le plus de chiffres qu'un nombre puisse occuper a l'ecran. */
-export const DIGITS_MAX = 4;
+export const DIGITS_MAX = 5;
 
 /** Hauteur d'un chiffre a l'ecran, en pixels monde. */
 export const DIGIT_HEIGHT_PX = 20;
@@ -49,10 +49,10 @@ export const CRIT_SCALE = 1.6;
  * nombre lui-meme — alors que ce qu'il veut savoir, c'est si ca monte.
  *
  * ⚠️ **Un PLAFOND, pas une echelle.** Au-dela, un coup empile par vingt cartes
- * ecrirait des chiffres plus hauts que les monstres. 60 laisse de la marge
- * au-dessus de la plus grosse arme du catalogue (40) sans la saturer d'emblee.
+ * ecrirait des chiffres plus hauts que les monstres. 200 laisse la
+ * taille monter pendant toute une partie, au lieu de saturer aux premieres cartes.
  */
-export const DAMAGE_FULL = 60;
+export const DAMAGE_FULL = 200;
 
 /** Les bornes de taille d'un chiffre, en fraction de `DIGIT_HEIGHT_PX`. */
 export const DAMAGE_SCALE_MIN = 0.78;

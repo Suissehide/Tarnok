@@ -2,6 +2,7 @@ import { BOSS_HP_PER_PLAYER } from './archetypes';
 import {
   GOLD_PER_PALIER_BASE,
   LEVEL_HP_SCALE,
+  LEVEL_XP_BASE,
   PALIER_COUNT_SCALE,
   PALIER_HP_SCALE,
 } from './constants';
@@ -49,7 +50,7 @@ export function hpScale(k: number): number {
 
 /**
  * Multiplicateur des points de vie des monstres au niveau d'equipe `niveau`
- * (1-based) : `1,10^(niveau - 1)`. Vaut 1 au niveau 1, et jamais moins.
+ * (1-based) : `1,18^(niveau - 1)`. Vaut 1 au niveau 1, et jamais moins.
  *
  * ⚠️ **S'applique a la reserve de DEPART, a l'apparition** — jamais aux degats
  * subis. Multiplier les degats reviendrait a faire baisser les PV, l'inverse
@@ -85,12 +86,10 @@ export function monsterHp(baseHp: number, niveau: number): number {
 
 /**
  * Reserve de depart du boss au niveau `niveau` pour `playerCount` joueurs :
- * `BOSS_HP_PER_PLAYER x 1,10^(niveau - 1) x max(1, joueurs)`.
+ * `BOSS_HP_PER_PLAYER x 1,18^(niveau - 1) x max(1, joueurs)`.
  *
- * ⚠️ **LA MEME FORME QUE LE SEUIL D'EXPERIENCE** (`Room#xpToNextLevel`,
- * `LEVEL_XP_BASE * niveau * Math.max(1, joueurs)`) : une equipe de quatre
- * fond le boss quatre fois plus vite. Une seconde convention (racine,
- * plafond) rendrait les deux formules illisibles l'une par l'autre.
+ * Proportionnel aux joueurs : une equipe de quatre fond le boss quatre fois
+ * plus vite.
  *
  * Elle ne rend pas une run solo gagnable au palier 0 : pour un joueur seul,
  * le cout d'un boss tient surtout a sa PRESENCE (un corps de plus qui capte
@@ -110,6 +109,21 @@ export function monsterHp(baseHp: number, niveau: number): number {
  */
 export function bossHp(niveau: number, playerCount: number): number {
   return monsterHp(BOSS_HP_PER_PLAYER, niveau) * Math.max(1, playerCount);
+}
+
+/**
+ * L'experience qui fait passer du niveau `niveau` au suivant, lue par le salon
+ * ET par la barre du client.
+ *
+ * ⚠️ **Suit la part des vagues** (`playerShare`, back/src/wave-director.ts :
+ * 40 % seul, 100 % a quatre), pas le nombre de joueurs : proportionnel, un
+ * joueur seul recevait 40 % des ennemis pour 25 % du besoin et montait deux
+ * fois plus vite qu'une equipe. Au niveau 1 les vagues ne se partagent pas : le
+ * seuil y reste proportionnel. Arrondi : l'XP voyage en entier.
+ */
+export function xpToNextLevel(niveau: number, joueurs: number): number {
+  const n = Math.max(1, joueurs);
+  return Math.round(LEVEL_XP_BASE * niveau * (niveau === 1 ? n : (4 * (n + 1)) / 5));
 }
 
 /**

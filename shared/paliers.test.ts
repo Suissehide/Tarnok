@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ARCHETYPES, BOSS_HP_PER_PLAYER, HEAVY_HP, LIGHT_HP } from './archetypes';
+import { ARCHETYPES, BOSS_HP_PER_PLAYER, HEAVY_HP, LIGHT_HP, SWARM_HP } from './archetypes';
 import {
   EXTRACT_MULTIPLIER_STEP,
   GOLD_PER_PALIER_BASE,
@@ -17,6 +17,7 @@ import {
   monsterHp,
   palierGold,
   waveCountScale,
+  xpToNextLevel,
 } from './paliers';
 import { decodeSnapshot, encodeSnapshot, GOLD_MAX } from './protocol';
 import { weaponOf } from './weapons';
@@ -120,7 +121,7 @@ describe('la table du §3 de la spec', () => {
    * ci-dessus la laisseraient passer.
    */
   it('rend les valeurs annoncees au palier 5', () => {
-    expect(waveCountScale(5)).toBeCloseTo(2.5, 10);
+    expect(waveCountScale(5)).toBeCloseTo(1.75, 10);
     expect(hpScale(5)).toBeCloseTo(3.05, 2);
   });
 
@@ -175,19 +176,12 @@ describe('levelHpScale / monsterHp — tout le monde monte avec le niveau', () =
   });
 
   /**
-   * ⚠️ **Le piege d'arrondi, desamorce par la MARGE et non par l'exemption.**
-   * La durabilite se compte en COUPS : des que la legere depasse les degats
-   * de la dague, il en faut deux. `LIGHT_HP` est sous la dague, donc la
-   * premiere marche n'arrive pas au niveau 2 mais quelques niveaux plus loin —
-   * et une seule carte « degats » (x1,25) la repousse d'autant. Ce test garde
-   * les deux faits : la marche existe (c'est la pression voulue), et elle
-   * n'est pas immediate.
+   * La montee des PV est la pression du jeu : meme la nuee finit par demander
+   * plusieurs coups a une dague que rien n'ameliore, mais pas des le niveau 2.
    */
-  it('laisse la pietaille legere a UN coup de dague aux niveaux 1 a 3, puis la marche vient', () => {
-    for (let niveau = 1; niveau <= 3; niveau++) {
-      expect(Math.ceil(monsterHp(LIGHT_HP, niveau) / DEGATS_DAGUE)).toBe(1);
-    }
-    expect(Math.ceil(monsterHp(LIGHT_HP, 30) / DEGATS_DAGUE)).toBeGreaterThan(1);
+  it('laisse la nuee a UN coup de dague au niveau 2, puis la marche vient', () => {
+    expect(monsterHp(SWARM_HP, 2)).toBeLessThan(DEGATS_DAGUE);
+    expect(Math.ceil(monsterHp(SWARM_HP, 10) / DEGATS_DAGUE)).toBeGreaterThan(1);
   });
 });
 
@@ -215,8 +209,7 @@ describe('bossHp — le boss suit le niveau ET le nombre de joueurs', () => {
   });
 
   /**
-   * ⚠️ **LA MEME FORME QUE LE SEUIL D'EXPERIENCE** (`LEVEL_XP_BASE * niveau *
-   * joueurs`) : une PROPORTIONNALITE, pas une racine ni un palier, assenee a
+   * Une PROPORTIONNALITE, pas une racine ni un palier, assenee a
    * tous les niveaux.
    */
   it('multiplie exactement par le nombre de joueurs, a tous les niveaux', () => {
@@ -300,5 +293,23 @@ describe("extractGold : l'or acquis en partant (etape 6a, tache 9)", () => {
     // Et la borne n'est pas atteinte par accident : sous le plafond, elle ne
     // touche a rien.
     expect(extractGold(GOLD_MAX / 4, 2)).toBe(Math.round(GOLD_MAX / 2));
+  });
+});
+
+describe('xpToNextLevel — le meme rythme seul qu a plusieurs', () => {
+  it('croit avec le niveau et avec les joueurs, en entier', () => {
+    for (let niveau = 1; niveau <= 30; niveau++) {
+      for (let joueurs = 1; joueurs <= MAX_PLAYERS; joueurs++) {
+        const seuil = xpToNextLevel(niveau, joueurs);
+        expect(Number.isInteger(seuil)).toBe(true);
+        expect(xpToNextLevel(niveau + 1, joueurs)).toBeGreaterThan(seuil);
+        expect(xpToNextLevel(niveau, joueurs + 1)).toBeGreaterThan(seuil);
+      }
+    }
+  });
+
+  it('passe le niveau 1, seul demande 40 % de ce que demandent quatre', () => {
+    expect(xpToNextLevel(1, 4)).toBe(xpToNextLevel(1, 1) * 4);
+    expect(xpToNextLevel(10, 1) / xpToNextLevel(10, 4)).toBeCloseTo(0.4, 2);
   });
 });

@@ -564,7 +564,7 @@ export class HordeRenderer {
     // ⚠️ **La proie de la chasse (etape 16) non plus** : un gnoll agrandi, le
     // meme mecanisme que le porteur — sa course, la premiere image figee a
     // l'arret (elle attend), la taille de contenu du gnoll que `bodyScale`
-    // (1,6) agrandit. Aucun actif nouveau sur MinIO.
+    // agrandit. Aucun actif nouveau sur MinIO.
     const gnoll = archetypeIdOf('gnoll');
     this.#runFrames[PROIE_ARCHETYPE] = this.#runFrames[gnoll] ?? [];
     this.#attackFrames[PROIE_ARCHETYPE] = this.#runFrames[gnoll]?.slice(0, 1) ?? [];

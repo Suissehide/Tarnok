@@ -1,8 +1,9 @@
 import type { BossCharge } from '@shared/boss';
-import { LEVEL_XP_BASE, MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
+import { MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
 import type { EnemyShot } from '@shared/enemy-shots';
 import { EVENT_KIND } from '@shared/evenements';
 import type { Horde } from '@shared/horde';
+import { xpToNextLevel } from '@shared/paliers';
 import type { Projectiles } from '@shared/projectiles';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
 
@@ -780,7 +781,7 @@ export interface HudInfo {
   xp: number;
   /**
    * Part du niveau en cours, dans `[0, 1]` : `xp` sur le seuil que `Room`
-   * applique (`LEVEL_XP_BASE x niveau x joueurs`, `#xpToNextLevel`).
+   * applique (`xpToNextLevel`).
    */
   xpRatio: number;
   /** Le seuil du niveau en cours : l'XP a atteindre (meme formule que `Room`). */
@@ -820,11 +821,8 @@ export function hudInfo(
   return {
     hp: me?.hp ?? 0,
     xp: state.xp,
-    xpRatio: Math.min(
-      1,
-      Math.max(0, state.xp / (LEVEL_XP_BASE * level * Math.max(1, state.players.length))),
-    ),
-    xpNeeded: LEVEL_XP_BASE * level * Math.max(1, state.players.length),
+    xpRatio: Math.min(1, Math.max(0, state.xp / xpToNextLevel(level, state.players.length))),
+    xpNeeded: xpToNextLevel(level, state.players.length),
     level,
     timer: formatTimer(hordeTick),
     frozen,
