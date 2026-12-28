@@ -52,11 +52,12 @@ const COVER_FRONT = 24;
 export function covers(
   tree: { x: number; y: number; height: number },
   bodies: readonly number[],
+  halfWidth = COVER_HALF_WIDTH,
 ): boolean {
   for (let i = 0; i < bodies.length; i += 2) {
     const dx = (bodies[i] ?? 0) - tree.x;
     const dy = (bodies[i + 1] ?? 0) - tree.y;
-    if (Math.abs(dx) < COVER_HALF_WIDTH && dy < COVER_FRONT && dy > -tree.height) {
+    if (Math.abs(dx) < halfWidth && dy < COVER_FRONT && dy > -tree.height) {
       return true;
     }
   }
@@ -196,7 +197,7 @@ function dropRim(img: ImageData): void {
 }
 
 /** Coupe une bande horizontale d'animation en images de `w x h`. */
-function frames(sheet: Texture, w: number, h: number): Texture[] {
+export function frames(sheet: Texture, w: number, h: number): Texture[] {
   return Array.from(
     { length: Math.max(1, Math.floor(sheet.width / w)) },
     (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, h) }),

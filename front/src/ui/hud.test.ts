@@ -611,9 +611,9 @@ describe('etape 14 : l evenement au HUD', () => {
     );
   });
 
-  it('etape 16 : « Le siège — 62 % — totem 70 % », « La relique — 40 % », « La chasse — 1 / 3 », « Le noir — 55 % »', () => {
+  it('etape 16 : « Le siège — 62 % — tour 70 % », « La relique — 40 % », « La chasse — 1 / 3 », « Le noir — 55 % »', () => {
     expect(eventStatusText({ ...forge, kind: EVENT_KIND.SIEGE, progress: 0.62, cartHp: 0.7 })).toBe(
-      'Le siège — 62 % — totem 70 % — 0:41',
+      'Le siège — 62 % — tour 70 % — 0:41',
     );
     expect(
       eventStatusText({ ...forge, kind: EVENT_KIND.RELIQUE, progress: 0.4, secondsLeft: 32.5 }),

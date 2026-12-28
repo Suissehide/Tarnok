@@ -337,7 +337,7 @@ const EVENT_NAMES: readonly string[] = [
 
 /**
  * « La forge — 62 % — 0:41 », « Le convoi — 40 % — chariot 70 % — 0:33 »
- * (etape 14, §7.4) ; « Le siège — 62 % — totem 70 % — 0:41 », « La chasse —
+ * (etape 14, §7.4) ; « Le siège — 62 % — tour 70 % — 0:41 », « La chasse —
  * 1 / 3 — 0:41 » (etape 16, §9.1). PURE. Le temps est arrondi a la seconde
  * SUPERIEURE : un compte a rebours ne montre « 0:00 » qu'a la fin.
  *
@@ -356,7 +356,7 @@ export function eventStatusText(event: EventView): string {
     return `${nom} — ${avance} — chariot ${Math.round(event.cartHp * 100)} % — ${temps}`;
   }
   if (event.kind === EVENT_KIND.SIEGE) {
-    return `${nom} — ${avance} — totem ${Math.round(event.cartHp * 100)} % — ${temps}`;
+    return `${nom} — ${avance} — tour ${Math.round(event.cartHp * 100)} % — ${temps}`;
   }
   return `${nom} — ${avance} — ${temps}`;
 }

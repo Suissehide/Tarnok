@@ -608,7 +608,7 @@ describe('etape 16 : eventTargets — vers quoi pointent les fleches', () => {
 describe('etape 16 : les bandeaux des quatre evenements', () => {
   it('au depart, un bandeau par genre ; eventCount compte (le son « evenement » en depend)', () => {
     const textes: Record<number, string> = {
-      [EVENT_KIND.SIEGE]: 'Un totem appelle ses défenseurs !',
+      [EVENT_KIND.SIEGE]: 'Une tour appelle ses défenseurs !',
       [EVENT_KIND.RELIQUE]: 'Une relique attend son porteur !',
       [EVENT_KIND.CHASSE]: 'Des proies rôdent !',
       [EVENT_KIND.NOIR]: 'La nuit tombe !',
@@ -628,7 +628,7 @@ describe('etape 16 : les bandeaux des quatre evenements', () => {
       socket.emit(ev({ type: MSG.EVENT_END, outcome }));
       return client.eventBanner;
     };
-    expect(fin(EVENT_KIND.SIEGE, EVENT_OUTCOME.DETRUIT)).toBe('Le totem est tombé…');
+    expect(fin(EVENT_KIND.SIEGE, EVENT_OUTCOME.DETRUIT)).toBe('La tour est tombée…');
     expect(fin(EVENT_KIND.NOIR, EVENT_OUTCOME.DETRUIT)).toBe("La lanterne s'éteint…");
     expect(fin(EVENT_KIND.CONVOI, EVENT_OUTCOME.DETRUIT)).toBe('Le convoi est détruit…');
     expect(fin(EVENT_KIND.RELIQUE, EVENT_OUTCOME.EXPIRE)).toBe("L'événement s'éteint…");

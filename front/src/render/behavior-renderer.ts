@@ -72,8 +72,6 @@ export const PROIE_RED = 0xe0352b;
 export const PROIE_RING_RADIUS = 46;
 /** La relique portee flotte a cette hauteur au-dessus de son porteur dessine. */
 export const RELIC_LIFT = 48;
-/** Le gris du pilier du totem. */
-const TOTEM_GREY = 0x8a8f99;
 
 /** Les deux images du coffre, ferme puis ouvert (`tools/gen_chest.py`), une fois chargees. */
 let chestFrames: readonly Texture[] = [];
@@ -542,23 +540,14 @@ export class BehaviorRenderer {
       } else if (s.kind === 'forge') {
         g.circle(s.x, s.y, s.radius).fill({ color: FORGE_ORANGE, alpha: 0.2 });
         g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
-        // Une petite enclume : deux rectangles bruns.
-        g.rect(s.x - 14, s.y - 6, 28, 8).fill(CHEST_BROWN);
-        g.rect(s.x - 6, s.y + 2, 12, 10).fill(CHEST_BROWN);
         progressRing(g, s);
       } else if (s.kind === 'chariot') {
         drawCart(g, s);
       } else if (s.kind === 'totem') {
         dashedCircle(g, s.x, s.y, s.radius);
         progressRing(g, s);
-        // Un pilier de 24 x 56 px, coiffe d'un losange or, sa barre de PV au-dessus.
-        g.rect(s.x - 12, s.y - 56, 24, 56)
-          .fill(TOTEM_GREY)
-          .stroke({ color: CHEST_BROWN, width: 2 });
-        g.poly([s.x, s.y - 72, s.x + 9, s.y - 63, s.x, s.y - 54, s.x - 9, s.y - 63]).fill(
-          COIN_TINT,
-        );
-        hpBar(g, s.x, s.y - 84, s.hp ?? 1);
+        // La tour elle-meme : `EventBuildings`. Ses PV au-dessus de ses creneaux.
+        hpBar(g, s.x, s.y - 94, s.hp ?? 1);
       } else if (s.kind === 'autel') {
         g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: 0.12 });
         g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
@@ -569,11 +558,9 @@ export class BehaviorRenderer {
           .fill(COIN_TINT)
           .stroke({ color: CHEST_BROWN, width: 2 });
       } else {
-        // L'arrivee : un fanion, un trait de 40 px et un triangle or.
-        g.moveTo(s.x, s.y)
-          .lineTo(s.x, s.y - 40)
-          .stroke({ color: CHEST_BROWN, width: 3 });
-        g.poly([s.x, s.y - 40, s.x + 22, s.y - 33, s.x, s.y - 26]).fill(COIN_TINT);
+        // L'arrivee, devant le hameau : ou mener le chariot.
+        g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: 0.12 });
+        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
       }
     }
     for (let k = this.#used; k < this.#pool.length; k++) {
