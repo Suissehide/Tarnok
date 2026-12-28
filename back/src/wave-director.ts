@@ -42,8 +42,8 @@ const WAVE1_MAX_COUNT = 14;
  * Bornes en regime etabli : le joueur doit s'y sentir submerge. C'est ce que
  * les bancs mesurent.
  */
-const STEADY_MIN_COUNT = 120;
-const STEADY_MAX_COUNT = 320;
+const STEADY_MIN_COUNT = 100;
+const STEADY_MAX_COUNT = 240;
 
 /**
  * Nombre de vagues sur lesquelles les bornes interpolent lineairement entre la
@@ -78,46 +78,11 @@ export const RAMP_LEVELS = 10;
  * horde se partage, les joueurs non : un joueur seul tient un secteur, pas
  * quatre.
  *
- * Le besoin d'XP d'un niveau est deja proportionnel au nombre de joueurs
- * (`Room#xpForNextLevel`) : seul, il faut un quart de l'XP de quatre pour 40 %
- * des ennemis — le solo monte donc un peu plus vite, et c'est voulu.
+ * Le besoin d'XP d'un niveau suit la meme part (`xpToNextLevel`,
+ * `shared/paliers.ts`) : seul ou a quatre, on monte au meme rythme.
  */
 export function playerShare(players: number): number {
   return Math.min(1, (Math.max(1, players) + 1) / 5);
-}
-
-/**
- * La pietaille legere d'un joueur SEUL (nuee et troupe) : moitie moins
- * nombreuse, deux fois et demie plus resistante, et des orbes qui valent le
- * double pour que la vague rende la meme experience.
- *
- * ⚠️ **C'est ce qui rend les reactions possibles seul** : un ennemi qui meurt
- * au premier impact n'est ni marque, ni capable de reagir
- * (`resolveProjectileDamage`). A 3 ou 4 PV, tout tir elementaire tuait
- * d'emblee, et une legere sur cinq seulement mourait marquee. A 2,5, un tir de 7
- * (Crocs de givre) laisse la plus fragile debout des le niveau 2, et une
- * reaction (`REACTION_DAMAGE`) la tue toujours.
- *
- * ⚠️ **Brutes et colosses n'y sont pas** : ils survivent deja, et plus de PV
- * mettraient la brute hors de portee d'une reaction (`HEAVY_ARMOR`).
- */
-export const SOLO_LIGHT_COUNT = 0.5;
-export const SOLO_LIGHT_HP = 2.5;
-export const SOLO_ORB_XP = 1 / SOLO_LIGHT_COUNT;
-
-/**
- * Le reglage solo joue-t-il ? ⚠️ **Pas au niveau 1**, comme `playerShare` : une
- * seule arme, donc aucune reaction possible, et le premier niveau est regle au
- * plus juste (`bench/niveau2.bench.ts`).
- */
-export function soloTuning(teamSize: number, level: number): boolean {
-  return teamSize === 1 && level >= 2;
-}
-
-/** La pietaille legere des vagues ; ni le porteur ni la proie, de role `troupe` eux aussi. */
-export function isLight(archetype: number): boolean {
-  const { role } = archetypeOf(archetype);
-  return STEP2_ARCHETYPES.includes(archetype) && (role === 'nuee' || role === 'troupe');
 }
 
 /**
@@ -595,8 +560,6 @@ export class WaveDirector {
    * monstre — ou `[]`. `level` : le niveau de l'equipe, qui fait monter la rampe
    * (`waveCountBounds`) ; le nombre de joueurs en fixe la part (`playerShare`).
    * `ground` : le decor, pour ne pas faire venir une colonne de la mer.
-   * `solo` : `soloTuning`, dit par le salon — `playerX` ne porte que les
-   * vivants, et le dernier debout d'une equipe n'est pas un joueur seul.
    *
    * ⚠️ **Chaque ordre garde son `waveId` et voyage seul** : un groupe, ce sont
    * deux `WAVE_ORDER` emis au meme tick. Le fil ne change pas ; les clients
@@ -608,7 +571,6 @@ export class WaveDirector {
     playerY: readonly number[],
     level = 1,
     ground?: ObstacleField,
-    solo = false,
   ): WaveOrder[] {
     if (tick === 0 || tick % PERIOD_TICKS !== 0 || playerX.length === 0) {
       return [];
@@ -668,7 +630,6 @@ export class WaveDirector {
     const ordre = (role: Role, part: number): WaveOrder => {
       const seed = (this.#rng() * 0xffff_ffff) >>> 0;
       const archetype = pickInRole(this.#rng, role);
-      const allege = solo && isLight(archetype) ? SOLO_LIGHT_COUNT : 1;
       const encerclement: WaveOrder = {
         waveId: this.#nextWaveId++,
         spawnTick: tick,
@@ -678,7 +639,7 @@ export class WaveDirector {
         anchorX,
         anchorY,
         // Le role fait la taille : une nuee deborde, un colosse vient presque seul.
-        count: borne(total * part * archetypeOf(archetype).countFactor * allege),
+        count: borne(total * part * archetypeOf(archetype).countFactor),
       };
       const propre = FORMATION_OF[archetypeOf(archetype).name] ?? FORMATION.ENCIRCLE;
       if (propre === FORMATION.ENCIRCLE) {

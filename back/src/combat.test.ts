@@ -1,15 +1,16 @@
 import {
   ARCHETYPES,
+  archetypeIdOf,
   BOSS_ARCHETYPE,
   BOSS_ARMOR,
   CHEST_CLOSED_TICKS,
   CHEST_PERIOD_TICKS,
   HEAVY_ARMOR,
   HEAVY_HP,
-  LIGHT_HP,
   MAX_ARMOR,
   PORTEUR_ARCHETYPE,
   PORTEUR_ARMOR,
+  SWARM_HP,
 } from '@shared/archetypes';
 import {
   BOSS_CHARGE_DAMAGE,
@@ -123,7 +124,10 @@ function coupSurLourd(brut: number): number {
 }
 
 /** Fait apparaitre une seule entite a une position controlee, avec un waveId choisi pour controler son identite. */
-function addOne(horde: Horde, waveId: number, x: number, y: number, archetype = 0): number {
+/** La nuee : le seul role qu'un coup de dague tue d'emblee. Le gnome, qui marche droit. */
+const NUEE = archetypeIdOf('gnome');
+
+function addOne(horde: Horde, waveId: number, x: number, y: number, archetype = NUEE): number {
   const order: WaveOrder = {
     waveId,
     spawnTick: 0,
@@ -154,7 +158,7 @@ function addWave(horde: Horde, waveId: number, count: number, step: number): num
     waveId,
     spawnTick: 0,
     seed: 1,
-    archetype: 0,
+    archetype: NUEE,
     formation: FORMATION.SCATTER,
     anchorX: 0,
     anchorY: 0,
@@ -275,7 +279,7 @@ describe('resolveProjectileDamage', () => {
  * CE test en laissant les deux autres verts.
  */
 describe('resolveProjectileDamage — le rayon de touche elargi du Vif-argent (etape 5c, tache 3)', () => {
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP && a.armor === 0)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP && a.armor === 0)?.id ?? -1;
 
   it('touche un ennemi hors du rayon de base, en zone de Vif-argent — jamais sur un sol nu', () => {
     // Hors du rayon de BASE (32), dans le rayon ELARGI (32 + 16 = 48) : voir
@@ -324,7 +328,7 @@ describe('resolveProjectileDamage — le rayon de touche elargi du Vif-argent (e
 describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
   /** L'identifiant du premier archetype a `HEAVY_HP` PV. */
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
 
   /**
    * Tire un projectile sur `targetId` et avance jusqu'a ce qu'il touche ou
@@ -355,7 +359,7 @@ describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
     throw new Error('le projectile ne touche jamais');
   }
 
-  it('un ennemi lourd (20 PV, 15 % d armure) survit a quatre impacts de 5 et meurt au cinquieme', () => {
+  it('un ennemi a 20 PV et 15 % d armure survit a quatre impacts de 5 et meurt au cinquieme', () => {
     // ⚠️ **Le test qui compte** : le seul qui separe « les degats sont
     // soustraits » de « le premier impact tue ».
     //
@@ -367,7 +371,7 @@ describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
     const horde = new Horde(10);
     const targetId = addOne(horde, 1, 100, 0, LOURD);
     const orbs = new OrbField(10);
-    expect(horde.hp[0]).toBe(HEAVY_HP);
+    horde.hp[0] = 20; // la reserve est POSEE : le test garde la soustraction, pas le reglage
 
     for (const [i, reste] of restes.entries()) {
       expect(frappe(horde, orbs, targetId, (i + 1) * 40)).toEqual([]);
@@ -383,7 +387,7 @@ describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
 
   it('un ennemi leger meurt au premier impact — et il PORTE la borne <= 0, pas < 0', () => {
     // La reserve est POSEE aux degats de la dague (depuis l'etape 15,
-    // `LIGHT_HP` est strictement dessous) et l'armure legere est NULLE (zero
+    // `SWARM_HP` est strictement dessous) et l'armure legere est NULLE (zero
     // est une entree de la table, pas un cas particulier).
     //
     // ⚠️ **Le seul test qui met en scene le reste EXACTEMENT nul.** Sur un
@@ -407,6 +411,7 @@ describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
     const horde = new Horde(10);
     const premier = addOne(horde, 1, 100, 0, LOURD);
     addOne(horde, 2, -4000, -4000, LOURD);
+    horde.hp.fill(20, 0, 2); // reserves posees, comme au test precedent
     const orbs = new OrbField(10);
 
     for (let coup = 1; coup <= 4; coup++) {
@@ -416,12 +421,12 @@ describe('resolveProjectileDamage soustrait au lieu de tuer (etape 5a)', () => {
     expect(horde.hp[horde.slotOf(premier)]).toBeCloseTo(3, 5);
     // Le second n'a rien pris.
     const survivant = horde.entityIdAt(horde.slotOf(premier) === 0 ? 1 : 0);
-    expect(horde.hp[horde.slotOf(survivant)]).toBe(HEAVY_HP);
+    expect(horde.hp[horde.slotOf(survivant)]).toBe(20);
 
     expect(frappe(horde, orbs, premier, 400)).toEqual([premier]);
     // Et apres compaction, le survivant garde SES PV, pas ceux du mort.
     expect(horde.count).toBe(1);
-    expect(horde.hp[0]).toBe(HEAVY_HP);
+    expect(horde.hp[0]).toBe(20);
   });
 });
 
@@ -1031,7 +1036,7 @@ describe('etape 7b tache 7 : le rayon de ramassage est personnel', () => {
 
 describe('la marque elementaire posee a l impact (etape 5a, tache 6)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
   const BRAISE: Weapon = { ...SINGLE, element: ELEMENT.BRAISE };
 
   /**
@@ -1453,7 +1458,7 @@ describe('resolveBurn — la Braise brule (etape 5a, tache 6)', () => {
 
 describe('la reaction — les quatre declencheurs du §6.2 (etape 5a, tache 7)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
   const BRAISE: Weapon = { ...SINGLE, element: ELEMENT.BRAISE };
   const GIVRE: Weapon = { ...SINGLE, element: ELEMENT.GIVRE };
 
@@ -1524,7 +1529,7 @@ describe('la reaction — les quatre declencheurs du §6.2 (etape 5a, tache 7)',
   });
 
   it('un ennemi qui MEURT du meme impact ne reagit pas — il n y a plus rien a consommer', () => {
-    // ⚠️ **Consequence assumee** : la pietaille legere (LIGHT_HP) meurt au
+    // ⚠️ **Consequence assumee** : la pietaille legere (SWARM_HP) meurt au
     // premier coup de la plupart des armes, donc elle ne declenchera jamais de
     // reaction par PROJECTILE. C'est la pietaille lourde qui porte le systeme
     // elementaire.
@@ -1534,7 +1539,7 @@ describe('la reaction — les quatre declencheurs du §6.2 (etape 5a, tache 7)',
     const horde = new Horde(10);
     const cible = addOne(horde, 1, 300, 0, LEGER);
     horde.applyMark(horde.slotOf(cible), ELEMENT.BRAISE, 2, 0);
-    expect(GIVRE.damage).toBeGreaterThanOrEqual(LIGHT_HP);
+    expect(GIVRE.damage).toBeGreaterThanOrEqual(SWARM_HP);
     const reactions = new Reactions();
 
     frappeAvecReactions(horde, cible, 0, GIVRE, reactions, 3);
@@ -1816,7 +1821,7 @@ describe('la reaction — les quatre declencheurs du §6.2 (etape 5a, tache 7)',
 
 describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tache 7)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
 
   function declencheur(x: number, y: number): ReactionTrigger {
     return {
@@ -1991,7 +1996,7 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
  */
 describe("l'armure et le chemin unique des degats (etape 5b, tache 1)", () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
 
   it('reduit le coup de l armure de l ARCHETYPE, et le leger n en a pas', () => {
     const horde = new Horde(10);
@@ -2215,7 +2220,7 @@ describe('la Poix amplifie reellement les degats retires (tache 4, ferme M19)', 
  */
 describe('armureA — la Supraconduction rabote l armure (etape 5b, tache 7)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
 
   it('sans zone, rend l armure de l archetype telle quelle', () => {
     const horde = new Horde(10);
@@ -2391,7 +2396,7 @@ describe('appliquerDegats passe par armureA, pas par l armure brute de l archety
  */
 describe('la chaine de Foudre (etape 5b, tache 3)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
   const FOUDRE: Weapon = { ...SINGLE, element: ELEMENT.FOUDRE };
 
   /**
@@ -2456,14 +2461,14 @@ describe('la chaine de Foudre (etape 5b, tache 3)', () => {
   it('⚠️ un ennemi qui MEURT du meme impact ne propage pas la chaine — point de revue n°1', () => {
     // Meme regle que « un ennemi qui MEURT du meme impact n est pas marque » :
     // un mort ne porte plus rien, donc rien ne peut plus partir de lui. La
-    // victime est LEGERE (meurt au premier coup, `SINGLE.damage === LIGHT_HP`)
+    // victime est LEGERE (meurt au premier coup, `SINGLE.damage === SWARM_HP`)
     // ; le voisin, a portee de chaine mais increvable a l oeil (LOURD, tres
     // loin de mourir d un seul coup de Foudre), doit rester intact.
     const horde = new Horde(10);
     const victime = addOne(horde, 1, 100, 0, LEGER);
     const voisin = addOne(horde, 2, 100, 100, LOURD); // a 100 px : dans CHAIN_RADIUS
     const orbs = new OrbField(10);
-    expect(FOUDRE.damage).toBeGreaterThanOrEqual(LIGHT_HP);
+    expect(FOUDRE.damage).toBeGreaterThanOrEqual(SWARM_HP);
 
     const { morts } = frappe(horde, orbs, victime, 0, FOUDRE);
 
@@ -2524,7 +2529,7 @@ describe('la chaine de Foudre (etape 5b, tache 3)', () => {
     // Le voisin est intact : la Braise marque ce qu elle touche, elle ne
     // chaine jamais — seule `ELEMENT.FOUDRE` le fait.
     const slot = horde.slotOf(voisin);
-    expect(horde.hp[slot]).toBe(LIGHT_HP);
+    expect(horde.hp[slot]).toBe(SWARM_HP);
     expect(horde.markAt(slot, impactTick)).toBe(ELEMENT.NEUTRE);
   });
 
@@ -2537,7 +2542,7 @@ describe('la chaine de Foudre (etape 5b, tache 3)', () => {
     const percute = addOne(horde, 1, 300, 0, LOURD); // survit au coup direct
     const enchaine = addOne(horde, 2, 300, 100, LEGER); // meurt du SEUL saut de chaine
     const orbs = new OrbField(10);
-    expect(FOUDRE.damage).toBeGreaterThanOrEqual(LIGHT_HP);
+    expect(FOUDRE.damage).toBeGreaterThanOrEqual(SWARM_HP);
 
     const { morts } = frappe(horde, orbs, percute, 0, FOUDRE);
 
@@ -2657,7 +2662,7 @@ describe('postZone empaquette le type de reaction de la table (etape 5b, tache 6
  */
 describe('resolveBurn — Surchauffe brule la zone elle-meme (etape 5b, tache 6)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
-  const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+  const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
   const BRULURE_GENERIQUE = elementOf(ELEMENT.BRAISE).burnPerTick;
 
   it('brule un ennemi DANS la zone, sans qu il porte la moindre marque', () => {
@@ -2862,12 +2867,12 @@ describe('applyReactions — Embrasement ne touche que les POISSES (etape 5b, ta
     // ⚠️ **La perte EXACTE, pas seulement « moins »** : un mauvais
     // multiplicateur au site d'appel ne se verrait pas autrement.
     //
-    // ⚠️ **Et ce n'est PAS le simple `25 x (1 - 0,15)` : `postZone` pose une
+    // ⚠️ **Et ce n'est PAS le simple `60 x (1 - 0,15)` : `postZone` pose une
     // zone de Poix AVANT le balayage de degats (« les champs se posent
     // avant les degats », voir `applyReactions`), et `poisse` se tient PILE
     // au centre de CETTE zone — sa propre reaction l'amplifie.**
-    // `damageAmp(Poix) = 1,5` : 25 x 1,5 x (1 - 0,15) = 31,875.
-    expect(horde.hp[horde.slotOf(poisse)]).toBeCloseTo(1000 - 25 * 1.5 * (1 - HEAVY_ARMOR), 5);
+    // `damageAmp(Poix) = 1,5` : 60 x 1,5 x (1 - 0,15) = 76,5.
+    expect(horde.hp[horde.slotOf(poisse)]).toBeCloseTo(1000 - 60 * 1.5 * (1 - HEAVY_ARMOR), 5);
     expect(horde.hp[horde.slotOf(sain)]).toBe(1000);
   });
 
@@ -2973,11 +2978,11 @@ describe('applyReactions — Embrasement ne touche que les POISSES (etape 5b, ta
     );
 
     // Moitie 1 — Embrasement : seul le poisse perd des PV, et la perte
-    // EXACTE. ⚠️ **Pas `25 x (1 - 0,15)` : `postZone` pose une zone de Poix
+    // EXACTE. ⚠️ **Pas `60 x (1 - 0,15)` : `postZone` pose une zone de Poix
     // AVANT le balayage de degats, et `poisse` se tient PILE en son centre —
     // sa propre reaction l'amplifie** (`damageAmp(Poix) = 1,5`) :
-    // 25 x 1,5 x (1 - 0,15) = 31,875.
-    const perteAmplifiee = 25 * 1.5 * (1 - HEAVY_ARMOR);
+    // 60 x 1,5 x (1 - 0,15) = 76,5.
+    const perteAmplifiee = 60 * 1.5 * (1 - HEAVY_ARMOR);
     expect(embrasement.horde.hp[embrasement.horde.slotOf(embrasement.poisse)]).toBeCloseTo(
       1000 - perteAmplifiee,
       5,
@@ -3210,11 +3215,11 @@ describe('applyReactions — Court-circuit chaine tant que les cibles sont poiss
 
     applyReactions(horde, new OrbField(10), 0, [t], new ZoneField(), new Reactions());
 
-    // ⚠️ **Pas `25 x (1 - 0,15)` : `cible` se tient dans la zone de Poix que
+    // ⚠️ **Pas `60 x (1 - 0,15)` : `cible` se tient dans la zone de Poix que
     // `postZone` vient de poser au point du declencheur — sa propre reaction
     // l'amplifie** (`damageAmp(Poix) = 1,5`). Sa distance est DERIVEE du rayon
     // de ce champ-la, voir plus haut.
-    expect(horde.hp[horde.slotOf(cible)]).toBeCloseTo(1000 - 25 * 1.5 * (1 - HEAVY_ARMOR), 5);
+    expect(horde.hp[horde.slotOf(cible)]).toBeCloseTo(1000 - 60 * 1.5 * (1 - HEAVY_ARMOR), 5);
     // Le declencheur n a pas ete rappele sur lui-meme.
     expect(horde.hp[horde.slotOf(declencheur)]).toBe(1000);
   });
@@ -3230,7 +3235,7 @@ describe('applyReactions — Court-circuit chaine tant que les cibles sont poiss
    * pas atteindre en un seul saut depuis l origine.
    */
   it('exclut un voisin deja tue par une reaction PRECEDENTE du meme tick : il ne relaie plus la chaine', () => {
-    const LEGER = ARCHETYPES.find((a) => a.hp === LIGHT_HP)?.id ?? -1;
+    const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
     // X : tue par un Choc thermique GENERIQUE pose exactement sur lui, avant
     // que Court-circuit ne parte de l origine.
     const horde = new Horde(10);

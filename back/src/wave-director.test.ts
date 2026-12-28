@@ -4,6 +4,7 @@ import {
   HEAVY_HP,
   LIGHT_HP,
   PORTEUR_ARCHETYPE,
+  ROLES,
   STEP2_ARCHETYPES,
 } from '@shared/archetypes';
 import {
@@ -328,7 +329,9 @@ describe("la divergence du palier sur le nombre d'ennemis", () => {
       const niveau = k + 1;
       const effectif = moyen * waveCountScale(k);
       const parVague =
-        effectif * (0.8 * monsterHp(LIGHT_HP, niveau) + 0.2 * monsterHp(HEAVY_HP, niveau));
+        effectif *
+        (0.8 * ROLES.troupe.countFactor * monsterHp(LIGHT_HP, niveau) +
+          0.2 * ROLES.brute.countFactor * monsterHp(HEAVY_HP, niveau));
       // ⚠️ **A effectif PLEIN** : les PV du boss dependent du nombre de
       // joueurs, la charge d'un palier n'a donc pas de valeur unique. Celle-ci
       // est celle d'une equipe de quatre.
@@ -346,8 +349,9 @@ describe("la divergence du palier sur le nombre d'ennemis", () => {
     // pas de fin ; trop raide, le palier 8 est un mur. Une bande large, parce
     // que ce qui est garde ici est un ORDRE DE GRANDEUR — le reglage fin se
     // juge en jeu, pas ici.
+    // Les armes suivent : `LEVEL_HP_SCALE` et `WEAPON_MASTERY` montent ensemble.
     expect(facteur).toBeGreaterThan(2);
-    expect(facteur).toBeLessThan(10);
+    expect(facteur).toBeLessThan(12);
   });
 
   /**
@@ -730,7 +734,7 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
     expect(PORTEUR_MIN_GAP_WAVES).toBe(50);
     const g = groupes(5, 120, true);
     const numeros = g.flatMap((gr, i) => (gr.some(estPorteur) ? [i + 1] : []));
-    expect(numeros).toEqual([2, 62, 117]);
+    expect(numeros).toEqual([2, 62, 113]);
   });
 
   it('pas de second porteur tant que porteurGone n est pas venu', () => {
@@ -764,8 +768,8 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
     }
     // Non-vacuite : des porteurs sont bien sortis pendant la mesure.
     expect(porteurs).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(170);
-    expect(fnv1a(JSON.stringify(rows))).toBe(3_909_948_931);
+    expect(rows).toHaveLength(167);
+    expect(fnv1a(JSON.stringify(rows))).toBe(1_771_759_888);
   });
 
   it('pres d un coin, l ancre peut sortir de la carte, mais le porteur nait dedans', () => {
@@ -858,7 +862,7 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
    * vagues.
    */
   it('une 3e vague de palier : jamais avant la 20e, jamais a moins de 40 vagues', () => {
-    expect(marques(5, 120).map((m) => m.numero)).toEqual([25, 84]);
+    expect(marques(5, 120).map((m) => m.numero)).toEqual([25, 76]);
   });
 
   it('la graine se DERIVE de l ordre principal, par un autre masque que le porteur', () => {
@@ -932,7 +936,7 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
     }
     // Non-vacuite : des evenements sont bien sortis pendant la mesure.
     expect(evenements).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(172);
-    expect(fnv1a(JSON.stringify(rows))).toBe(1_516_831_945);
+    expect(rows).toHaveLength(169);
+    expect(fnv1a(JSON.stringify(rows))).toBe(2_740_479_235);
   });
 });

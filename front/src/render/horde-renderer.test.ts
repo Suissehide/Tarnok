@@ -1,6 +1,7 @@
 import {
   ARCHETYPES,
   archetypeIdOf,
+  archetypeOf,
   BOSS_ARCHETYPE,
   BOSS_ARCHETYPES,
   BOSS_BODY_SCALE,
@@ -789,11 +790,12 @@ describe('etape 16 : la proie emprunte le gnoll, en plus grand', () => {
     expect(particleOf(drawnParticles(horde, GNOLL), horde, 0).texture.frame.x).toBe(FIXTURE_RUN_X);
   });
 
-  it('a 1,6 fois l echelle du gnoll', () => {
+  it('plus grande que le gnoll, au rapport de leurs corps', () => {
     const proies = twoEnemies(PROIE_ARCHETYPE);
     const gnolls = twoEnemies(GNOLL);
     const p = particleOf(drawnParticles(proies, GNOLL), proies, 0);
     const g = particleOf(drawnParticles(gnolls, GNOLL), gnolls, 0);
-    expect(p.scaleY / g.scaleY).toBeCloseTo(PROIE_BODY_SCALE, 5);
+    expect(p.scaleY / g.scaleY).toBeCloseTo(PROIE_BODY_SCALE / archetypeOf(GNOLL).bodyScale, 5);
+    expect(p.scaleY).toBeGreaterThan(g.scaleY);
   });
 });

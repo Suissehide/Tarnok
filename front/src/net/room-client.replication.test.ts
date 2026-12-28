@@ -504,7 +504,7 @@ it('hoquet d une image sur les ticks qui emettent des petits — 0,000 px, 0 per
   const opts: Options = {
     mapSeed: 0xd1a6_0002,
     players: [1, 2],
-    ticks: 1500,
+    ticks: 2500,
     latency: 0,
     aim: true,
     level: 6,
