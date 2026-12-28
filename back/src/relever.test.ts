@@ -13,7 +13,7 @@ import { Room } from './room';
 
 const DT = 1 / TICK_HZ;
 /** Du sol plat, sans falaise sur un millier de px vers l'est (graine de `chute`). */
-const TOMBE = { x: 1800, y: 1700 };
+const TOMBE = { x: 1400, y: 1950 };
 
 /** Le joueur 1 tombe a `TOMBE` ; le 2, vivant, est a `distance` px. */
 function chute(distance: number): Room {

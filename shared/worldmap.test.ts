@@ -197,22 +197,30 @@ describe('generateWorld — l ile', () => {
     }
   });
 
-  it('pose des falaises, des arbres, des rochers et des ruines, et ils bloquent', () => {
+  it('pose des falaises, des rochers et des ruines, et ils bloquent', () => {
     const w = generateWorld(7, COLS, ROWS);
     const compte = (pred: (i: number) => boolean): number =>
       Array.from(w.terrain.keys()).filter(pred).length;
     expect(compte((i) => w.terrain[i] === TERRAIN.CLIFF)).toBeGreaterThan(0);
-    expect(compte((i) => w.deco[i] === DECO.TREE)).toBeGreaterThan(0);
     expect(compte((i) => w.deco[i] === DECO.ROCK)).toBeGreaterThan(0);
     expect(w.places.some((p) => p.kind === 'chateau')).toBe(true);
     for (let i = 0; i < w.blocked.length; i++) {
-      if (w.terrain[i] !== TERRAIN.GRASS || w.deco[i] === DECO.TREE || w.deco[i] === DECO.ROCK) {
+      if (w.terrain[i] !== TERRAIN.GRASS || w.deco[i] === DECO.ROCK) {
         expect(w.blocked[i]).toBe(1);
       }
     }
     // Les buissons ne bloquent pas.
     const buisson = Array.from(w.deco.keys()).find((i) => w.deco[i] === DECO.BUSH);
     expect(buisson).toBeDefined();
+  });
+
+  it('les arbres ne bloquent jamais, et leurs bois se traversent', () => {
+    for (const seed of SEEDS) {
+      const w = generateWorld(seed, COLS, ROWS);
+      const arbres = Array.from(w.deco.keys()).filter((i) => w.deco[i] === DECO.TREE);
+      expect(arbres.length).toBeGreaterThan(0);
+      expect(arbres.filter((i) => w.blocked[i] === 1)).toEqual([]);
+    }
   });
 
   it('generateObstacles rend le masque de generateWorld', () => {

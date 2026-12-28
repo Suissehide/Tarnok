@@ -33,14 +33,14 @@ import { sanctuaryCells } from './sanctuary';
 /** Le sol d'une cellule. `CLIFF` : la paroi au pied d'un etage, jamais praticable. */
 export const TERRAIN = { WATER: 0, GRASS: 1, CLIFF: 2 } as const;
 
-/** Ce qui pousse dessus. Arbres et rochers bloquent, les buissons non. */
+/** Ce qui pousse dessus. Les rochers bloquent, les arbres et les buissons non. */
 export const DECO = { NONE: 0, TREE: 1, ROCK: 2, BUSH: 3, PLACE: 4 } as const;
 
 /**
  * Les cotes fermes d'une cellule. Chaque cote est porte par la cellule de
  * GAUCHE ou du DESSUS : `EAST` ferme le passage vers `cx + 1`, `SOUTH` vers
  * `cy + 1`. Les deux derniers ne concernent que les tirs, qui passent au-dessus
- * des arbres, des rochers et de l'eau mais s'arretent aux falaises.
+ * des rochers et de l'eau mais s'arretent aux falaises.
  *
  * `ACCESS_EAST` et `ACCESS_SOUTH` ne ferment rien : ils signalent un cote OUVERT
  * entre deux etages, escalier ou rampe. `FlowField` y repartit la horde.
@@ -453,7 +453,7 @@ function raiseRelief(
       const face = !wet && i >= cols && land[i - cols] === 1 && !stairCells.has(i);
       cliffs[i] = face && (height[i - cols] ?? 0) > (height[i] ?? 0) ? 1 : 0;
       levels[i] = wet ? 0 : (height[i] ?? 0);
-      blocked[i] = wet || cliffs[i] || deco[i] === DECO.TREE || deco[i] === DECO.ROCK ? 1 : 0;
+      blocked[i] = wet || cliffs[i] || deco[i] === DECO.ROCK ? 1 : 0;
     }
     for (const p of places) {
       for (const i of PLACE_FOOT[p.kind]) {
@@ -618,14 +618,14 @@ function raiseRelief(
     );
   }
 
-  // 7. Un bosquet ne ferme jamais un passage : on abat l'arbre qui coupe la route.
+  // 7. Un rocher ne ferme jamais un passage : on retire celui qui coupe la route.
   let seen: Uint8Array = new Uint8Array(n);
   paint();
   for (let e = 0; e < 60; e++) {
     seen = reach();
-    let felled = false;
+    let cleared = false;
     for (let i = cols; i < n - cols; i++) {
-      if (deco[i] !== DECO.TREE && deco[i] !== DECO.ROCK) {
+      if (deco[i] !== DECO.ROCK) {
         continue;
       }
       let inside = false;
@@ -643,16 +643,16 @@ function raiseRelief(
       if (inside && outside) {
         deco[i] = DECO.NONE;
         blocked[i] = 0;
-        felled = true;
+        cleared = true;
       }
     }
-    if (!felled) {
+    if (!cleared) {
       break;
     }
   }
 
   // Un acces que personne n'atteint redevient une falaise : pas d'escalier qui
-  // mene a un bois ferme.
+  // mene a une poche fermee.
   const useful = (a: Stair, side: number): boolean =>
     seen[at(a.x, a.y)] === 1 && seen[side === 0 ? at(a.x, a.y + 1) : at(a.x + side, a.y)] === 1;
   const keptStairs = stairs.filter((s) => useful(s, 0));
@@ -665,14 +665,15 @@ function raiseRelief(
   }
 
   // 8. Aucune poche : toute cellule libre que le centre n'atteint pas est
-  // muree, et un arbre ou un rocher dit pourquoi on n'y entre pas.
+  // muree, et un rocher dit pourquoi on n'y entre pas (jamais un arbre : on le
+  // traverse).
   let closed = 0;
   for (let i = 0; i < n; i++) {
     if (!seen[i] && !blocked[i]) {
       blocked[i] = 1;
       closed++;
       if (deco[i] !== DECO.PLACE) {
-        deco[i] = hash01(i, seed, 5) > 0.5 ? DECO.TREE : DECO.ROCK;
+        deco[i] = DECO.ROCK;
       }
     }
   }
