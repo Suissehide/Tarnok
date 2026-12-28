@@ -6,6 +6,7 @@ import {
 } from '@shared/abilities';
 import {
   archetypeOf,
+  BOSS_ARCHETYPES,
   KAMIKAZE_FUSE_S,
   KAMIKAZE_RADIUS,
   NECRO_RADIUS,
@@ -45,8 +46,12 @@ import {
   BOOM_TICKS,
   boom,
   bossStrike,
+  deathMark,
   fuseSpark,
-  graveWisps,
+  graveRing,
+  MARK_SPACING,
+  MARKS_DRAWN,
+  raise,
   shotImpact,
   shotTrail,
 } from './foes';
@@ -196,6 +201,33 @@ interface Burst {
  * vient du client ; ce fichier ne garde que l'instant ou il l'a vu pour la
  * premiere fois.
  */
+/**
+ * Les monstres a marquer : ceux que `Room#behaviorsBeforeDamage` releverait, ni
+ * boss ni necromancien. Un seul par paquet serre : dans une melee, les cranes
+ * se couvriraient l'un l'autre.
+ */
+export function raisable(
+  horde: Horde,
+  necros: readonly { x: number; y: number }[],
+  view: ViewBounds,
+): { id: number; x: number; y: number }[] {
+  const marks: { id: number; x: number; y: number }[] = [];
+  for (let i = 0; necros.length > 0 && i < horde.count && marks.length < MARKS_DRAWN; i++) {
+    const archetype = horde.archetype[i] ?? 0;
+    const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
+    if (
+      archetypeOf(archetype).behavior !== 'necro' &&
+      !BOSS_ARCHETYPES.includes(archetype) &&
+      visible(x, y, view) &&
+      necros.some((n) => Math.hypot(n.x - x, n.y - y) < NECRO_RADIUS) &&
+      !marks.some((m) => Math.hypot(m.x - x, m.y - y) < MARK_SPACING)
+    ) {
+      marks.push({ id: horde.entityIdAt(i), x, y });
+    }
+  }
+  return marks;
+}
+
 export class EffectsRenderer {
   readonly pen = new PixiPen();
   readonly #selected = new Int32Array(256);
@@ -459,6 +491,7 @@ export class EffectsRenderer {
       bossStrike(pen, charge, tick - charge.startTick);
     }
     let auras = 0;
+    const necros: { x: number; y: number }[] = [];
     for (let i = 0; i < horde.count && auras < AURAS_DRAWN; i++) {
       const { behavior } = archetypeOf(horde.archetype[i] ?? 0);
       const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
@@ -470,7 +503,17 @@ export class EffectsRenderer {
       if (behavior === 'chaman') {
         auraMotes(pen, x, y, SHAMAN_AURA_RADIUS, t);
       } else {
-        graveWisps(pen, x, y, NECRO_RADIUS, t);
+        graveRing(pen, x, y, NECRO_RADIUS, t);
+        necros.push({ x, y });
+      }
+    }
+    for (const m of raisable(horde, necros, view)) {
+      deathMark(pen, m.x, m.y, clock + m.id * 7);
+    }
+    for (const b of foes.blasts) {
+      if (b.kind === 'releve' && visible(b.x, b.y, view)) {
+        const from = necros.find((n) => Math.hypot(n.x - b.x, n.y - b.y) < NECRO_RADIUS * 1.2);
+        raise(pen, b.x, b.y, from ?? null, age(b.bornMs));
       }
     }
     for (const [id, left] of foes.fuses) {

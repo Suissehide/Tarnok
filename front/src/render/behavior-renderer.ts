@@ -347,11 +347,6 @@ const SHOT_SHEETS: Readonly<
   'harpoon-shark': { path: 'Monsters/Harpoon Shark/Harpoon.png', frame: 64, spin: false, scale: 1 },
 };
 const HEX_CAST = { path: 'Monsters/Hex Shaman/Hex Shaman_Explosion.png', frame: 128 };
-/** Le sort de transformation du pack : la bouffee qui releve un mort. */
-const RAISE = {
-  path: 'Monsters/Extra/Hex Shaman Transformation Spell/Hex Shaman_Explosion Spell.png',
-  frame: 192,
-};
 const COIN = { path: 'UI Elements/UI Elements/Icons/Icon_03.png', frame: 64 };
 /** Le chaman lance son sort toutes les `HEX_PERIOD_MS`, pendant `HEX_CAST_MS`. */
 const HEX_PERIOD_MS = 2400;
@@ -385,7 +380,7 @@ export class BehaviorRenderer {
    */
   load(): void {
     this.#ready = true;
-    const all = [...Object.values(SHOT_SHEETS), HEX_CAST, RAISE, COIN];
+    const all = [...Object.values(SHOT_SHEETS), HEX_CAST, COIN];
     for (const sheet of all) {
       framesOf(`${this.assetsBase}/${encodeURI(sheet.path)}`, sheet.frame)
         .then((frames) => this.#frames.set(sheet.path, frames))
@@ -472,8 +467,8 @@ export class BehaviorRenderer {
         }
       } else if (s.kind === 'necro') {
         // Le rayon ou les morts se relevent : vert d'outre-tombe.
-        g.circle(s.x, s.y, s.radius).fill({ color: 0x5bd16a, alpha: 0.06 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: 0x7cf08a, width: 2, alpha: 0.4 });
+        g.circle(s.x, s.y, s.radius).fill({ color: 0x5bd16a, alpha: 0.1 });
+        g.circle(s.x, s.y, s.radius).stroke({ color: 0x7cf08a, width: 3, alpha: 0.7 });
       } else if (s.kind === 'bouclier') {
         // L'arc du bouclier, devant lui : c'est le cote ou les tirs ricochent.
         const a = s.angle ?? 0;
@@ -503,16 +498,8 @@ export class BehaviorRenderer {
         g.circle(s.x, s.y, s.radius).fill({ color: PROIE_RED, alpha: 0.15 });
         g.circle(s.x, s.y, s.radius).stroke({ color: PROIE_RED, width: 4 });
       } else if (s.kind === 'releve') {
-        // Le sort de transformation, la ou les squelettes se relevent ; un
-        // eclat vert en repli.
-        const n = this.#frames.get(RAISE.path)?.length ?? 0;
-        const t = 1 - s.alpha;
-        const sp = n > 0 ? this.#sprite(RAISE.path, Math.min(n - 1, Math.floor(t * n))) : null;
-        if (sp) {
-          sp.position.set(s.x, s.y - 20);
-        } else {
-          g.circle(s.x, s.y, s.radius).fill({ color: 0x7cf08a, alpha: 0.5 * s.alpha });
-        }
+        // Un eclat vert au sol ; le crane et le feu sont dans `fx/foes.ts`.
+        g.circle(s.x, s.y, s.radius).fill({ color: 0x7cf08a, alpha: 0.5 * s.alpha });
       } else {
         // L'eclair couvre EXACTEMENT la zone touchee, le premier quart ; la
         // deflagration elle-meme est dans `fx/foes.ts`.
