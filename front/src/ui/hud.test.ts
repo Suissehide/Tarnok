@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { SYNERGY_MAX, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
-import { EVENT_KIND } from '@shared/evenements';
 import { Loadout } from '@shared/loadout';
 import { PASSIVES, passiveOf } from '@shared/passives';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,11 +8,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 // verifie le CABLAGE vers `index.html` et pas seulement la fonction qui
 // ecrit dedans.
 import indexHtml from '../../index.html?raw';
-import type { EventView } from '../net/client';
 import type { HudInfo } from '../render/stage';
 import {
   type AbilityElements,
-  eventStatusText,
   type HudElements,
   type HudSource,
   paintAbility,
@@ -64,9 +61,8 @@ describe('le cablage vers index.html', () => {
     // La barre de bouclier, posee sur celle des PV.
     expect(document.getElementById('hud-shield')).not.toBeNull();
     expect(document.getElementById('hud-shield-fill')).not.toBeNull();
-    // Etape 14 : le bandeau d'evenement et son etat.
-    expect(document.getElementById('hud-evenement')).not.toBeNull();
-    expect(document.getElementById('hud-evenement-etat')).not.toBeNull();
+    // L'evenement : `EventPanel` le remplit.
+    expect(document.getElementById('hud-event')).not.toBeNull();
   });
 });
 
@@ -162,8 +158,6 @@ function hudElements(): HudElements {
     gold: pick('hud-gold'),
     freeze: pick('hud-freeze'),
     porteur: pick('hud-porteur'),
-    evenement: pick('hud-evenement'),
-    evenementEtat: pick('hud-evenement-etat'),
     passiveList: pick('hud-passive-list'),
     hpFill: pick('hud-hp-fill'),
     shield: pick('hud-shield'),
@@ -211,8 +205,6 @@ class FakeSource implements HudSource {
   freezeIsPortal = false;
   porteurBannerOn = false;
   draftIsEvent = false;
-  eventBanner: string | null = null;
-  event: EventView | null = null;
   draftCards: readonly unknown[] = [];
   readonly loadouts = new Map<number, Loadout>();
 
@@ -575,59 +567,6 @@ describe('paintAllies — les plaques des allies', () => {
 });
 
 describe('etape 14 : l evenement au HUD', () => {
-  const forge: EventView = {
-    kind: EVENT_KIND.FORGE,
-    points: [{ x: 1, y: 2 }],
-    progress: 0.62,
-    secondsLeft: 40.2,
-    cart: null,
-    cartHp: 0,
-    solo: false,
-    carrierId: 0,
-    relic: null,
-    startedAtMs: 0,
-    targets: [],
-  };
-
-  it('eventStatusText : « La forge — 62 % — 0:41 », « Le convoi — 40 % — chariot 70 % — 0:33 »', () => {
-    expect(eventStatusText(forge)).toBe('La forge — 62 % — 0:41');
-    expect(
-      eventStatusText({
-        kind: EVENT_KIND.CONVOI,
-        points: [],
-        progress: 0.4,
-        secondsLeft: 32.5,
-        cart: { x: 0, y: 0 },
-        cartHp: 0.7,
-        solo: false,
-        carrierId: 0,
-        relic: null,
-        startedAtMs: 0,
-        targets: [],
-      }),
-    ).toBe('Le convoi — 40 % — chariot 70 % — 0:33');
-    expect(eventStatusText({ ...forge, kind: EVENT_KIND.SCEAUX, progress: 0 })).toBe(
-      'Les sceaux — 0 % — 0:41',
-    );
-  });
-
-  it('etape 16 : « Le siège — 62 % — tour 70 % », « La relique — 40 % », « La chasse — 1 / 3 », « Le noir — 55 % »', () => {
-    expect(eventStatusText({ ...forge, kind: EVENT_KIND.SIEGE, progress: 0.62, cartHp: 0.7 })).toBe(
-      'Le siège — 62 % — tour 70 % — 0:41',
-    );
-    expect(
-      eventStatusText({ ...forge, kind: EVENT_KIND.RELIQUE, progress: 0.4, secondsLeft: 32.5 }),
-    ).toBe('La relique — 40 % — 0:33');
-    // L'octet de progression : floor(255 x 1 / 3) = 85 ; 85 / 255 x 3 s'arrondit a 1.
-    const p = { x: 1, y: 2 };
-    const chasse: EventView = { ...forge, kind: EVENT_KIND.CHASSE, points: [p, p, p] };
-    expect(eventStatusText({ ...chasse, progress: 85 / 255 })).toBe('La chasse — 1 / 3 — 0:41');
-    expect(eventStatusText({ ...chasse, progress: 170 / 255 })).toBe('La chasse — 2 / 3 — 0:41');
-    expect(
-      eventStatusText({ ...forge, kind: EVENT_KIND.NOIR, progress: 0.55, secondsLeft: 17.4 }),
-    ).toBe('Le noir — 55 % — 0:18');
-  });
-
   it('le bandeau de gel dit « Événement » pendant un etalage d evenement, « Coffre » d abord', () => {
     const el = hudElements();
     const source = new FakeSource();
@@ -639,36 +578,15 @@ describe('etape 14 : l evenement au HUD', () => {
     expect(el.freeze.textContent).toBe('Coffre — pause…');
   });
 
-  it('le bandeau passager suit eventBanner, l etat suit event', () => {
-    const el = hudElements();
-    const source = new FakeSource();
-    paintHud(el, INFO, 0, 0, source);
-    expect(el.evenement?.classList.contains('hidden')).toBe(true);
-    expect(el.evenementEtat?.classList.contains('hidden')).toBe(true);
-    source.eventBanner = "La forge s'allume !";
-    source.event = forge;
-    paintHud(el, INFO, 0, 0, source);
-    expect(el.evenement?.classList.contains('hidden')).toBe(false);
-    expect(el.evenement?.textContent).toBe("La forge s'allume !");
-    expect(el.evenementEtat?.classList.contains('hidden')).toBe(false);
-    expect(el.evenementEtat?.textContent).toBe('La forge — 62 % — 0:41');
-  });
-
-  it('les bandeaux se taisent pendant un etalage, et reviennent apres', () => {
+  it('le bandeau du porteur se tait pendant un etalage, et revient apres', () => {
     const el = hudElements();
     const source = new FakeSource();
     source.porteurBannerOn = true;
-    source.eventBanner = "La forge s'allume !";
-    source.event = forge;
     source.draftCards = [{}];
-    paintHud(el, INFO, 0, 0, source);
+    paintHud(el, { ...INFO, frozen: true }, 0, 0, source);
     expect(el.porteur?.classList.contains('hidden')).toBe(true);
-    expect(el.evenement?.classList.contains('hidden')).toBe(true);
-    expect(el.evenementEtat?.classList.contains('hidden')).toBe(true);
-    source.draftCards = [];
+    // Le client GARDE les cartes apres la fermeture : c'est le gel qui dit la fin.
     paintHud(el, INFO, 0, 0, source);
     expect(el.porteur?.classList.contains('hidden')).toBe(false);
-    expect(el.evenement?.classList.contains('hidden')).toBe(false);
-    expect(el.evenementEtat?.classList.contains('hidden')).toBe(false);
   });
 });

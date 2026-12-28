@@ -62,6 +62,13 @@ describe('l habillage de la carte suit le monde, jamais l inverse', () => {
     expect(layoutOf(generateWorld(4243, 94, 94)).props).not.toEqual(layout.props);
   });
 
+  it('des arbres de tailles variees, et aucun mouton', () => {
+    const tailles = layout.props.filter((p) => /^t\d$/.test(p.name)).map((p) => p.scale);
+    expect(Math.min(...tailles)).toBeLessThan(0.45);
+    expect(Math.max(...tailles)).toBeGreaterThan(0.56);
+    expect(layout.props.some((p) => p.name === 'mouton')).toBe(false);
+  });
+
   it('aucun feu, aucun batiment debout, aucun or', () => {
     expect(layout.props.some((p) => /feu|or|gold/i.test(p.name) && p.name !== 'chateau')).toBe(
       false,
