@@ -1428,7 +1428,7 @@
   /* --- Salon --- */
   .plaque {
     position: absolute;
-    top: 528px;
+    top: 498px;
     width: 252px;
     display: flex;
     flex-direction: column;
@@ -1460,7 +1460,7 @@
   .plaque__unite {
     position: absolute;
     left: 30px;
-    top: -218px;
+    top: -188px;
     width: 192px;
     height: 192px;
     scale: 1.35;
