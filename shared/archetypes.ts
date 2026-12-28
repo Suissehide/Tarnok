@@ -48,8 +48,8 @@ export interface Archetype {
   armor: number;
   /**
    * De combien le CORPS dessine deborde la hitbox de tir, **pour cet
-   * archetype** — `1` pour la plupart, davantage pour le boss, le colosse et
-   * le porteur.
+   * archetype** — `1` pour la plupart, davantage pour la brute, le colosse, le
+   * porteur, la proie et le boss.
    *
    * ⚠️ **Ce n'est PAS `BODY_SCALE`, et les deux se multiplient.**
    * `front/src/render/horde-renderer.ts` porte un facteur COMMUN
@@ -395,8 +395,8 @@ export const PROIE_HP = HEAVY_HP * PROIE_HP_MULTIPLE;
 export const PROIE_FLEE_RADIUS = 400;
 /** 195 px/s : on la rattrape a 65 px/s. */
 export const PROIE_SPEED_FACTOR = 0.75;
-/** Dessinee 1,6 fois plus grande — et touchee 1,6 fois plus large, comme le porteur. */
-export const PROIE_BODY_SCALE = 1.6;
+/** Dessinee et touchee deux fois plus large qu'une troupe : un cran au-dessus du gnoll, une brute. */
+export const PROIE_BODY_SCALE = 2;
 
 /** Le diviseur laisse ce nombre de petits a sa mort. */
 export const SPLIT_COUNT = 3;
@@ -452,7 +452,10 @@ export interface RoleDef {
   armor: number;
   /** Multiplie l'effectif tire pour la vague. */
   countFactor: number;
-  /** Le corps (et la hitbox) par rapport a la pietaille. Voir `Archetype.bodyScale`. */
+  /**
+   * Le corps (et la hitbox) par rapport a la nuee : la taille dit la resistance
+   * (Leo, 28/12/2026). ⚠️ Par demi-unites : c'est ce qui garde le dessin net. Voir `Archetype.bodyScale`.
+   */
   bodyScale: number;
   /** Premiere vague (1-based) ou le role peut etre tire. */
   firstWave: number;
@@ -467,7 +470,7 @@ export interface RoleDef {
 
 /** Les PV de la nuee : un coup de dague au niveau 1. C'est elle, la masse. */
 export const SWARM_HP = 4;
-/** Les PV du colosse : trois brutes. */
+/** Les PV du colosse : trois brutes et demie. */
 export const COLOSSUS_HP = 160;
 
 export const ROLES: Readonly<Record<Role, RoleDef>> = {
@@ -495,7 +498,7 @@ export const ROLES: Readonly<Record<Role, RoleDef>> = {
     hp: HEAVY_HP,
     armor: HEAVY_ARMOR,
     countFactor: 0.25,
-    bodyScale: 1,
+    bodyScale: 1.5,
     firstWave: 6,
     weight: 0.2,
     xp: 5,
@@ -504,7 +507,7 @@ export const ROLES: Readonly<Record<Role, RoleDef>> = {
     hp: COLOSSUS_HP,
     armor: 0.3,
     countFactor: 0.1,
-    bodyScale: 1.35,
+    bodyScale: 2,
     firstWave: 10,
     weight: 0.12,
     xp: 12,

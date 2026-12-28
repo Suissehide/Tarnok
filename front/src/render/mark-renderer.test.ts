@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ARCHETYPES } from '@shared/archetypes';
 import {
   MAP_SIZE,
   MARK_DURATION_TICKS,
@@ -311,6 +312,19 @@ describe('MarkRingRenderer.draw — l anneau arrive bien sous les pieds', () => 
     const ring = drawnRings(horde)[0];
     expect(ring?.y).toBeGreaterThan(horde.y[0] ?? 0);
     expect((ring?.y ?? 0) - (horde.y[0] ?? 0)).toBeCloseTo(PROJECTILE_HIT_RADIUS * BODY_SCALE, 6);
+  });
+
+  it('suit la taille du corps : plus bas et plus large sous un colosse', () => {
+    const horde = deuxEnnemis();
+    horde.applyMark(0, ELEMENT.BRAISE, 1, TICK);
+    const petit = { ...drawnRings(horde)[0] };
+    const colosse = ARCHETYPES.find((a) => a.role === 'colosse');
+    horde.archetype[0] = colosse?.id ?? -1;
+    const grand = drawnRings(horde)[0];
+    const corps = colosse?.bodyScale ?? 0;
+    expect(corps).toBeGreaterThan(1);
+    expect((grand?.scaleX ?? 0) / (petit.scaleX ?? 1)).toBeCloseTo(corps, 5);
+    expect((grand?.y ?? 0) - (horde.y[0] ?? 0)).toBeCloseTo(MARK_RING_FOOT_OFFSET_PX * corps, 5);
   });
 
   /**

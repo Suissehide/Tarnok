@@ -1,3 +1,4 @@
+import { ARCHETYPES } from '@shared/archetypes';
 import { MAP_SIZE, PROJECTILE_HIT_RADIUS } from '@shared/constants';
 import { ELEMENT, ELEMENTS, elementOf } from '@shared/elements';
 import type { Horde } from '@shared/horde';
@@ -155,7 +156,9 @@ const MARK_RING_OUTER = 0.94;
  * dedans. Derivee du decalage et de la demi-largeur, jamais choisie ; la
  * demi-largeur majore la demi-hauteur puisque `MARK_RING_SQUASH < 1`.
  */
-const CULL_MARGIN = MARK_RING_FOOT_OFFSET_PX + MARK_RING_DIAMETER_PX / 2;
+const CULL_MARGIN =
+  Math.max(...ARCHETYPES.map((a) => a.bodyScale)) *
+  (MARK_RING_FOOT_OFFSET_PX + MARK_RING_DIAMETER_PX / 2);
 
 /**
  * Choisit les ennemis qui recoivent un anneau : MARQUES et dans le cadre.
@@ -328,10 +331,12 @@ export class MarkRingRenderer {
       particle.texture = this.#cells[element] ?? particle.texture;
       particle.x = horde.x[i] ?? 0;
       // SOUS LES PIEDS, pas sur la position : voir `MARK_RING_FOOT_OFFSET_PX`.
-      particle.y = (horde.y[i] ?? 0) + MARK_RING_FOOT_OFFSET_PX;
+      // Un corps plus gros a les pieds plus bas, et un anneau a sa taille.
+      const corps = ARCHETYPES[horde.archetype[i] ?? 0]?.bodyScale ?? 1;
+      particle.y = (horde.y[i] ?? 0) + MARK_RING_FOOT_OFFSET_PX * corps;
       // La respiration multiplie les DEUX axes : le rapport `MARK_RING_SQUASH`
       // ne bouge pas, l'ellipse reste posee au sol.
-      const s = MARK_RING_SCALE * lookPulse(look, seconds, seed);
+      const s = corps * MARK_RING_SCALE * lookPulse(look, seconds, seed);
       particle.scaleX = s;
       // ELLIPSE, pas cercle : voir `MARK_RING_SQUASH`.
       particle.scaleY = s * MARK_RING_SQUASH;
