@@ -26,10 +26,9 @@ import { COMBO_IDS, NEUTRE_HELP, reactionHelp } from './combos';
 import { wireDemos } from './demo';
 import {
   KIND_HELP,
-  magnitudeLabel,
   malusLabel,
+  passiveEffect,
   RARITY_NAMES,
-  RULE_TEXT,
   reactionsOf,
   upgradeLabel,
 } from './draft';
@@ -288,17 +287,14 @@ const META_PAR_PALIER: Readonly<Record<PassiveTier, string>> = {
 /** Les bonus : ceux qui s'empilent en haut, ceux qui changent une regle en dessous. */
 export function renderGuidePassives(root: HTMLElement): void {
   const sheet = (passive: (typeof PASSIVES)[number]): HTMLElement => {
-    const magnitude = magnitudeLabel(passive);
     const cout = malusLabel(passive);
-    // Une magnitude nulle est une carte de REGLE : on montre la regle.
-    const effet = magnitude !== '' ? magnitude : passive.rule ? RULE_TEXT[passive.rule] : null;
     const img = iconImg('bonus-gold', passive.tier ? 72 : 56);
     img.src = passiveIcon(passive);
     const row = entry(
       img,
       passive.label,
       [],
-      [effet, cout].filter((l): l is string => l !== null),
+      [passiveEffect(passive), cout].filter((l): l is string => l !== null),
       passive.tier ? 'fente row guide-regle' : 'guide-bonus',
     );
     if (passive.tier) {

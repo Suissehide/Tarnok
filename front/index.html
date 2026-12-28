@@ -405,7 +405,7 @@
 
             <!-- Mini-carte : le voisinage du joueur, ronde, sans cadre. -->
             <div class="mca absolute" style="right: 0; bottom: 0">
-              <canvas id="hud-minimap" width="196" height="196" role="img" aria-label="Mini-carte"></canvas>
+              <canvas id="hud-minimap" width="240" height="240" role="img" aria-label="Mini-carte"></canvas>
             </div>
             <div class="row ol absolute" style="left: 0; bottom: 0; gap: 10px; font-size: 20px">
               <button id="hud-combos-toggle" type="button" aria-expanded="false" class="row pointer-events-auto" style="gap: 10px">
@@ -493,11 +493,15 @@
                 <div class="lig">Ennemis abattus<b id="pause-kills"></b></div>
                 <div class="lig">Or à extraire<b id="pause-gold"></b></div>
                 <div class="lig">Niveau<b id="pause-level"></b></div>
+                <div id="pause-items">
                 <div id="pause-weapons" class="row" style="gap: 12px; margin-top: 18px"></div>
                 <h3 class="titre" style="font-size: 32px; margin: 22px 0 10px">Vos bonus</h3>
                 <div id="hud-passives">
                   <div id="hud-passive-list" class="row" style="gap: 14px 20px; flex-wrap: wrap; min-height: 76px"></div>
                 </div>
+                </div>
+                <!-- Ce que fait l'arme ou le bonus survole, le premier sinon. -->
+                <p id="pause-item-help" style="font-size: 22px; line-height: 1.2; min-height: 54px; margin-top: 14px"></p>
               </div>
             </div>
           </div>
@@ -528,7 +532,7 @@
             <p id="summary-kept" style="font-weight: 700; font-size: 21px"></p>
           </div>
           <!-- Rejouer ensemble : le salon repasse en salle d'attente, meme code (`client.replay()`). -->
-          <button id="summary-replay" type="button" class="epee absolute" style="right: 46px; top: 914px; width: 500px"><span>Rejouer ensemble</span></button>
+          <button id="summary-replay" type="button" class="epee absolute" style="right: 46px; top: 914px; width: 500px"><span id="summary-replay-label">Rejouer</span></button>
           <button id="summary-restart" type="button" class="btn absolute" style="right: 46px; top: 44px"><span>Menu principal</span></button>
         </div>
       </section>

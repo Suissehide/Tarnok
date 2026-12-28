@@ -8,6 +8,7 @@ import type { RunOverSummary } from '../net/client';
 import { formatSummary } from '../render/stage';
 import { COMBO_IDS, reactionHelp } from './combos';
 import { ASSETS_BASE } from './config';
+import { passiveTitle } from './draft';
 import { paintWeapons } from './hud';
 import {
   avatar,
@@ -39,6 +40,8 @@ export interface SummaryElements {
   players: HTMLElement;
   /** La roue des reactions jouees. */
   wheel: HTMLElement;
+  /** Le texte du bouton qui relance une partie. */
+  replay: HTMLElement;
 }
 
 /** Un joueur au bilan : qui il est, et l'arsenal avec lequel il finit. */
@@ -114,6 +117,7 @@ export function paintSummary(
   countUp(el.kills, info.kills);
   countUp(el.reactions, total);
   el.goldLabel.textContent = tone.goldLabel;
+  el.replay.textContent = players.length > 1 ? 'Rejouer ensemble' : 'Rejouer';
   countUp(el.gold, tone.gold, tone.victory ? '+ ' : '− ');
   el.players.replaceChildren(...players.map((p, i) => sheet(p, i)));
   el.wheel.innerHTML = wheelSvg(150, playedTeam(reactions), {
@@ -165,7 +169,7 @@ function sheet(p: SummaryPlayer, index: number): HTMLElement {
     const n = p.loadout.stacksOf(passive.id);
     if (n > 0) {
       bonus.append(
-        item('', { src: passiveIcon(passive), count: n, title: `${passive.label} ×${n}` }, 40),
+        item('', { src: passiveIcon(passive), count: n, title: passiveTitle(passive, n) }, 40),
       );
     }
   }

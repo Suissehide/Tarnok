@@ -1,5 +1,12 @@
 import { applicationsOf, CARD, type Card } from '@shared/cards';
-import { COLOSSUS_HP_STEP, LIFESTEAL_DPS_CAP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
+import {
+  COLOSSUS_HP_STEP,
+  LIFESTEAL_DPS_CAP,
+  SHIELD_POOL,
+  TICK_HZ,
+  TRANSCENDANCE_MAX_HP,
+  WEAPON_SLOTS,
+} from '@shared/constants';
 import { ELEMENT, elementOf } from '@shared/elements';
 import type { Loadout } from '@shared/loadout';
 import {
@@ -367,6 +374,24 @@ export function malusLabel(passive: Passive): string | null {
   return COUT_SANS_RETOURNEMENT.has(m.kind) ? texte : texte.replace(/^\+/, '−');
 }
 
+/** Ce qu'apporte UNE carte de ce passif : la regle qu'elle impose, sinon son bonus chiffre. */
+export function passiveEffect(passive: Passive): string {
+  return passive.rule ? RULE_TEXT[passive.rule] : magnitudeLabel(passive);
+}
+
+/** L'infobulle d'un passif porte : son nom, son compte, ce que fait chaque carte et ce qu'elle coute. */
+export function passiveTitle(passive: Passive, stacks: number): string {
+  const cout = malusLabel(passive);
+  const chacun = stacks > 1 && !passive.rule ? ' chacun' : '';
+  return `${passive.label} ×${stacks} : ${passiveEffect(passive)}${cout ? `, contre ${cout}` : ''}${chacun}`;
+}
+
+/** L'infobulle d'une arme tenue : son nom, son element, ce qu'elle fait. */
+export function weaponTitle(id: number): string {
+  const weapon = weaponOf(id);
+  return `${weapon.name} — ${elementLabel(weapon.element)}. ${KIND_HELP[weapon.kind]}`;
+}
+
 /**
  * Ce que la carte dit EN PLUS de son nom : l'element pour une arme (le nom
  * seul ne dit pas si elle COMPLETE ce qu'un allie vient de prendre), la valeur
@@ -380,7 +405,7 @@ export function malusLabel(passive: Passive): string | null {
  */
 export function cardDetail(card: Card): { text: string; color: string | null } {
   if (card.nature === CARD.PASSIVE) {
-    return { text: magnitudeLabel(passiveOf(card.refId)), color: null };
+    return { text: passiveEffect(passiveOf(card.refId)), color: null };
   }
   const element = elementOf(weaponOf(card.refId).element);
   return { text: element.name, color: cssColor(element.tint) };
@@ -411,7 +436,7 @@ export function cardPitch(card: Card, loadout: Loadout | null): string {
     const owned = loadout?.stacksOf(card.refId) ?? 0;
     const cumul = owned > 0 ? ` Vous en portez déjà ${owned}.` : '';
     if (passive.rule) {
-      return `${RULE_TEXT[passive.rule]}${cumul}`;
+      return `${RULE_TEXT[passive.rule]}.${cumul}`;
     }
     const cout = malusLabel(passive);
     return `${magnitudeLabel(passive)}, jusqu’à la fin de la partie${cout ? `, contre ${cout}` : ''}.${cumul}`;
@@ -423,10 +448,13 @@ export function cardPitch(card: Card, loadout: Loadout | null): string {
     : `${KIND_HELP[weapon.kind]} ${weapon.damage} dégâts.`;
 }
 
-/** Ce que chaque carte de REGLE fait : `magnitudeLabel` ne dit rien d'elles. */
+/**
+ * Ce que chaque carte de REGLE fait : `magnitudeLabel` ne dit rien d'elles.
+ * Court : la phrase tient aussi sur l'etiquette de l'etal.
+ */
 export const RULE_TEXT: Readonly<Record<PassiveRule, string>> = {
-  contagion: 'À la mort d’un ennemi marqué, propage sa marque à l’ennemi le plus proche.',
-  transcendance: 'Ramène les PV max à 1 et ouvre à la place une réserve de bouclier.',
+  contagion: 'Un ennemi marqué qui meurt passe sa marque au plus proche',
+  transcendance: `${TRANSCENDANCE_MAX_HP} PV max et un bouclier de ${SHIELD_POOL} qui se recharge`,
 };
 
 /**

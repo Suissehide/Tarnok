@@ -53,6 +53,7 @@ describe('mini-carte', () => {
       fillStyle: '',
       save: () => undefined,
       restore: () => undefined,
+      clearRect: () => undefined,
       scale: () => undefined,
       stroke: () => undefined,
       translate(x: number, y: number) {

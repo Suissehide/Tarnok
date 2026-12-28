@@ -300,8 +300,10 @@ describe('paintPassives — les emplacements a l ecran', () => {
   });
 
   /** Le nom et le compte de chaque emplacement rempli, dans l'ordre affiche. */
-  const lignes = (): string[] =>
-    [...el.passiveList.querySelectorAll<HTMLElement>('.hud-passive')].map((n) => n.title);
+  const lignes = (): (string | undefined)[] =>
+    [...el.passiveList.querySelectorAll<HTMLElement>('.hud-passive')].map(
+      (n) => n.title.split(' : ')[0],
+    );
 
   it('etape 13 : aucun cadre tant que rien n est pris, plus de remplissage a vide', () => {
     paintPassives(el.passiveList, []);
@@ -318,7 +320,7 @@ describe('paintPassives — les emplacements a l ecran', () => {
       { name: 'cadence', passive: passiveOf(CADENCE), stacks: 1 },
     ]);
 
-    expect(lignes()).toEqual(['vitalite ×4', 'cadence ×1']);
+    expect(lignes()).toEqual(['Vitalité ×4', 'Cadence ×1']);
     expect(el.passiveList.querySelector('.hud-passive .slot__count')?.textContent).toBe('4');
     expect(el.passiveList.children).toHaveLength(2);
   });
@@ -327,7 +329,7 @@ describe('paintPassives — les emplacements a l ecran', () => {
     paintPassives(el.passiveList, [{ name: 'vitalite', passive: passiveOf(VITALITE), stacks: 1 }]);
     paintPassives(el.passiveList, [{ name: 'vitalite', passive: passiveOf(VITALITE), stacks: 2 }]);
 
-    expect(lignes()).toEqual(['vitalite ×2']);
+    expect(lignes()).toEqual(['Vitalité ×2']);
     expect(el.passiveList.children).toHaveLength(1);
   });
 
@@ -416,7 +418,9 @@ describe('paintHud — chaque case du HUD recoit son ecriture', () => {
     paintHud(el, INFO, 0, 0, source);
 
     expect(
-      [...el.passiveList.querySelectorAll<HTMLElement>('.hud-passive')].map((n) => n.title),
+      [...el.passiveList.querySelectorAll<HTMLElement>('.hud-passive')].map(
+        (n) => n.title.split(' : ')[0],
+      ),
     ).toEqual([`${passiveOf(VITALITE).label} ×4`]);
   });
 

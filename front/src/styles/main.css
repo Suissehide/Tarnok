@@ -1137,18 +1137,13 @@
       0 0 0 2px var(--nuit),
       inset 0 -4px 0 #cdb98f;
   }
-  .mca {
-    width: 196px;
-    height: 196px;
-    filter: drop-shadow(3px 0 0 var(--nuit)) drop-shadow(-3px 0 0 var(--nuit))
-      drop-shadow(0 3px 0 var(--nuit)) drop-shadow(0 -3px 0 var(--nuit));
-  }
   .mca canvas {
-    width: 196px;
-    height: 196px;
+    width: 240px;
+    height: 240px;
     display: block;
     border-radius: 50%;
-    opacity: 0.94;
+    /* Un anneau, pas un drop-shadow : il se verrait a travers le terrain translucide. */
+    box-shadow: 0 0 0 3px var(--nuit);
   }
   /* Étal : un comptoir, sept objets, une étiquette chacun. */
   .etal {

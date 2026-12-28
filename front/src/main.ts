@@ -48,6 +48,7 @@ import {
   paintAbility,
   paintAllies,
   paintHud,
+  paintItemHelp,
   paintWeapons,
 } from './ui/hud';
 import { iconUrl, unitSprite } from './ui/icons';
@@ -327,6 +328,7 @@ const summaryElements: SummaryElements = {
   actors: el('summary-actors'),
   players: el('summary-players'),
   wheel: el('summary-wheel'),
+  replay: el('summary-replay-label'),
 };
 
 const keyboard = new Keyboard();
@@ -1045,6 +1047,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         el('pause-level').textContent = `${client.level}`;
         const id = client.localId;
         paintWeapons(el('pause-weapons'), id === null ? null : client.loadoutOf(id), 68, true);
+        paintItemHelp(el('pause-items'), el('pause-item-help'));
       }
     },
     updateDraft: (): void => draftScreen.update(),
