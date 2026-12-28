@@ -1035,6 +1035,155 @@
   .jau.boss {
     height: 20px;
   }
+  /*
+   * L'evenement au HUD (`ui/event-panel.ts`) : la meme fiche en trois tailles.
+   * Une pastille porte l'icone ; son bord est un cadran, le temps qui reste.
+   */
+  .evt {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    --c: var(--or-clair);
+  }
+  .evt.hidden {
+    display: none;
+  }
+  .evt[data-tone="alerte"],
+  .evt[data-late="true"] {
+    --c: #ff9a86;
+  }
+  .evt p {
+    margin: 0;
+  }
+  .evt-badge {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, var(--papier) 0 55%, var(--nuit) 56% 60%, transparent 61%),
+      conic-gradient(var(--c) calc(var(--t, 1) * 360deg), rgb(27 26 46 / 0.75) 0);
+    box-shadow: 0 0 0 4px var(--nuit);
+  }
+  .evt-badge img {
+    width: 62%;
+    height: 62%;
+    object-fit: contain;
+  }
+  .evt-badge b {
+    position: absolute;
+    right: -10px;
+    bottom: -8px;
+    font-size: 28px;
+    color: var(--c);
+  }
+  .evt-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-width: 640px;
+  }
+  .evt-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+  .evt-head .titre {
+    font-size: 30px;
+    color: var(--c);
+  }
+  .evt-head .num {
+    font-size: 28px;
+  }
+  .evt-where {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .evt-where.hidden {
+    display: none;
+  }
+  .evt-where i {
+    width: 20px;
+    height: 18px;
+    background: var(--c);
+    clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%);
+    filter: drop-shadow(0 0 0 var(--nuit));
+  }
+  .evt-task {
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .evt-bars {
+    display: flex;
+    gap: 14px;
+    margin-top: 5px;
+  }
+  .evt-bars .jau {
+    width: 220px;
+  }
+  .evt-bars .jau.vert {
+    width: 120px;
+  }
+  .evt-bars .jau.hidden {
+    display: none;
+  }
+  .evt-reward {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--or-clair);
+  }
+  .evt[data-mode="suivi"] .evt-reward {
+    display: none;
+  }
+  /* L'annonce : en grand, sous le chrono, le temps de lire une phrase. */
+  .evt[data-mode="annonce"] {
+    gap: 26px;
+    margin-top: 14px;
+    animation: evt-arrive 0.45s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+  }
+  .evt[data-mode="annonce"] .evt-badge {
+    width: 124px;
+    height: 124px;
+  }
+  .evt[data-mode="annonce"] .titre {
+    font-size: 58px;
+  }
+  .evt[data-mode="annonce"] .evt-where {
+    font-size: 40px;
+  }
+  .evt[data-mode="annonce"] .evt-task {
+    font-size: 30px;
+  }
+  .evt[data-mode="annonce"] .evt-bars,
+  .evt[data-mode="annonce"] .evt-head > .num:not(.evt-where),
+  .evt[data-mode="fin"] .evt-bars,
+  .evt[data-mode="fin"] .evt-reward,
+  .evt[data-mode="fin"] .evt-badge b,
+  .evt[data-mode="fin"] .evt-head > .num {
+    display: none;
+  }
+  .evt[data-mode="fin"] .titre {
+    font-size: 44px;
+  }
+  .evt[data-mode="fin"][data-tone="alerte"] .evt-badge img {
+    filter: grayscale(1) brightness(0.7);
+  }
+  @keyframes evt-arrive {
+    from {
+      opacity: 0;
+      scale: 0.7;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .evt[data-mode="annonce"] {
+      animation: none;
+    }
+  }
   .hb {
     left: 50%;
     translate: -50% 0;
@@ -2259,10 +2408,6 @@
     margin-bottom: 20px;
     font-size: 54px;
   }
-  #guide-passives .guide-titre {
-    margin-bottom: 8px;
-    font-size: 44px;
-  }
   .guide-grille {
     display: grid;
     gap: 16px 18px;
@@ -2270,28 +2415,82 @@
   .guide-grille--2 {
     grid-template-columns: 1fr 1fr;
   }
-  .guide-grille--4 {
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .guide-grille--6 {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 12px 14px;
-    margin-bottom: 14px;
-  }
-  .guide-grille--4 {
-    gap: 10px 14px;
-  }
   .guide-entry.row {
     gap: 20px;
+  }
+  /* Les bonus : une page par theme, la barre de pages en bas du parchemin. */
+  #guide-passives:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .guide-page:not(.hidden) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    animation: page-tournee 0.18s ease-out;
+  }
+  @keyframes page-tournee {
+    from {
+      opacity: 0;
+      translate: 14px 0;
+    }
+  }
+  .guide-page .guide-titre {
+    margin-bottom: 4px;
+  }
+  .guide-page__note {
+    margin-bottom: 20px;
+    font-size: 24px;
+    color: var(--encre-2);
+  }
+  .guide-page__grille {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--col), 1fr);
+    grid-template-rows: 1fr 1fr;
+    gap: 18px;
   }
   .guide-bonus {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding-block: 10px;
     text-align: center;
   }
-  .guide-regle {
-    padding-block: 2px;
+  /* Le dessin a deux fois sa taille ; son bord vide est repris sur la fiche. */
+  .guide-bonus > img {
+    margin-block: -16px;
+  }
+  /* Pas `flex: none` : l'utilitaire `grow` de Tailwind passe apres cette couche. */
+  .guide-bonus > .grow {
+    max-height: max-content;
+  }
+  .guide-bonus .guide-entry__head {
+    font-size: 38px;
+  }
+  .guide-bonus .guide-entry__line,
+  .guide-bonus__cout {
+    display: block;
+    font-size: 24px;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .guide-bonus__cout {
+    font-weight: 700;
+    color: #96261f;
+  }
+  .guide-pages {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+  }
+  .guide-pages .btn > span {
+    margin-inline: -30px;
   }
   .rarete[data-tier="epique"] {
     background: var(--r2);

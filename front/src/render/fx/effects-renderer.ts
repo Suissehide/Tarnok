@@ -16,6 +16,7 @@ import type { BossCharge } from '@shared/boss';
 import { REACTION_RADIUS, REVIVE_RADIUS, TICK_HZ } from '@shared/constants';
 import { ELEMENT } from '@shared/elements';
 import type { Aim, EnemyShot } from '@shared/enemy-shots';
+import { EVENT_KIND } from '@shared/evenements';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { type Grave, unpackElementPair, zoneElement, zoneReaction } from '@shared/protocol';
@@ -23,13 +24,14 @@ import { REACTION, reactionForPair, zoneLifetimeTicks, zoneRadius } from '@share
 import { nearSanctuary, SANCTUARY, SANCTUARY_COOLDOWN_TICKS } from '@shared/sanctuary';
 import { GUARD_PULSE_TICKS, weaponOf } from '@shared/weapons';
 import type { ZoneField } from '@shared/zones';
-import type { Container } from 'pixi.js';
+import { type Container, Rectangle } from 'pixi.js';
 
 import {
   BEAM_FLASH_LIFETIME_MS,
   type BlastFlash,
   type BossVitals,
   type ChainFlashes,
+  type EventView,
   FRAPPE_DELAY_MS,
   type FrappeTrace,
   type GuardTrace,
@@ -38,7 +40,11 @@ import {
   type ReactionFlashes,
   type ShotFlash,
 } from '../../net/client';
+import type { EventBrief } from '../../ui/event-guide';
+import { eventShapes } from '../behavior-renderer';
+import { PATH_REACH, type PathMark } from '../event-path';
 import { selectZones, slotSeed, type ViewBounds } from '../zone-renderer';
+import { activeRadius, eventSite, lantern, preyMark, trail } from './evenements';
 import {
   AURAS_DRAWN,
   aimWarning,
@@ -135,6 +141,11 @@ export interface EffectsFrame {
   portalOpen: boolean;
   /** L'etal ouvert est celui d'un coffre. */
   chestOpen: boolean;
+  /** L'evenement en cours, et ce qu'il demande a ce joueur (`ui/event-guide.ts`). */
+  event?: EventView | null;
+  brief?: EventBrief | null;
+  /** Les chevrons de la piste, poses par `Stage` qui connait la carte. */
+  trail?: readonly PathMark[];
 }
 
 /** Au-dela, un choc de plus se contente de son etoile et de son sceau. */
@@ -327,6 +338,7 @@ export class EffectsRenderer {
     pen.flash = flash;
     pen.begin();
     this.#drawSanctuary(f, view, nowMs);
+    this.#drawEvent(f, view, nowMs);
     this.#drawMoments(f, nowMs);
     this.#drawAbilities(f, view);
     this.#drawFoes(f, view, nowMs);
@@ -351,6 +363,43 @@ export class EffectsRenderer {
     // Les zones en dernier : ce sont elles qui cedent quand l'ecran est plein.
     this.#drawZones(f, view);
     pen.end();
+  }
+
+  /** Les lieux de l'evenement, ce qui marque ses cibles, et la piste qui y mene. */
+  #drawEvent(f: EffectsFrame, view: ViewBounds, nowMs: number): void {
+    const { event, brief } = f;
+    if (!event) {
+      return;
+    }
+    const pen = this.pen;
+    const t = nowMs / MS_PER_TICK;
+    trail(pen, f.trail ?? [], PATH_REACH, brief?.tone === 'alerte');
+    const living = f.players.filter((p) => p.hp > 0);
+    const shapes = eventShapes(
+      event,
+      f.players,
+      new Rectangle(view.x, view.y - 120, view.width, view.height + 620),
+    );
+    for (const s of shapes) {
+      const r = activeRadius(s);
+      eventSite(pen, s, t, {
+        active: living.some((p) => Math.hypot(p.x - s.x, p.y - s.y) <= r),
+        left: (event.points[1]?.x ?? s.x) < s.x,
+        carried: event.carrierId !== 0,
+      });
+    }
+    if (event.kind === EVENT_KIND.CHASSE) {
+      for (const p of event.targets) {
+        if (visible(p.x, p.y, view)) {
+          preyMark(pen, p.x, p.y, t);
+        }
+      }
+    } else if (event.kind === EVENT_KIND.NOIR) {
+      const bearer = living.find((p) => p.id === event.carrierId);
+      if (bearer) {
+        lantern(pen, bearer.x, bearer.y, t);
+      }
+    }
   }
 
   #observe(f: EffectsFrame, nowMs: number): void {

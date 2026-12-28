@@ -1,13 +1,11 @@
 import { ABILITY_COOLDOWN_TICKS } from '@shared/abilities';
 import { classOf } from '@shared/classes';
 import { SYNERGY_MAX, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
-import { EVENT_KIND } from '@shared/evenements';
 import type { Loadout } from '@shared/loadout';
 import { PASSIVES, type Passive } from '@shared/passives';
 import { weaponOf } from '@shared/weapons';
 
-import type { EventView } from '../net/client';
-import { formatTimer, type HudInfo } from '../render/stage';
+import type { HudInfo } from '../render/stage';
 import { passiveTitle, weaponTitle } from './draft';
 import { elementBadge, elementLabel } from './element-icons';
 import { avatar, iconImg, item, passiveIcon, shapeSvg, verbIcon, weaponIcon } from './icons';
@@ -87,10 +85,6 @@ export interface HudSource {
   readonly draftIsEvent?: boolean;
   /** Le gel en cours vient d'un portail (etape 17) : le bandeau de gel le dit. Absent : non. */
   readonly freezeIsPortal?: boolean;
-  /** Le texte du bandeau d'evenement, ou `null` (etape 14). Absent : rien. */
-  readonly eventBanner?: string | null;
-  /** L'evenement en cours (etape 14), ou `null`. Absent : rien. */
-  readonly event?: EventView | null;
   /** Les joueurs a terre, et ou en est leur releve. Absent : personne. */
   readonly downed?: ReadonlyMap<number, { progress: number }>;
   /** Les cartes de l'etalage en cours : non vide, les bandeaux se taisent. Absent : vide. */
@@ -300,10 +294,6 @@ export interface HudElements {
   porteur?: HTMLElement;
   /** Ce qu'un joueur a terre peut faire. Optionnel, comme `porteur`. */
   fantome?: HTMLElement;
-  /** Le bandeau passager d'un evenement (etape 14). Optionnel, comme `porteur`. */
-  evenement?: HTMLElement;
-  /** L'etat d'un evenement en cours (etape 14). Optionnel. */
-  evenementEtat?: HTMLElement;
   /** Les bonus portes, dans le menu Echap. */
   passiveList: HTMLElement;
   /** Le bord rouge de l'ecran, et le bloc du bas : tous deux battent en danger. Optionnels. */
@@ -323,43 +313,6 @@ export interface HudElements {
  * l'appel `passiveRows(client)` retournerait dans `main.ts`, ou rien ne le
  * garde.
  */
-
-/** Le nom de chaque evenement au HUD, par `EVENT_KIND`. */
-const EVENT_NAMES: readonly string[] = [
-  'Les sceaux',
-  'La forge',
-  'Le convoi',
-  'Le siège',
-  'La relique',
-  'La chasse',
-  'Le noir',
-];
-
-/**
- * « La forge — 62 % — 0:41 », « Le convoi — 40 % — chariot 70 % — 0:33 »
- * (etape 14, §7.4) ; « Le siège — 62 % — totem 70 % — 0:41 », « La chasse —
- * 1 / 3 — 0:41 » (etape 16, §9.1). PURE. Le temps est arrondi a la seconde
- * SUPERIEURE : un compte a rebours ne montre « 0:00 » qu'a la fin.
- *
- * La chasse compte ses proies : `round(progres x n)`, exact pour n <= 3
- * puisque l'octet vaut `floor(255 k / n)`.
- */
-export function eventStatusText(event: EventView): string {
-  const nom = EVENT_NAMES[event.kind] ?? 'Événement';
-  const temps = formatTimer(Math.ceil(event.secondsLeft) * TICK_HZ);
-  if (event.kind === EVENT_KIND.CHASSE) {
-    const n = event.points.length;
-    return `${nom} — ${Math.round(event.progress * n)} / ${n} — ${temps}`;
-  }
-  const avance = `${Math.floor(event.progress * 100)} %`;
-  if (event.kind === EVENT_KIND.CONVOI) {
-    return `${nom} — ${avance} — chariot ${Math.round(event.cartHp * 100)} % — ${temps}`;
-  }
-  if (event.kind === EVENT_KIND.SIEGE) {
-    return `${nom} — ${avance} — totem ${Math.round(event.cartHp * 100)} % — ${temps}`;
-  }
-  return `${nom} — ${avance} — ${temps}`;
-}
 
 export function paintHud(
   el: HudElements,
@@ -408,7 +361,9 @@ export function paintHud(
   // Seule indication du gel avant l'etalage de cartes : sans elle, la pause
   // se lit comme un plantage.
   // L'etal ouvert le dit deja, en plus grand.
-  const etalage = (source.draftCards?.length ?? 0) > 0;
+  // ⚠️ `draftCards` survit a sa fermeture (la revelation en a besoin) : seul,
+  // il taisait les bandeaux de la premiere montee de niveau au portail.
+  const etalage = info.frozen && (source.draftCards?.length ?? 0) > 0;
   el.freeze.classList.toggle('hidden', !info.frozen || etalage);
   // Etape 11 : un coffre gele comme un niveau, mais il le dit. Etape 17 : le
   // portail aussi, et il passe AVANT — `draftIsChest` garde la valeur du
@@ -429,17 +384,6 @@ export function paintHud(
     el.fantome.textContent = tombe?.progress
       ? `On te relève… ${Math.round(tombe.progress * 100)} %`
       : 'Tu es un fantôme : ramasse l’XP, un allié peut te relever sur ta tombe';
-  }
-  // Etape 14 : le bandeau passager, puis l'etat tant qu'un evenement court.
-  const banniere = source.eventBanner ?? null;
-  if (el.evenement) {
-    el.evenement.classList.toggle('hidden', etalage || banniere === null);
-    el.evenement.textContent = banniere ?? '';
-  }
-  const ev = source.event ?? null;
-  if (el.evenementEtat) {
-    el.evenementEtat.classList.toggle('hidden', etalage || ev === null);
-    el.evenementEtat.textContent = ev ? eventStatusText(ev) : '';
   }
 }
 
