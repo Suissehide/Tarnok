@@ -371,8 +371,9 @@ describe('Stage.composeWorld — chaque calque attache ET charge', () => {
 
     // Douze calques (voir le test suivant pour la liste), plus les joueurs et
     // leurs fantomes inseres au-dessus du noir, plus les ombres du mortier
-    // posees au sol sous la horde : un calque oublie est un calque invisible.
-    expect(world.children).toHaveLength(15);
+    // posees au sol sous la horde, plus le coffre du porteur pose sur elle : un
+    // calque oublie est un calque invisible.
+    expect(world.children).toHaveLength(16);
   });
 
   it('la secousse deplace le monde, jamais le calque ecran des fleches de bord', () => {

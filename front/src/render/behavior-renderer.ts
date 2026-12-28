@@ -20,6 +20,7 @@ import {
 import type { Horde } from '@shared/horde';
 import { Container, Graphics, type Rectangle, Sprite, type Texture } from 'pixi.js';
 
+import chestUrl from '../assets/fx/coffre-porteur.png';
 import { type BlastFlash, type EventView, flashLifeMs } from '../net/client';
 import { COIN_TINT } from './orb-renderer';
 import { framesOf } from './player-renderer';
@@ -74,35 +75,22 @@ export const RELIC_LIFT = 48;
 /** Le gris du pilier du totem. */
 const TOTEM_GREY = 0x8a8f99;
 
+/** Les deux images du coffre, ferme puis ouvert (`tools/gen_chest.py`), une fois chargees. */
+let chestFrames: readonly Texture[] = [];
+const CHEST_SIZE = 48;
+
 /**
- * Un petit coffre procedural centre sur (x, y) : 22 x 15 px a l'echelle 1,
- * dore, contoure de brun, couvercle au tiers haut, serrure au centre. Aucun
- * fichier d'image. Partage avec la fleche de bord (`PingRenderer`). `open` : le
- * couvercle leve, le fond sombre.
+ * Le coffre du porteur, centre sur (x, y). A l'echelle 1, un texel vaut un
+ * pixel de `g`. Rien tant que la planche n'est pas chargee.
  */
 export function drawChest(g: Graphics, x: number, y: number, scale: number, open = false): void {
-  const w = 22 * scale;
-  const h = 15 * scale;
-  const left = x - w / 2;
-  const top = y - h / 2;
-  if (open) {
-    const lid = top - h * 0.55;
-    g.rect(left, lid, w, h / 3)
-      .fill(COIN_TINT)
-      .stroke({ color: CHEST_BROWN, width: 2 });
-    g.rect(left, lid + h / 3, w, top - lid).fill(0x1a0f0a);
-    g.rect(left, top + h / 3, w, (h * 2) / 3)
-      .fill(COIN_TINT)
-      .stroke({ color: CHEST_BROWN, width: 2 });
-    return;
+  const texture = chestFrames[open ? 1 : 0];
+  if (texture) {
+    const c = CHEST_SIZE * scale;
+    // Pixi reprend l'opacite du dernier `fill` : l'anneau rendait le coffre transparent.
+    g.setFillStyle(0xffffff);
+    g.texture(texture, 0xffffff, Math.round(x - c / 2), Math.round(y - c / 2), c, c);
   }
-  g.rect(left, top, w, h).fill(COIN_TINT).stroke({ color: CHEST_BROWN, width: 2 });
-  // `moveTo` d'abord : sans lui, Pixi relierait le couvercle a la forme precedente.
-  g.moveTo(left, top + h / 3)
-    .lineTo(left + w, top + h / 3)
-    .stroke({ color: CHEST_BROWN, width: 2 });
-  const k = 4 * scale;
-  g.rect(x - k / 2, y - k / 2, k, k).fill(CHEST_BROWN);
 }
 
 const NO_FUSE: ReadonlyMap<number, number> = new Map();
@@ -345,8 +333,8 @@ function drawCart(g: Graphics, s: EventShape): void {
   g.rect(x - 24, y - 15, 48, 30)
     .fill(CART_BROWN)
     .stroke({ color: CHEST_BROWN, width: 2 });
-  drawChest(g, x, y - 23, 0.8);
-  hpBar(g, x, y - 41, s.hp ?? 1);
+  drawChest(g, x, y - 36, 1);
+  hpBar(g, x, y - 60, s.hp ?? 1);
 }
 
 /**
@@ -375,6 +363,8 @@ const HEX_CAST_MS = 700;
 export class BehaviorRenderer {
   readonly #root = new Container();
   readonly #graphics = new Graphics();
+  /** Le coffre du porteur, AU-DESSUS de la horde : `Stage` pose ce calque juste apres elle. */
+  readonly chests = new Graphics();
   readonly #sprites = new Container();
   /** Reserve de sprites reutilises d'une image a l'autre : jamais d'allocation par tir. */
   readonly #pool: Sprite[] = [];
@@ -400,6 +390,11 @@ export class BehaviorRenderer {
    */
   load(): void {
     this.#ready = true;
+    framesOf(chestUrl, CHEST_SIZE)
+      .then((frames) => {
+        chestFrames = frames;
+      })
+      .catch(() => undefined);
     const all = [...Object.values(SHOT_SHEETS), HEX_CAST, COIN];
     for (const sheet of all) {
       framesOf(`${this.assetsBase}/${encodeURI(sheet.path)}`, sheet.frame)
@@ -445,6 +440,7 @@ export class BehaviorRenderer {
   ): void {
     const g = this.#graphics;
     g.clear();
+    this.chests.clear();
     this.#used = 0;
     // Les tirs ennemis : le projectile du pack de chaque tireur ; une bille
     // rouge cerclee de noir tant que sa planche n'est pas chargee. L'eclat de
@@ -517,7 +513,7 @@ export class BehaviorRenderer {
         const color = s.open ? COIN_TINT : STEEL;
         g.circle(s.x, s.y, s.radius).fill({ color, alpha: s.open ? 0.25 + 0.25 * pulse : 0.12 });
         g.circle(s.x, s.y, s.radius).stroke({ color, width: s.open ? 6 : 4 });
-        drawChest(g, s.x, s.y - CHEST_LIFT, s.open ? 1.5 : 1.2, s.open);
+        drawChest(this.chests, s.x, s.y - CHEST_LIFT, 1, s.open);
       } else if (s.kind === 'proie') {
         g.circle(s.x, s.y, s.radius).fill({ color: PROIE_RED, alpha: 0.15 });
         g.circle(s.x, s.y, s.radius).stroke({ color: PROIE_RED, width: 4 });

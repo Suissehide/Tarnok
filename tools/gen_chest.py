@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Le coffre ouvert de l'extraction : dessine par code, en `FRAMES` images d'eclats.
+"""Les coffres : celui de l'extraction, en `FRAMES` images d'eclats, et le petit
+(ferme, ouvert) que porte le porteur. Dessines par code.
 
     python3 tools/gen_chest.py
 
@@ -114,36 +115,126 @@ def gem(g, x, y, r, kind):
     g.fill(m & (u < -r * .42) & (v < r * .1), ramp[0])
 
 
+def pave(x0, y0, x1, y1, lean=0., r=0.):
+    """Un pave aux coins du haut arrondis ; `lean` : ce que chaque cote rentre en haut."""
+    k = np.clip((y1 - YY) / (y1 - y0), 0, 1) * lean
+    m = (XX >= x0 + k) & (XX < x1 - k) & (YY >= y0) & (YY < y1)
+    if r:
+        dx = np.maximum(0, np.abs(XX - (x0 + x1) / 2) - ((x1 - x0) / 2 - k - r))
+        dy = np.maximum(0, y0 + r - YY)
+        m &= np.hypot(dx, dy) < r
+    return m
+
+
 def lid(g):
-    """Le couvercle rabattu en arriere : on voit son dedans, plus sombre."""
-    edge = 26 + 26 * ((XX - CX) / 106) ** 2
-    m = (np.abs(XX - CX) < 106) & (YY > edge) & (YY < 150)
-    g.part(m, GOLD[2], 3)
-    g.fill(m & (YY < edge + 4), GOLD[0])
-    g.fill(m & (YY >= edge + 4) & (YY < edge + 7), GOLD[1])
-    g.fill(m & (YY >= edge + 10), GOLD[3])
-    inside = (np.abs(XX - CX) < 93) & (YY > edge + 13) & (YY < 140)
-    g.fill(dilate(inside, 2), NIGHT)
-    depth = YY - edge - 13
-    for i in range(6):
-        slat = inside & (depth >= i * 17) & (depth < (i + 1) * 17)
-        g.fill(slat, DARK[1 if i < 2 else 2])
+    """Le couvercle rabattu en arriere, vu d'un peu haut : le dos bombe qui
+    depasse derriere, le cadre dore du bord, et le creux du tonneau dedans."""
+    # Le dos : du bois cercle, dans le prolongement des ferrures de la facade.
+    back = pave(CX - 100, 24, CX + 100, 70, 5, 17)
+    g.part(back, WOOD[2], 3)
+    for y0, y1, k in ((24, 30, 0), (30, 40, 1), (40, 70, 2)):
+        plank = back & (YY >= y0) & (YY < y1)
+        g.fill(plank, WOOD[k])
+        grain(g, plank, y0 * .3, WOOD[k:] + WOOD[-1:] * k)
+    for y in (31, 41):
+        g.fill(back & (YY >= y) & (YY < y + 2), WOOD[4])
+    for x in (-90, -54, 54, 90):
+        b = back & (np.abs(XX - CX - x * .97) < 8)
+        band(g, b, 'x', CX + x * .97 - 8, CX + x * .97 + 8)
+        g.fill(b & (YY < 28), GOLD[0])
+    # Le cadre : le bord du couvercle, face a nous.
+    rim = pave(CX - 107, 48, CX + 107, 152, 5, 8)
+    hole = pave(CX - 93, 62, CX + 93, 152, 4, 3)
+    g.part(rim, GOLD[2], 3)
+    g.fill(rim & (YY < 52), GOLD[0])
+    g.fill(rim & (YY >= 52) & (YY < 55), GOLD[1])
+    g.fill(rim & (YY >= 58) & (YY < 62), GOLD[3])
+    side = rim & ~hole & (YY >= 62)
+    g.fill(side & (XX < CX - 100), GOLD[1])
+    g.fill(side & (XX > CX) & (XX < CX + 97), GOLD[1])
+    g.fill(side & (XX > CX + 101), GOLD[3])
+    # Le creux : les deux joues, puis les lattes, plus claires au fond du bombe.
+    g.fill(dilate(hole, 2) & rim, NIGHT)
+    g.fill(hole, DARK[3])
+    inside = hole & (np.abs(XX - CX) < 78 + np.clip((YY - 74) * -.9, 0, 12)) & (YY > 72)
+    for i, k in enumerate((3, 2, 1, 1, 2)):
+        slat = inside & (YY >= 72 + i * 15) & (YY < 87 + i * 15)
+        g.fill(slat, DARK[k])
         grain(g, slat, i + 3, DARK, True)
-        g.fill(slat & (depth < i * 17 + 2), DARK[0])
-        g.fill(slat & (depth >= i * 17 + 15), DARK[3])
-    g.fill(inside & (depth < 9), DARK[3])
-    g.fill(inside & (np.abs(XX - CX) > 86), DARK[3])
-    for x in (-52, 52):
-        b = inside & (np.abs(XX - CX - x) < 8)
+        g.fill(slat & (YY < 74 + i * 15), DARK[max(0, k - 1)])
+        g.fill(slat & (YY >= 85 + i * 15), DARK[3])
+    g.fill(hole & (np.abs(np.abs(XX - CX) - 79) < 1.2), NIGHT)
+    for x in (-54, 54):
+        b = inside & (np.abs(XX - CX - x) < 7)
         g.fill(dilate(b, 2) & inside, NIGHT)
         g.fill(b, GOLD[3])
         g.fill(b & (XX < CX + x - 3), GOLD[2])
-        g.fill(b & (depth < 9), GOLD[4])
-        for y in (62, 92):
+        g.fill(b & (YY < 84), GOLD[4])
+        rivet(g, CX + x, 95)
+    for x in (-88, -30, 30, 88):
+        rivet(g, CX + x, 55.5, 2.6)
+    for x in (-98.5, 98.5):
+        for y in (78, 104, 128):
             rivet(g, CX + x, y)
-    for x in (-99.5, 99.5):
-        for y in (68, 98, 124):
-            rivet(g, CX + x, y)
+
+
+def small(opened):
+    """Le meme coffre en 48 x 48, pour la partie : ferme, ou ouvert sur son or."""
+    g = Img()
+    g.fill(pave(5, 29, 43, 45), NIGHT)
+    if opened:
+        g.part(pave(6, 3, 42, 12, 1, 4), WOOD[1])
+        g.fill(pave(8, 3, 40, 5, 1), WOOD[0])
+        for x in (7, 37):
+            g.fill(pave(x, 4, x + 4, 12), GOLD[1])
+        g.part(pave(4, 10, 44, 30, 1, 2), GOLD[2])
+        g.fill(pave(5, 10, 43, 12, 1), GOLD[0])
+        g.fill(pave(41, 13, 43, 30), GOLD[3])
+        g.fill(pave(8, 14, 40, 30), NIGHT)
+        g.fill(pave(9, 15, 39, 30), DARK[2])
+        g.fill(pave(9, 18, 39, 19), DARK[3])
+        heap_top = 28 - 9 * np.maximum(0, 1 - (np.abs(XX - 24) / 16) ** 2)
+        m = (YY >= heap_top) & (YY < 30) & (np.abs(XX - 24) < 15)
+        g.part(m, GOLD[2], 1)
+        for x, y in ((15, 26), (21, 22), (28, 24), (34, 27), (24, 27)):
+            c = pave(x - 2, y - 1, x + 3, y + 2)
+            g.fill(c, GOLD[4])
+            g.fill(pave(x - 2, y - 1, x + 2, y + 1), GOLD[1])
+            g.fill(pave(x - 2, y - 1, x, y), GOLD[0])
+        for x, y, kind in ((18, 24, 'rubis'), (31, 23, 'saphir')):
+            d = np.abs(XX - x) + np.abs(YY - y)
+            g.fill(d < 4, NIGHT)
+            g.fill(d < 3, GEMS[kind][2])
+            g.fill((d < 3) & (XX + YY < x + y), GEMS[kind][1])
+            g.fill(pave(x - 1, y - 2, x, y - 1), GEMS[kind][0])
+    else:
+        g.part(pave(4, 12, 44, 30, 0, 7), WOOD[2])
+        g.fill(pave(4, 12, 44, 22, 0, 7), WOOD[1])
+        g.fill(pave(8, 13, 40, 16), WOOD[0])
+        g.fill(pave(4, 21, 44, 22), WOOD[4])
+        for x in (4, 38):
+            b = pave(4, 12, 44, 30, 0, 7) & (XX >= x) & (XX < x + 6)
+            g.fill(dilate(b, 1) & pave(4, 12, 44, 30, 0, 7), NIGHT)
+            g.fill(b, GOLD[2])
+            g.fill(b & (XX < x + 2), GOLD[1])
+            g.fill(b & (YY < 15), GOLD[0])
+            g.fill(b & (XX >= x + 5), GOLD[3])
+    g.part(pave(5, 30, 43, 45), WOOD[2])
+    g.fill(pave(5, 32, 43, 37), WOOD[1])
+    g.fill(pave(5, 37, 43, 38), WOOD[4])
+    for x in (5, 37):
+        g.fill(pave(x - 1, 30, x + 7, 45) & pave(5, 30, 43, 45), NIGHT)
+        g.fill(pave(x, 30, x + 6, 45), GOLD[2])
+        g.fill(pave(x, 30, x + 2, 45), GOLD[1])
+        g.fill(pave(x + 5, 30, x + 6, 45), GOLD[3])
+    g.part(pave(3, 28, 45, 32), GOLD[2])
+    g.fill(pave(3, 28, 45, 29), GOLD[0])
+    g.fill(pave(3, 31, 45, 32), GOLD[3])
+    g.part(pave(19, 28, 29, 39), GOLD[1])
+    g.fill(pave(19, 28, 21, 39), GOLD[0])
+    g.fill(pave(27, 28, 29, 39), GOLD[3])
+    g.fill(pave(23, 31, 25, 36) | pave(22, 31, 26, 33), NIGHT)
+    return g.px[:48, :48]
 
 
 def heap(g, rnd):
@@ -316,6 +407,8 @@ def main():
     img = Image.fromarray(sheet)
     img.quantize(256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE).save(OUT, optimize=True)
     print(OUT, img.size, OUT.stat().st_size)
+    mini = Image.fromarray(np.hstack([small(False), small(True)]))
+    mini.save(OUT.with_name('coffre-porteur.png'), optimize=True)
 
 
 main()
