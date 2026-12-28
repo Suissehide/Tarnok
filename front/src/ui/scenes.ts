@@ -36,7 +36,7 @@ interface Plan {
 
 export type SceneName = keyof typeof PLANS;
 
-const PLANS = {
+export const PLANS = {
   menu: {
     land: [
       '',
@@ -84,13 +84,13 @@ const PLANS = {
       ['t4', 600, 130],
       ['r2', 820, 170],
       ['t3', 900, 390],
-      ['t4', 872, 420],
-      ['t3', 924, 430],
+      ['t4', 850, 412],
+      ['t3', 884, 436],
       ['t1', 400, 196],
       ['mouton', 470, 420, 0.42],
       ['mouton', 512, 436, 0.42],
       ['t2', 392, 440],
-      ['t1', 428, 460],
+      ['t1', 426, 440],
       ['b2', 470, 462],
       ['r1', 820, 450],
       ['r3', 846, 456],
@@ -121,8 +121,8 @@ const PLANS = {
     high: [],
     stairs: [],
     props: [
-      ['t2', 62, 150],
-      ['t1', 96, 134],
+      ['t2', 118, 186],
+      ['t1', 178, 122],
       ['tour', 470, 166],
       ['t3', 556, 150],
       ['t4', 526, 140],
@@ -266,7 +266,7 @@ const PAD = 2;
 /** Une image fixe de l'ecume et des arbres. */
 const FRAME = 2;
 
-function sceneLayout(plan: Plan): Layout {
+export function sceneLayout(plan: Plan): Layout {
   const size = 36;
   const cells = size * size;
   const layer = (): Uint8Array => new Uint8Array(cells);
