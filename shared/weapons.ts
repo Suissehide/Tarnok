@@ -374,8 +374,18 @@ export const UPGRADE = {
   GROWTH: 13,
   /** Un saut de plus a la chaine de Foudre — `Weapon.chain`. */
   CHAIN: 14,
+  // Les quatre suivants dependent de l'ennemi touche (`shared/touche.ts`). Ils
+  // vont aux armes a projectiles qu'on vise, jamais aux auras.
+  /** Le premier coup de cette arme sur chaque ennemi fait plus mal. */
+  OPENING: 15,
+  /** Chaque coup d'affilee sur le meme ennemi fait plus mal. */
+  RELENTLESS: 16,
+  /** Plus de degats aux ennemis proches du tireur. */
+  POINT_BLANK: 17,
+  /** Acheve un ennemi presque mort, sauf les boss. */
+  EXECUTE: 18,
 } as const;
-export const UPGRADE_KINDS = 15;
+export const UPGRADE_KINDS = 19;
 
 /**
  * Maitrise : degats gagnes par CHAQUE carte d'une arme deja possedee, quel que
@@ -431,6 +441,20 @@ export const SHARDS_PER_UPGRADE = 3;
 export const GROWTH_PER_UPGRADE = 0.6;
 /** Sauts de Foudre gagnes par carte « arc ». */
 export const CHAIN_PER_UPGRADE = 1;
+/** Degats du premier coup sur un ennemi, en plus, par carte « premier coup ». */
+export const OPENING_PER_UPGRADE = 1.5;
+/** Degats en plus par coup d'affilee et par carte « acharnement ». */
+export const RELENTLESS_PER_HIT = 0.08;
+/** Coups d'affilee comptes au plus : la limite porte sur les coups, pas sur les cartes. */
+export const RELENTLESS_MAX_HITS = 10;
+/** Au-dela de ce delai sans le toucher, l'ennemi est a reprendre du debut (2 s). */
+export const RELENTLESS_MEMORY_TICKS = 2 * TICK_HZ;
+/** Degats en plus a bout portant, par carte. */
+export const POINT_BLANK_PER_UPGRADE = 0.6;
+/** « Bout portant » : distance du tireur a l'ennemi, en pixels monde (le contact est a 34). */
+export const POINT_BLANK_RADIUS = 150;
+/** Part des PV max sous laquelle l'ennemi est acheve, par carte « coup de grace ». */
+export const EXECUTE_PER_UPGRADE = 0.15;
 /** Jusqu'ou un ricochet cherche sa cible suivante, en pixels monde. */
 export const RICOCHET_RANGE = 260;
 /**
@@ -503,7 +527,7 @@ const WEAPON_DEFS: readonly (Omit<
     // rythme de la premiere vague : trop basses, la premiere montee de niveau
     // devient inatteignable avant que le joueur ne meure encercle.
     name: 'Dague du guet',
-    perks: [UPGRADE.SALVO, UPGRADE.PIERCE, UPGRADE.RICOCHET, UPGRADE.VENOM],
+    perks: [UPGRADE.SALVO, UPGRADE.PIERCE, UPGRADE.RICOCHET, UPGRADE.VENOM, UPGRADE.RELENTLESS],
     // Lame d'acier, etroite et sobre : l'arme que tout le monde porte ne doit
     // jamais voler la vedette aux autres, d'ou le blanc bleute et le halo
     // le plus discret du catalogue.
@@ -569,7 +593,14 @@ const WEAPON_DEFS: readonly (Omit<
     // Elle GROSSIT en vol (`growth`, dessin ET touche) : elle se reconnait a
     // ce qu'elle enfle.
     name: 'Arbalète de siège',
-    perks: [UPGRADE.PIERCE, UPGRADE.SALVO, UPGRADE.DETONATION, UPGRADE.VELOCITY],
+    perks: [
+      UPGRADE.PIERCE,
+      UPGRADE.SALVO,
+      UPGRADE.DETONATION,
+      UPGRADE.VELOCITY,
+      UPGRADE.OPENING,
+      UPGRADE.EXECUTE,
+    ],
     // Le trait le plus gros et le plus long du catalogue — et il ne s'eteint
     // JAMAIS en vol : sa vie (50 ticks) depasse
     // `PROJECTILE_FADE_REFERENCE_TICKS`, donc `projectileAlpha` le laisse a
@@ -609,7 +640,7 @@ const WEAPON_DEFS: readonly (Omit<
     // catalogue, ce qu'un test interdit (l'arme gratuite serait meilleure que
     // la carte).
     name: 'Gueule de dragon',
-    perks: [UPGRADE.RANGE, UPGRADE.SALVO, UPGRADE.GROWTH],
+    perks: [UPGRADE.RANGE, UPGRADE.SALVO, UPGRADE.GROWTH, UPGRADE.POINT_BLANK, UPGRADE.RELENTLESS],
     // ⚠️ 12 ticks de vie, donc l'usure la plus precoce du catalogue
     // (`projectileWear`) : la langue de feu se consume en vol au lieu de
     // disparaitre d'un coup a bout de portee. Halo le plus
@@ -714,7 +745,7 @@ const WEAPON_DEFS: readonly (Omit<
     // Le givre « rapide » : de quoi entretenir des marques de Givre sur un
     // front que la Braise d'un allie viendra faire reagir.
     name: 'Crocs de givre',
-    perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.SHARDS, UPGRADE.VELOCITY],
+    perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.SHARDS, UPGRADE.VELOCITY, UPGRADE.RELENTLESS],
     // Aiguille outremer, la plus fine du catalogue : deux traits paralleles
     // doivent se lire comme deux traits, pas comme une tache. Outremer face au
     // turquoise du sceptre — les deux armes de Givre ne se ressemblent pas, et
@@ -739,7 +770,14 @@ const WEAPON_DEFS: readonly (Omit<
   {
     // Salve tres large a courte portee : l'extreme de la dispersion.
     name: 'Tromblon',
-    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.CALIBRE, UPGRADE.PIERCE],
+    perks: [
+      UPGRADE.SALVO,
+      UPGRADE.RANGE,
+      UPGRADE.CALIBRE,
+      UPGRADE.PIERCE,
+      UPGRADE.POINT_BLANK,
+      UPGRADE.EXECUTE,
+    ],
     // Grain citron, le plus petit du catalogue et la plus courte trainee (un
     // demi-tick) : huit projectiles a la fois, chacun doit rester un grain.
     look: {
@@ -804,7 +842,7 @@ const WEAPON_DEFS: readonly (Omit<
     // souvent, la ou une arme lente laisserait l'effet signature de l'element
     // se voir a peine.
     name: 'Marteau d’orage',
-    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.HOMING, UPGRADE.CHAIN],
+    perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.HOMING, UPGRADE.CHAIN, UPGRADE.EXECUTE],
     // Zigzag lavande a fort halo, trainee courte criblee d'etincelles, et il
     // scintille a contresens des autres (rotation NEGATIVE) : un arc qui
     // crepite plutot qu'un trait qui file. Distincte de la teinte de
@@ -1079,7 +1117,7 @@ const WEAPON_DEFS: readonly (Omit<
     // pleine vitesse ; jamais consomme, il touche a l'aller ET au retour
     // (`REHIT_TICKS`). Pas de souffle ni de PIERCE : il traverse tout.
     name: 'Croissant de lune',
-    perks: [UPGRADE.SALVO, UPGRADE.CALIBRE, UPGRADE.RANGE, UPGRADE.SHARDS],
+    perks: [UPGRADE.SALVO, UPGRADE.CALIBRE, UPGRADE.RANGE, UPGRADE.SHARDS, UPGRADE.OPENING],
     // Lame a garde lilas argente qui tourne sur elle-meme, fort halo : le
     // mercure se voit partir, contrairement a la poix qui n'illumine rien.
     // Assez claire pour ne pas disparaitre sur l'herbe.
@@ -1109,7 +1147,7 @@ const WEAPON_DEFS: readonly (Omit<
     // ⚠️ **Il ONDULE** (`motion: 'sinus'`, `SINUS_AMPLITUDE` px de part et
     // d'autre de sa ligne). La ligne repart de chaque impact.
     name: 'Pierre runique',
-    perks: [UPGRADE.RICOCHET, UPGRADE.SALVO, UPGRADE.VELOCITY, UPGRADE.VENOM],
+    perks: [UPGRADE.RICOCHET, UPGRADE.SALVO, UPGRADE.VELOCITY, UPGRADE.VENOM, UPGRADE.OPENING],
     look: {
       shape: 'grain',
       diameterPx: 19,
@@ -1136,7 +1174,7 @@ const WEAPON_DEFS: readonly (Omit<
     // souffle — il reste aux armes a projectile unique, voir
     // `HEAVY_BLAST_RADIUS` — ni de ZONE.
     name: 'Plumes de phénix',
-    perks: [UPGRADE.HOMING, UPGRADE.SALVO, UPGRADE.RICOCHET],
+    perks: [UPGRADE.HOMING, UPGRADE.SALVO, UPGRADE.RICOCHET, UPGRADE.EXECUTE],
     // Dard, et petit : la taille suit les degats d'UN missile.
     look: {
       shape: 'dard',

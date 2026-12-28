@@ -792,10 +792,8 @@ export interface HudInfo {
    */
   shield: number;
   /**
-   * Le plafond de cette reserve. `SHIELD_POOL` est une constante UNIQUE du
-   * catalogue (pas une magnitude de carte) : porter le nombre ici, plutot que
-   * de le relire depuis `@shared/constants` dans `hud.ts`, garde `HudInfo`
-   * comme la SEULE source que `paintHud` lit pour cette barre.
+   * Le plafond de cette reserve (`maxShieldOf`), porte ici pour que `HudInfo`
+   * reste la SEULE source que `paintHud` lit pour cette barre.
    */
   shieldPool: number;
 }
@@ -812,6 +810,7 @@ export function hudInfo(
   level: number,
   hordeTick: number,
   frozen = false,
+  shieldPool: number = SHIELD_POOL,
 ): HudInfo {
   const me = state.players.find((p) => p.id === state.localId);
   return {
@@ -823,7 +822,7 @@ export function hudInfo(
     timer: formatTimer(hordeTick),
     frozen,
     shield: me?.shield ?? 0,
-    shieldPool: SHIELD_POOL,
+    shieldPool,
   };
 }
 

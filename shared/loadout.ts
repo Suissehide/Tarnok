@@ -197,15 +197,16 @@ export function maxHpOf(loadout: Loadout, accountMaxHp: number): number {
 }
 
 /**
- * La reserve de bouclier ouverte par les regles possedees : `SHIELD_POOL`
- * chez un porteur de Transcendance, `0` sinon.
+ * La reserve de bouclier : les cartes « egide », plus `SHIELD_POOL` chez un
+ * porteur de Transcendance. Bornee a 255, l'octet du snapshot.
  *
- * ⚠️ **Tout debordement de cette reserve tue** : derriere elle, il ne reste
+ * ⚠️ **Sous Transcendance, tout debordement tue** : derriere elle, il ne reste
  * que `TRANSCENDANCE_MAX_HP` (1) point de vie (voir `hurtPlayer`,
  * `back/src/combat.ts`).
  */
 export function maxShieldOf(loadout: Loadout): number {
-  return loadout.hasRule('transcendance') ? SHIELD_POOL : 0;
+  const regle = loadout.hasRule('transcendance') ? SHIELD_POOL : 0;
+  return Math.min(255, regle + loadout.bonus('shield'));
 }
 
 /** Part de `PLAYER_SPEED` qu'aucun malus empile n'entame. */

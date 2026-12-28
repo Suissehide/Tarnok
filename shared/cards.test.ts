@@ -319,7 +319,7 @@ describe('une carte de palier s applique x1 (etape 10, par la table depuis l eta
   // la rarete que la carte peut reellement porter (la sienne), plus une
   // rarete hors table venue du fil, qui se lit commune.
   it('sur son propre palier, et sur une rarete hors table venue du fil', () => {
-    expect(DE_PALIER.length).toBe(11);
+    expect(DE_PALIER.length).toBe(12);
     for (const p of DE_PALIER) {
       for (const rarity of [rarityForTier(p.tier), 200]) {
         const l = new Loadout();
@@ -586,9 +586,12 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
 
   it('epiques epuisees : l emplacement suivant REMONTE en legendaire au lieu d arreter l etalage', () => {
     // 0 : toujours epique au plancher epique, et toujours la premiere carte.
-    const spread = drawSpread(joueurs(4), () => 0, EVENT_RARITY_FLOOR);
+    // Assez de joueurs pour un emplacement de plus que d'epiques.
+    const epiques = PASSIVES.filter((p) => p.tier === 'epique').length;
+    const n = epiques + 1 - SPREAD_BONUS;
+    const spread = drawSpread(joueurs(n), () => 0, EVENT_RARITY_FLOOR);
     expect(spread.map((c) => c.rarity)).toEqual([
-      ...Array.from({ length: 6 }, () => RARITY.EPIQUE),
+      ...Array.from({ length: epiques }, () => RARITY.EPIQUE),
       RARITY.LEGENDAIRE,
     ]);
   });
@@ -632,6 +635,6 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
         }
       }
     }
-    expect(fnv1a(JSON.stringify(rows))).toBe(3_288_784_594);
+    expect(fnv1a(JSON.stringify(rows))).toBe(1_234_438_146);
   });
 });

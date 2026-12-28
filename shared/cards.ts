@@ -225,7 +225,7 @@ export function drawSpread(
       }
     }
     // ⚠️ Atteignable seulement si AUCUN palier a partir du plancher ne permet
-    // plus rien : au plancher epique, les six cartes de regle deja sorties
+    // plus rien : au plancher epique, toutes les cartes de regle deja sorties
     // (etape 14). Sans elle, `pool[-1]` sortirait.
     if (index < 0) {
       break;

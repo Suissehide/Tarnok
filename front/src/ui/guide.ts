@@ -305,7 +305,7 @@ export function renderGuidePassives(root: HTMLElement): void {
     row.dataset.passiveId = String(passive.id);
     return row;
   };
-  const empiles = el('div', 'guide-grille guide-grille--6');
+  const empiles = el('div', 'guide-grille guide-grille--7');
   empiles.append(...PASSIVES.filter((p) => !p.tier).map(sheet));
   const regles = el('div', 'guide-grille guide-grille--4');
   for (const tier of ['epique', 'legendaire'] as const) {

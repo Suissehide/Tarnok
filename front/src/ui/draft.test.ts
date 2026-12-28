@@ -350,6 +350,10 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
     ['bounce', '+1 ricochet, armes à viser'],
     ['thorns', '+60 dégâts alentour quand on vous touche'],
     ['lifesteal', '+3 % des dégâts en PV, 1,5 PV/s au plus'],
+    ['shield', '+8 de bouclier, rechargé après 3 s sans coup'],
+    ['secondWind', '+4 PV si 2 s passent après un coup reçu'],
+    ['transfusion', '+1 PV par réaction que vous déclenchez'],
+    ['fracture', '+120 dégâts à l’ennemi que vous faites réagir'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
     const passive = PASSIVES.find((p) => p.kind === kind && p.magnitude > 0);
     if (!passive) {

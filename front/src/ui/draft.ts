@@ -2,6 +2,8 @@ import { applicationsOf, CARD, type Card } from '@shared/cards';
 import {
   COLOSSUS_HP_STEP,
   LIFESTEAL_DPS_CAP,
+  SECOND_WIND_TICKS,
+  SHIELD_CALM_TICKS,
   SHIELD_POOL,
   TICK_HZ,
   TRANSCENDANCE_MAX_HP,
@@ -23,10 +25,17 @@ import {
   CHAIN_PER_UPGRADE,
   DAMAGE_PER_UPGRADE,
   EFFECT_RADIUS_PER_STACK,
+  EXECUTE_PER_UPGRADE,
   FIRE_RATE_PER_UPGRADE,
   GROWTH_PER_UPGRADE,
+  OPENING_PER_UPGRADE,
   PIERCE_PER_UPGRADE,
+  POINT_BLANK_PER_UPGRADE,
+  POINT_BLANK_RADIUS,
   RANGE_PER_UPGRADE,
+  RELENTLESS_MAX_HITS,
+  RELENTLESS_MEMORY_TICKS,
+  RELENTLESS_PER_HIT,
   RICOCHET_PER_UPGRADE,
   SHARDS_PER_UPGRADE,
   stackGain,
@@ -165,8 +174,17 @@ export function upgradeLabel(card: Card): string {
   return degats ? texte : `${texte}, ${aspectLabel(card)}`;
 }
 
+const pct = (f: number): string => `${Math.round(f * 100)} %`;
+
+/** Les aspects que leur etiquette ne suffit pas a expliquer : leur regle en entier. */
+const ASPECT_HELP: Readonly<Record<number, string>> = {
+  [UPGRADE.OPENING]: `Le premier coup de cette arme sur chaque ennemi fait +${pct(OPENING_PER_UPGRADE)} de dégâts.`,
+  [UPGRADE.RELENTLESS]: `Chaque coup d’affilée sur le même ennemi ajoute ${pct(RELENTLESS_PER_HIT)} de dégâts, jusqu’à ${pct(RELENTLESS_PER_HIT * RELENTLESS_MAX_HITS)}. Le compte repart de zéro après ${RELENTLESS_MEMORY_TICKS / TICK_HZ} s sans le toucher.`,
+  [UPGRADE.POINT_BLANK]: `Cette arme fait +${pct(POINT_BLANK_PER_UPGRADE)} de dégâts aux ennemis à moins de ${POINT_BLANK_RADIUS} px de vous.`,
+  [UPGRADE.EXECUTE]: `Un ennemi que cette arme laisse sous ${pct(EXECUTE_PER_UPGRADE)} de ses PV meurt aussitôt, sauf les boss.`,
+};
+
 function aspectLabel(card: Card): string {
-  const pct = (f: number): string => `${Math.round(f * 100)} %`;
   const weapon = weaponOf(card.refId);
   switch (card.upgrade ?? weapon.perks[0]) {
     case UPGRADE.FIRE_RATE:
@@ -200,6 +218,14 @@ function aspectLabel(card: Card): string {
       return `Grossit en vol +${pct(GROWTH_PER_UPGRADE)}`;
     case UPGRADE.CHAIN:
       return `+${CHAIN_PER_UPGRADE} rebond de foudre`;
+    case UPGRADE.OPENING:
+      return `+${pct(OPENING_PER_UPGRADE)} 1er coup`;
+    case UPGRADE.RELENTLESS:
+      return `+${pct(RELENTLESS_PER_HIT)} en série`;
+    case UPGRADE.POINT_BLANK:
+      return `+${pct(POINT_BLANK_PER_UPGRADE)} de près`;
+    case UPGRADE.EXECUTE:
+      return `Achève sous ${pct(EXECUTE_PER_UPGRADE)}`;
     default: {
       const n = stackGain(weapon);
       // Une frappe ne tire pas de projectile : SALVO lui ajoute un eclair.
@@ -330,6 +356,10 @@ const UNITES: Record<PassiveKind, (magnitude: number) => string> = {
   thorns: (m) => `+${m} dégâts alentour quand on vous touche`,
   lifesteal: (m) =>
     `+${pourcent(m)} % des dégâts en PV, ${(m * LIFESTEAL_DPS_CAP).toLocaleString('fr-FR')} PV/s au plus`,
+  shield: (m) => `+${m} de bouclier, rechargé après ${SHIELD_CALM_TICKS / TICK_HZ} s sans coup`,
+  secondWind: (m) => `+${m} PV si ${SECOND_WIND_TICKS / TICK_HZ} s passent après un coup reçu`,
+  transfusion: (m) => `+${m} PV par réaction que vous déclenchez`,
+  fracture: (m) => `+${m} dégâts à l’ennemi que vous faites réagir`,
   pickupRadius: (m) => `+${m} px de ramassage`,
   echo: (m) => `+${pourcent(m)} % dégâts de vos réactions`,
   colossus: (m) => `+${pourcent(m)} % dégâts par ${COLOSSUS_HP_STEP} PV max`,
@@ -457,8 +487,9 @@ export function cardPitch(card: Card, loadout: Loadout | null): string {
   }
   const weapon = weaponOf(card.refId);
   const owned = loadout?.stacksOfWeapon(card.refId) ?? 0;
+  const regle = ASPECT_HELP[card.upgrade ?? -1];
   return owned > 0
-    ? `Vous la portez déjà : ${upgradeLabel(card)}, sans prendre de place.`
+    ? `Vous la portez déjà : ${upgradeLabel(card)}, sans prendre de place.${regle ? ` ${regle}` : ''}`
     : `${KIND_HELP[weapon.kind]} ${weapon.damage} dégâts.`;
 }
 

@@ -13,6 +13,7 @@ import {
 import {
   archetypeIdOf,
   archetypeOf,
+  BOSS_ARCHETYPES,
   NECRO_CHILD,
   NECRO_COOLDOWN_TICKS,
   NECRO_RADIUS,
@@ -62,6 +63,7 @@ import {
   REVIVE_INVULN_TICKS,
   REVIVE_RADIUS,
   REVIVE_TICKS,
+  SECOND_WIND_TICKS,
   SHIELD_CALM_TICKS,
   SHIELD_REGEN_PER_SEC,
   SYNERGY_MAX,
@@ -134,6 +136,7 @@ import {
   SANCTUARY_HP_RATIO,
 } from '@shared/sanctuary';
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
+import { executeBelow, Touches } from '@shared/touche';
 import { FORMATION, type WaveOrder } from '@shared/waves';
 import {
   anchorOf,
@@ -171,6 +174,7 @@ import {
   resolveProjectileDamage,
   resolveVerglasCollisions,
   spreadMarkOnDeath,
+  type Touche,
   Venins,
 } from './combat';
 import { Draft } from './draft';
@@ -521,6 +525,31 @@ export class Room {
   readonly #draftRng: () => number;
   /** Le poison des cartes « venin » — serveur seul, voir `Venins`. */
   readonly #venins = new Venins();
+  /** Les coups portes a chaque ennemi, pour les aspects qui en dependent. */
+  readonly #touches = new Touches();
+  readonly #touche: Touche = {
+    factor: (by, weaponId, slot) => {
+      const p = this.#players.get(by);
+      if (!p) {
+        return 1;
+      }
+      const distance = Math.hypot((this.horde.x[slot] ?? 0) - p.x, (this.horde.y[slot] ?? 0) - p.y);
+      const id = this.horde.entityIdAt(slot);
+      return this.#touches.factor(p.loadout, weaponId, by, id, this.#tick, distance);
+    },
+    executes: (by, weaponId, slot) => {
+      const p = this.#players.get(by);
+      const seuil = p ? executeBelow(p.loadout, weaponId) : 0;
+      const archetype = this.horde.archetype[slot] ?? 0;
+      if (seuil <= 0 || BOSS_ARCHETYPES.includes(archetype)) {
+        return false;
+      }
+      // ponytail: PV max au niveau COURANT, un ennemi ne au niveau d'avant est
+      // acheve un peu plus tot. Garder les PV de naissance si ca se sent.
+      const max = monsterHp(archetypeOf(archetype).hp, this.#level);
+      return (this.horde.hp[slot] ?? 0) <= max * seuil;
+    },
+  };
   /**
    * Le vote d'extraction en cours. `phase === 'closed'` : aucun portail ouvert.
    *
@@ -1864,6 +1893,7 @@ export class Room {
       this.#venins,
       this.#anchor,
       this.#dealt,
+      this.#touche,
     );
     markInZones(this.horde, this.#zones, this.#tick, this.#reactions);
     // ⚠️ **Les reactions se resolvent ICI, apres les DEUX chemins qui les
@@ -1884,6 +1914,7 @@ export class Room {
       (id) => this.#players.get(id)?.loadout.bonus('echo') ?? 0,
       // Les degats fixes suivent les PV des monstres (`shared/paliers.ts`).
       levelHpScale(this.#level),
+      (id) => this.#players.get(id)?.loadout.bonus('fracture') ?? 0,
     );
     // ⚠️ **APRES `applyReactions`** : voir l'etape 7 bis du docbloc de `step`.
     this.#announceZones();
@@ -1908,6 +1939,10 @@ export class Room {
         this.#sharedReactions++;
       }
       this.#reactionPairs.add(t.pair);
+      const par = this.#players.get(t.by);
+      if (par && par.hp > 0) {
+        par.hp = Math.min(par.maxHp, par.hp + par.loadout.bonus('transfusion'));
+      }
       // Le couple d'elements est deja canonicalise par `packElementPair` :
       // Braise+Givre et Givre+Braise portent le meme octet.
       this.#pendingReactions.push({
@@ -1982,6 +2017,7 @@ export class Room {
       this.#totalKills += allDead.length;
       this.#pendingDeaths.push({ tick: this.#tick, ids: allDead });
       this.#afterDeaths(allDead);
+      this.#touches.forget(allDead);
       // ⚠️ **LE palier avance ICI, et nulle part ailleurs** : un second chemin
       // de mort pour le boss casserait le rejeu (voir ci-dessus). C'est une
       // MORT, pas un tick : une equipe qui peine reste plus longtemps, une
@@ -3328,7 +3364,7 @@ export class Room {
   }
 
   /**
-   * Regeneration du bouclier : `SHIELD_CALM_TICKS` sans
+   * Regeneration du bouclier et Second souffle : `SHIELD_CALM_TICKS` sans
    * degat avant que la reserve reprenne, puis `SHIELD_REGEN_PER_SEC` par
    * seconde jusqu'au plafond.
    *
@@ -3341,10 +3377,14 @@ export class Room {
    */
   #regenerateShield(): void {
     for (const p of this.#players.values()) {
-      if (p.hp <= 0 || p.maxShield === 0) {
+      if (p.hp <= 0) {
         continue;
       }
       p.shieldCalmTicks++;
+      // Second souffle : une fois par coup recu, le compte repart a zero avec lui.
+      if (p.shieldCalmTicks === SECOND_WIND_TICKS) {
+        p.hp = Math.min(p.maxHp, p.hp + p.loadout.bonus('secondWind'));
+      }
       if (p.shieldCalmTicks >= SHIELD_CALM_TICKS && p.shield < p.maxShield) {
         p.shield = Math.min(p.maxShield, p.shield + SHIELD_REGEN_PER_SEC / TICK_HZ);
       }
