@@ -1,6 +1,7 @@
 import type { BossCharge } from '@shared/boss';
 import { LEVEL_XP_BASE, MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
 import type { EnemyShot } from '@shared/enemy-shots';
+import { EVENT_KIND } from '@shared/evenements';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
