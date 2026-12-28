@@ -167,7 +167,7 @@ import {
 import { Draft } from './draft';
 import { EventRun, NOIR_DRAIN_PER_SEC, placeEvent } from './evenement';
 import { Portal } from './portal';
-import { WaveDirector } from './wave-director';
+import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
 
 /**
  * Le salon ne connait pas le reseau.
@@ -1664,7 +1664,14 @@ export class Room {
 
     // Une vague est un GROUPE d'ordres (principal, escorte) : chacun nait dans
     // l'ordre, et la vague ne compte qu'UNE fois pour le portail.
-    const vague = this.#director.dueWave(this.#tick, xs, ys, this.#level, this.#fields[0]);
+    const vague = this.#director.dueWave(
+      this.#tick,
+      xs,
+      ys,
+      this.#level,
+      this.#fields[0],
+      soloTuning(this.#players.size, this.#level),
+    );
     for (const order of vague) {
       // ⚠️ **Lu AVANT `spawn`, et avant tout le reste** : `bossWaveId` designe
       // le boss que `due` vient eventuellement de demander.
@@ -2078,7 +2085,8 @@ export class Room {
       // experience, sans quoi la rarefier reviendrait a ralentir les niveaux.
       const orbes = pickedIds.length - pieces;
       if (orbes > 0) {
-        this.#gainXp(orbes * XP_PER_ORB);
+        const valeur = soloTuning(this.#players.size, this.#level) ? SOLO_ORB_XP : 1;
+        this.#gainXp(orbes * XP_PER_ORB * valeur);
       }
     }
 
@@ -2370,6 +2378,8 @@ export class Room {
    * l'echelle et un client a PV bruts ne derivent pas. La regle vit dans
    * `monsterHp` (`shared/paliers.ts`).
    *
+   * Seul, la pietaille legere tient en plus `SOLO_LIGHT_HP` fois plus.
+   *
    * ⚠️ **LE BOSS NE PASSE PAS PAR ICI** : `step` ecrit sa reserve par `bossHp`,
    * qui contient deja `monsterHp`.
    *
@@ -2378,8 +2388,10 @@ export class Room {
    */
   #scaleMonsterHp(depuis: number): void {
     const niveau = this.#level;
+    const solo = soloTuning(this.#players.size, niveau);
     for (let i = depuis; i < this.horde.count; i++) {
-      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau);
+      const renfort = solo && isLight(this.horde.archetype[i] ?? 0) ? SOLO_LIGHT_HP : 1;
+      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau) * renfort;
     }
   }
 
