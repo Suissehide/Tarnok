@@ -9,6 +9,8 @@ import {
   darknessHole,
   NOIR_DARK_ALPHA,
   NOIR_FADE_MS,
+  NOIR_FEATHER_PX,
+  shadeOf,
 } from './darkness-renderer';
 
 const noir: EventView = {
@@ -94,5 +96,25 @@ describe('etape 16 : DarknessRenderer — le cout d une image', () => {
     expect(remplissages(dessine(null, 5000))).toEqual([]);
     expect(remplissages(dessine({ ...noir, carrierId: 0 }, 5000))).toEqual([]);
     expect(remplissages(dessine({ ...noir, carrierId: 3 }, 5000))).toHaveLength(1);
+  });
+});
+
+describe('shadeOf — le decor s assombrit avec le voile', () => {
+  const trou = { x: 0, y: 0, radius: 350 };
+
+  it('rien dans la lumiere, tout au-dela du bord doux, entre les deux sur le bord', () => {
+    expect(shadeOf(trou, 0.9, 300, 0)).toBe(0);
+    expect(shadeOf(trou, 0.9, 350 + NOIR_FEATHER_PX / 2, 0)).toBeCloseTo(0.45);
+    expect(shadeOf(trou, 0.9, 900, 0)).toBe(0.9);
+  });
+
+  it('sans lanterne, tout est sombre ; hors du noir, rien', () => {
+    expect(shadeOf({ ...trou, radius: 0 }, 0.9, 0, 0)).toBe(0.9);
+    const r = new DarknessRenderer();
+    const vue = new Rectangle(0, 0, 800, 600);
+    r.draw(noir, joueurs, vue, noir.startedAtMs + NOIR_FADE_MS);
+    expect(r.shadeAt(5000, 5000)).toBe(NOIR_DARK_ALPHA);
+    r.draw(null, joueurs, vue, noir.startedAtMs + NOIR_FADE_MS);
+    expect(r.shadeAt(5000, 5000)).toBe(0);
   });
 });

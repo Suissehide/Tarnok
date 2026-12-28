@@ -1,7 +1,6 @@
 import type { BossCharge } from '@shared/boss';
 import { MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
 import type { EnemyShot } from '@shared/enemy-shots';
-import { EVENT_KIND } from '@shared/evenements';
 import type { Horde } from '@shared/horde';
 import { xpToNextLevel } from '@shared/paliers';
 import type { Projectiles } from '@shared/projectiles';
@@ -112,9 +111,8 @@ export class Stage {
   };
   /** La carte en tuiles, une fois construite : `draw` lui dit ce qui est a l'ecran. */
   #terrain: Terrain | null = null;
-  /** Ce que `#bodiesIn` lit : la horde et le noir de cette image, dessines avant `draw`. */
+  /** Ce que `#bodiesIn` lit : la horde de cette image, dessinee avant `draw`. */
   #lastHorde: Horde | null = null;
-  #noir = false;
   readonly #bodies: number[] = [];
   /** Garde `drawObstacles` idempotent : la carte est statique, une seule construction suffit. */
   #obstaclesDrawn = false;
@@ -164,7 +162,8 @@ export class Stage {
     this.#bossBar,
     // Etape 16 : le noir. APRES la barre du boss (la menace disparait sous
     // lui), AVANT les pings et les chiffres ; les joueurs et les arbres
-    // (`#depth`) et les fleches de bord (ecran) restent au-dessus.
+    // (`#depth`) et les fleches de bord (ecran) restent au-dessus. Les arbres,
+    // eux, s'assombrissent par leur teinte (`shadeAt`).
     this.#darkness,
     // Les pings : une lecture, comme la barre du boss ; juste sous
     // les chiffres de degats, qui restent tout en haut.
@@ -330,13 +329,18 @@ export class Stage {
     );
 
     this.#centerOn(state);
-    this.#terrain?.update(this.viewRect(), performance.now(), this.#bodiesIn(state.players));
+    this.#terrain?.update(
+      this.viewRect(),
+      performance.now(),
+      this.#bodiesIn(state.players),
+      (x, y) => this.#darkness.shadeAt(x, y),
+    );
   }
 
   /**
    * Les corps a l'ecran, x et y alternes, pour estomper les arbres au-dessus.
-   * Pendant le noir, les joueurs seuls : un arbre qui s'efface trahirait la
-   * horde que le voile cache.
+   * Pendant le noir, seuls les monstres en pleine lumiere comptent : un arbre
+   * qui s'efface trahirait la horde que le voile cache.
    */
   #bodiesIn(players: RenderState['players']): readonly number[] {
     const out = this.#bodies;
@@ -344,13 +348,19 @@ export class Stage {
     for (const p of players) {
       out.push(p.x, p.y);
     }
-    const horde = this.#noir ? null : this.#lastHorde;
+    const horde = this.#lastHorde;
     const v = this.viewRect();
     for (let i = 0; horde && i < horde.count; i++) {
       const x = horde.x[i] ?? 0;
       const y = horde.y[i] ?? 0;
       // La marge : un monstre hors de l'ecran peut toucher un arbre qui y entre.
-      if (x > v.x - 64 && x < v.x + v.width + 64 && y > v.y - 64 && y < v.y + v.height + 192) {
+      if (
+        x > v.x - 64 &&
+        x < v.x + v.width + 64 &&
+        y > v.y - 64 &&
+        y < v.y + v.height + 192 &&
+        this.#darkness.shadeAt(x, y) === 0
+      ) {
         out.push(x, y);
       }
     }
@@ -547,7 +557,6 @@ export class Stage {
     players: readonly { id: number; x: number; y: number; hp: number }[],
     nowMs: number,
   ): void {
-    this.#noir = event?.kind === EVENT_KIND.NOIR;
     this.#darkness.draw(event, players, this.viewRect(), nowMs);
   }
 
