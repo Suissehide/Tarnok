@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FlowField } from './flowfield';
 import { Horde } from './horde';
 import { Projectiles } from './projectiles';
+import { sanctuaryCells } from './sanctuary';
 import { FORMATION } from './waves';
 import { weaponOf } from './weapons';
 import {
@@ -55,9 +56,12 @@ describe('generateObstacles', () => {
     for (const seed of [11, 12, 13, 101, 999]) {
       const mask = generateObstacles(seed, cols, rows);
       // Bornes: centre (20) +/- SPAWN_CLEARANCE (4) = [16, 24]
+      // Le monastere y tient debout, seul : deux cellules, au nord du centre.
+      const murs = sanctuaryCells(cols, rows);
       for (let cy = 16; cy <= 24; cy++) {
         for (let cx = 16; cx <= 24; cx++) {
-          expect(mask[cy * cols + cx]).toBe(0);
+          const i = cy * cols + cx;
+          expect(mask[i]).toBe(murs.includes(i) ? 1 : 0);
         }
       }
     }
@@ -144,7 +148,6 @@ describe('generateWorld — l ile', () => {
       const w = generateWorld(seed, COLS, ROWS);
       expect(Math.max(...w.height)).toBeGreaterThanOrEqual(2);
       expect(Math.max(...w.height)).toBeLessThanOrEqual(MAX_HEIGHT);
-      expect(w.stairs.length + w.ramps.length).toBeGreaterThan(3);
       const h = (x: number, y: number): number => w.height[y * COLS + x] ?? -1;
       for (const s of w.stairs) {
         for (const a of [0, 1]) {
@@ -160,6 +163,15 @@ describe('generateWorld — l ile', () => {
         }
       }
     }
+  });
+
+  it('les acces ne se comptent pas sur les doigts d une main', () => {
+    const acces = SEEDS.map((seed) => {
+      const w = generateWorld(seed, COLS, ROWS);
+      return w.stairs.length + w.ramps.length;
+    });
+    expect(Math.min(...acces)).toBeGreaterThanOrEqual(18);
+    expect(acces.reduce((a, b) => a + b, 0) / SEEDS.length).toBeGreaterThan(28);
   });
 
   it('deux cellules libres de hauteurs differentes sont separees, sauf par un acces', () => {

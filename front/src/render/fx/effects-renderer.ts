@@ -10,6 +10,7 @@ import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { type Grave, unpackElementPair, zoneElement, zoneReaction } from '@shared/protocol';
 import { REACTION, reactionForPair, zoneLifetimeTicks, zoneRadius } from '@shared/reactions';
+import { nearSanctuary, SANCTUARY, SANCTUARY_COOLDOWN_TICKS } from '@shared/sanctuary';
 import { GUARD_PULSE_TICKS, weaponOf } from '@shared/weapons';
 import type { ZoneField } from '@shared/zones';
 import type { Container } from 'pixi.js';
@@ -30,11 +31,14 @@ import {
   APPAT_TAIL_TICKS,
   amorce,
   appat,
+  BLESSING_TICKS,
+  blessing,
   CHEST_TICKS,
   chest,
   fallen,
   LEVEL_TICKS,
   levelUp,
+  mended,
   portal,
   RELAIS_TICKS,
   REVIVED_TICKS,
@@ -42,6 +46,7 @@ import {
   rempart,
   revived,
   reviveZone,
+  sanctuary,
   wraith,
 } from './moments';
 import { clamp01 } from './pen';
@@ -81,6 +86,8 @@ export interface EffectsFrame {
   players: readonly { id: number; x: number; y: number; hp: number }[];
   /** Les tombes des joueurs a terre, telles que le salon les annonce. */
   downed?: ReadonlyMap<number, Grave>;
+  /** Le tick ou le monastere resservira ; passe, il est pret. */
+  sanctuaryReadyTick?: number;
   localId: number | null;
   level: number;
   horde: Horde;
@@ -129,6 +136,8 @@ interface Hit {
   power: number;
   seed: number;
   bornMs: number;
+  /** Le porteur d'une pulsation d'Encensoir : elle le suit. */
+  by?: number;
 }
 
 interface Burst {
@@ -222,7 +231,10 @@ export class EffectsRenderer {
   }
 
   /** Les coups vivants, pour les tests. */
-  get hits(): { impacts: readonly { weapon: number }[]; blasts: readonly { weapon: number }[] } {
+  get hits(): {
+    impacts: readonly { weapon: number }[];
+    blasts: readonly { weapon: number; x: number }[];
+  } {
     return { impacts: this.#impacts, blasts: this.#blasts };
   }
 
@@ -230,13 +242,14 @@ export class EffectsRenderer {
     // ⚠️ Avant la garde : les evenements s'observent meme si les planches ne
     // sont pas encore la, sinon ils partiraient tous a leur arrivee.
     this.#observe(f, nowMs);
-    this.#observeHits(f.hits, nowMs);
+    this.#observeHits(f, nowMs);
     const pen = this.pen;
     if (!pen.ready) {
       return;
     }
     pen.flash = flash;
     pen.begin();
+    this.#drawSanctuary(f, view, nowMs);
     this.#drawMoments(f, nowMs);
     this.#drawAbilities(f, view);
     this.#drawWeapons(f, view, nowMs);
@@ -356,7 +369,7 @@ export class EffectsRenderer {
    * Un flash d'impact vit 220 ms chez le client, un souffle dessine bien plus :
    * on le recopie a sa naissance, comme une reaction.
    */
-  #observeHits(hits: HitFlashes, nowMs: number): void {
+  #observeHits({ hits, players }: EffectsFrame, nowMs: number): void {
     let last = this.#lastHit;
     for (let i = 0; i < hits.count; i++) {
       const bornMs = hits.bornMs[i] ?? 0;
@@ -369,10 +382,14 @@ export class EffectsRenderer {
       if (list.length >= (radius > 0 ? MAX_BLASTS : MAX_IMPACTS)) {
         list.shift();
       }
+      const weapon = weaponOfTint(hits.tint[i] ?? 0);
+      const [x, y] = [hits.x[i] ?? 0, hits.y[i] ?? 0];
+      const by = weapon === CENSER && radius > 0 ? nearest(players, x, y)?.id : undefined;
       list.push({
-        weapon: weaponOfTint(hits.tint[i] ?? 0),
-        x: hits.x[i] ?? 0,
-        y: hits.y[i] ?? 0,
+        weapon,
+        x,
+        y,
+        ...(by === undefined ? {} : { by }),
         radius,
         power: hits.power[i] ?? 0,
         seed: this.#hits++,
@@ -436,11 +453,13 @@ export class EffectsRenderer {
     const lit = new Set<number>();
     for (let i = this.#blasts.length - 1; i >= 0; i--) {
       const b = this.#blasts[i];
-      if (!b || b.weapon !== CENSER || nowMs - b.bornMs > 16 * MS_PER_TICK) {
+      const by = b?.by === undefined ? undefined : f.players.find((p) => p.id === b.by);
+      if (!b || !by) {
         continue;
       }
-      const by = f.players.find((p) => p.hp > 0 && Math.hypot(p.x - b.x, p.y - b.y) < 60);
-      if (by && !lit.has(by.id)) {
+      b.x = by.x;
+      b.y = by.y;
+      if (by.hp > 0 && !lit.has(by.id) && nowMs - b.bornMs <= 16 * MS_PER_TICK) {
         lit.add(by.id);
         censer(this.pen, by.x, by.y, b.radius, clock);
       }
@@ -507,6 +526,27 @@ export class EffectsRenderer {
         points.push(chains.pointX(i, p), chains.pointY(i, p));
       }
       lightning(this.pen, points, u);
+    }
+  }
+
+  /** L'instant du soin se deduit : `sanctuaryReadyTick` moins le repos. */
+  #drawSanctuary(f: EffectsFrame, view: ViewBounds, nowMs: number): void {
+    const { x, y } = SANCTUARY;
+    if (f.sanctuaryReadyTick === undefined || !visible(x, y, view)) {
+      return;
+    }
+    const left = f.sanctuaryReadyTick - f.tick;
+    const clock = Math.floor(nowMs / MS_PER_TICK);
+    sanctuary(this.pen, x, y, clock, clamp01(left / SANCTUARY_COOLDOWN_TICKS));
+    const u = SANCTUARY_COOLDOWN_TICKS - left;
+    if (u < 0 || u >= BLESSING_TICKS) {
+      return;
+    }
+    blessing(this.pen, x, y, u);
+    for (const p of f.players) {
+      if (p.hp > 0 && nearSanctuary(p.x, p.y)) {
+        mended(this.pen, p.x, p.y, u);
+      }
     }
   }
 
@@ -602,6 +642,16 @@ export class EffectsRenderer {
     }
     pen.veil = 1;
   }
+}
+
+/** Le joueur debout le plus proche : une pulsation part de son porteur. */
+function nearest(
+  players: EffectsFrame['players'],
+  x: number,
+  y: number,
+): EffectsFrame['players'][number] | undefined {
+  const d = (p: { x: number; y: number }): number => Math.hypot(p.x - x, p.y - y);
+  return players.filter((p) => p.hp > 0).sort((a, b) => d(a) - d(b))[0];
 }
 
 /** Retire de `list` ce qui a fini de jouer. */

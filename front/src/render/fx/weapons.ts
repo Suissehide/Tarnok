@@ -1,7 +1,7 @@
 import { ELEMENT } from '@shared/elements';
 import { WEAPONS } from '@shared/weapons';
 
-import { clipTicks, headStrips, playClip } from './clips';
+import { headStrips, playClip } from './clips';
 import { type Ramp, tone } from './particles';
 import {
   bolt,
@@ -44,7 +44,9 @@ const NEUTRAL: Readonly<Record<number, Ramp>> = {
   17: 'fumee',
 };
 export const rampOf = (weapon: number): Ramp =>
-  NEUTRAL[weapon] ?? RAMP_OF[WEAPONS[weapon]?.element ?? ELEMENT.NEUTRE] ?? 'neutre';
+  (weapon === POISON ? 'vert' : NEUTRAL[weapon]) ??
+  RAMP_OF[WEAPONS[weapon]?.element ?? ELEMENT.NEUTRE] ??
+  'neutre';
 
 /** Duree du plus long impact, puis du plus long souffle (la terre brulee de l'OEuf), en ticks. */
 export const IMPACT_TICKS = 24;
@@ -53,7 +55,7 @@ export const blastTicks = (weapon: number): number => BLAST_TICKS[weapon] ?? 18;
 const CLIP_OF: Readonly<Record<number, string>> = { 4: 's4', 12: 's12', 13: 's13' };
 
 /** Les impacts qui suivent le sens du coup : on les tourne. */
-const TURNS: ReadonlySet<number> = new Set([0, 1, 2, 5, 7, 8, 16, 17]);
+const TURNS: ReadonlySet<number> = new Set([0, 1, 2, 5, 7, 8, 9, 16]);
 
 /** Un coup : l'impact de l'arme `weapon`. */
 export function impact(
@@ -65,20 +67,14 @@ export function impact(
   power: number,
   seed: number,
 ): void {
-  if (weapon === POISON) {
-    smoke(pen, 'd1', 'vert', u / 9, x, y - 10, { s: 0.9, a: Math.floor(h1(seed, 1) * 4) * 1.571 });
-    return;
+  // Le coup eclaire ce qu'il touche : c'est la lumiere qui le fait sentir.
+  if (u < 5) {
+    pen.glow(x, y - 8, 34, tone(rampOf(weapon), 2), 0.55 * (1 - u / 5));
   }
-  const name = `i${weapon}`;
-  if (clipTicks(name) > 0) {
-    playClip(pen, name, u, x, y - 8, {
-      s: 0.92 + 0.2 * clamp01(power / 60),
-      a: TURNS.has(weapon) ? h1(seed, weapon) * TAU : 0,
-    });
-    return;
-  }
-  // Les armes de zone n'ont pas d'impact a elles : une bouffee de leur matiere.
-  smoke(pen, 'd1', rampOf(weapon), u / 10, x, y - 8, { s: 0.9 });
+  playClip(pen, weapon === POISON ? 'ip' : `i${weapon}`, u, x, y - 8, {
+    s: 0.92 + 0.2 * clamp01(power / 60),
+    a: TURNS.has(weapon) ? h1(seed, weapon) * TAU : 0,
+  });
 }
 
 /** Un souffle : tout ce qui est dans `r` est touche, donc tout ce qui est dans `r` se voit. */
@@ -88,23 +84,20 @@ export function blast(pen: Pen, weapon: number, x: number, y: number, r: number,
   if (weapon === 10) {
     strike(pen, x, y, r, u);
   } else if (weapon === 11) {
-    // L'Encensoir : la fumee part du centre et roule jusqu'au bord.
-    during(u, 0, 13, (k) => {
-      const d = r * (0.2 + 0.74 * easeOut(k));
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * TAU + h1(Math.floor(x), 2);
-        puff(pen, 'poix', x + Math.cos(a) * d, y + Math.sin(a) * d, k * 0.85, 0.77, {
+    // L'Encensoir : la vague d'encens part du porteur et roule jusqu'au bord.
+    during(u, 0, 14, (k) => {
+      const d = r * (0.18 + 0.74 * easeOut(k));
+      for (let i = 0; i < 16; i++) {
+        const a = ((i + 0.6 * h1(i, 2)) / 16) * TAU;
+        const e = d * (0.86 + 0.14 * h1(i, 5));
+        puff(pen, 'encens', x + Math.cos(a) * e, y + Math.sin(a) * e, k * 0.9, 1.15, {
           a: i,
           plane: 'bas',
         });
       }
     });
   } else if (weapon === 12) {
-    const worn = clamp01((u - 55) / 15);
-    if (u < 70) {
-      pen.soil('armePoix', x, y, r * 1.06, { grow: Math.min(1, 0.3 + u / 6), worn });
-    }
-    playClip(pen, 's12', u, x, y, { s: r / 35 });
+    playClip(pen, 's12', u, x, y, { s: r / 35, plane: u < 14 ? 'haut' : 'bas' });
   } else if (weapon === 13) {
     playClip(pen, 's13', u, x, y, { s: r / 60 });
   } else if (clip) {
@@ -251,12 +244,19 @@ function head(pen: Pen, name: string, x: number, y: number, o: PoseOptions): voi
 /** L'Encensoir : le bord bouillonne, l'encensoir tourne au bout de sa chaine. */
 export function censer(pen: Pen, x: number, y: number, r: number, t: number): void {
   pen.centerY = y;
-  for (let i = 0; i < 40; i++) {
-    const a = (i / 40) * TAU + t * 0.006;
-    const b = 0.5 + 0.5 * Math.sin(t * 0.22 + i * 2.4);
-    head(pen, `bulle${Math.round(b * 5)}`, x + Math.cos(a) * (r - 4), y + Math.sin(a) * (r - 4), {
-      plane: 'bas',
-    });
+  // Le bord : un filet de braise d'ou montent des etincelles ; dedans, la chaleur.
+  pen.glow(x, y, r * 1.15, 0xffa640, 0.16 + 0.04 * Math.sin(t * 0.26));
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU + t * 0.012;
+    const arc = [0, 0.09, 0.18].flatMap((d) => [x + Math.cos(a + d) * r, y + Math.sin(a + d) * r]);
+    pen.line(arc, 4, tone('encens', 3), 'bas');
+    pen.line(arc, 2, tone('encens', i % 3 ? 1 : 0), 'bas');
+  }
+  for (let i = 0; i < 10; i++) {
+    const life = t / 26 + h1(i, 8);
+    const k = life % 1;
+    const a = h1(i, Math.floor(life)) * TAU;
+    pen.disc(x + Math.cos(a) * r, y + Math.sin(a) * r - 20 * k, 2 * (1 - k), tone('encens', 1));
   }
   const a = t * 0.16;
   const hx = x + Math.cos(a) * 32;
@@ -273,7 +273,7 @@ export function censer(pen: Pen, x: number, y: number, r: number, t: number): vo
     const born = Math.floor(t / 3) * 3 - i * 3;
     const b = born * 0.16;
     const k = (t - born) / 20;
-    puff(pen, 'poix', x + Math.cos(b) * 32, y - 14 + Math.sin(b) * 20 - 18 * k, k, 0.54, { a: i });
+    puff(pen, 'encens', x + Math.cos(b) * 32, y - 14 + Math.sin(b) * 20 - 18 * k, k, 0.7, { a: i });
   }
 }
 const INK_CHAIN = 0x1b1a2e;

@@ -111,7 +111,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { REACTION_COOLDOWN_TICKS, spreadMarkOnDeath } from './combat';
 import { CHASSE_PREY } from './evenement';
 import { type AccountGrants, type DraftOpenEvent, Room } from './room';
-import { WaveDirector } from './wave-director';
+import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
 
 const DT = 1 / TICK_HZ;
 
@@ -1797,7 +1797,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
   function ramasseUneVague(
     waveId: number,
     count: number,
-  ): { ids: number[]; ramasses: number[]; or: number; xp: number } {
+  ): { ids: number[]; ramasses: number[]; or: number; xp: number; xpDesOrbes: number } {
     const room = new Room(0x0_60_1d_00);
     room.join(1);
     const depart = positionOf(room, 1);
@@ -1805,6 +1805,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
     const ramasses: number[] = [];
     let seq = 1;
     let niveau = 1;
+    let xpDesOrbes = 0;
     const fermeLEtalage = (): void => {
       for (const up of room.drainLevelUps()) {
         niveau = Math.max(niveau, up.level);
@@ -1851,6 +1852,12 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
       room.drainDeaths();
       for (const lot of room.drainPickups()) {
         ramasses.push(...lot.ids);
+        // Seul, un orbe vaut davantage des le niveau 2 : lu AVANT que
+        // `fermeLEtalage` n'apprenne la montee que ce lot vient de payer.
+        xpDesOrbes +=
+          lot.ids.filter((id) => dropsOrb(id)).length *
+          XP_PER_ORB *
+          (soloTuning(1, niveau) ? SOLO_ORB_XP : 1);
       }
       fermeLEtalage();
     }
@@ -1866,7 +1873,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
     const buffers: ArrayBuffer[] = [];
     room.snapshot({ push: (b: ArrayBuffer) => buffers.push(b) });
     const reste = decodeSnapshot(buffers[0] ?? new ArrayBuffer(0)).xp;
-    return { ids, ramasses, or: room.gold, xp: consomme + reste };
+    return { ids, ramasses, or: room.gold, xp: consomme + reste, xpDesOrbes };
   }
 
   /**
@@ -1901,14 +1908,14 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
    * ⚠️ **Une piece ne vaut AUCUNE experience, et une orbe aucun or.**
    */
   it('separe les deux monnaies : une piece ne vaut aucune experience', () => {
-    const { ramasses, or, xp } = ramasseUneVague(911, 4 * COIN_DROP_ONE_IN);
+    const { ramasses, or, xp, xpDesOrbes } = ramasseUneVague(911, 4 * COIN_DROP_ONE_IN);
     const orbes = ramasses.filter((id) => dropsOrb(id));
     const pieces = ramasses.filter((id) => dropsCoin(id));
 
     expect(or).toBe(pieces.length);
     // ⚠️ Seule cette ligne voit des pieces creditees en experience.
     // L'experience suit les ORBES, une par une.
-    expect(xp).toBe(orbes.length * XP_PER_ORB);
+    expect(xp).toBe(xpDesOrbes);
     expect(pieces.length).toBeGreaterThan(0);
     // ⚠️ **Les deux ensembles sont DISJOINTS** (`COIN_DROP_RESIDUE`) : aucun
     // ramassage ne compte deux fois, et l'or ne suit pas la courbe
@@ -2001,6 +2008,8 @@ describe('le passif de regeneration (etape 6a, tache 17)', () => {
    * le jeu ne peut pas produire.
    */
   function blesse(room: Room, playerId: number, waveId: number, ticks: number): number {
+    // Hors du cercle du monastere : il rendrait la blessure aussitot.
+    room.debugPlace(playerId, 2000, 2000);
     const avant = hpOf(room, playerId);
     const pos = positionOf(room, playerId);
     const monstre = spawnMonsterAt(room, waveId, pos.x, pos.y);
@@ -2116,6 +2125,9 @@ describe('le passif de regeneration (etape 6a, tache 17)', () => {
     prend(room, 1, REGAIN, 1);
     prend(room, 2, REGAIN, 1);
 
+    // Loin du monastere, qui soignerait le vivant.
+    room.debugPlace(1, 2000, 2000);
+    room.debugPlace(2, 2400, 2000);
     const p1 = positionOf(room, 1);
     const p2 = positionOf(room, 2);
     // Les deux positions de naissance sont assez ecartees pour qu'un monstre
@@ -2455,6 +2467,7 @@ describe('les bonus de compte entrent en jeu a la connexion (etape 7b, tache 6)'
       const room = new Room(0x07_6b_000b);
       room.join(1, grants);
 
+      room.debugPlace(1, 2000, 2000); // hors du cercle du monastere
       const pos = positionOf(room, 1);
       const monstre = spawnMonsterAt(room, 700, pos.x, pos.y);
       for (let t = 0; t < 40; t++) {
@@ -3723,6 +3736,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     room.debugSetLevel(NIVEAU);
     let pvPalier1: { poses: number; archetype: number } | null = null;
     let temoin = -1;
+    let renfort = 1;
     let vaguesSuivantes = 0;
     for (let t = 0; t < 60 * TICK_HZ && vaguesSuivantes === 0; t++) {
       room.step(DT);
@@ -3733,6 +3747,8 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
         if (pvPalier1 === null) {
           pvPalier1 = pvALApparition(room, o);
           temoin = entityIdOf(o.waveId, 0);
+          // Le joueur est seul : la pietaille legere est renforcee.
+          renfort = isLight(o.archetype) ? SOLO_LIGHT_HP : 1;
         } else {
           vaguesSuivantes++;
         }
@@ -3741,11 +3757,11 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     }
 
     expect(pvPalier1).not.toBeNull();
-    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU), 4);
+    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU) * renfort, 4);
     // LA MOITIE QUI COMPTE : au niveau 2, quelque chose monte VRAIMENT — tout
     // le monde, depuis l'etape 15, la pietaille legere comprise. Sans elle, la
     // ligne ci-dessus passe avec une echelle constamment egale a 1.
-    expect(pvPalier1?.poses).toBeGreaterThan(pvPalier1?.archetype ?? 0);
+    expect(pvPalier1?.poses).toBeGreaterThan((pvPalier1?.archetype ?? 0) * renfort);
 
     // ⚠️ **L'echelle s'applique aux entites NEES a ce tick, pas a la horde
     // entiere.** Un `#scaleMonsterHp(0)` la reappliquerait a tout le monde a
@@ -4354,6 +4370,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('annonce UNE fois, tient le boss immobile pendant le chargement, puis le fait traverser le couloir sans jamais rien annoncer de plus', () => {
     const room = new Room(0xc0de_5b15);
     room.join(1);
+    room.debugPlace(1, 3500, 2300); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const tickApparition = room.tick;
     const ancre = positionOf(room, 1);
@@ -4460,6 +4477,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('refait mal a la charge suivante, au meme joueur', () => {
     const room = new Room(0xc0de_5b16);
     room.join(1);
+    room.debugPlace(1, 2600, 3600); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const ancre = positionOf(room, 1);
     // ⚠️ Un cote DEGAGE : le boss qui charge bute sur un arbre ou un rocher
@@ -4575,6 +4593,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('la frappe du minotaure blesse une fois, puis le sol gele ralentit le joueur', () => {
     const room = new Room(0xc0de_5b15);
     room.join(1);
+    room.debugPlace(1, 1700, 2100); // loin du monastere, qui soignerait le coup
     const bossId = jusquAuBoss(room, archetypeIdOf('minotaur'));
     let charge: BossCharge | null = null;
     for (let t = 0; t < 5 * TICK_HZ && charge === null; t++) {
@@ -6950,7 +6969,7 @@ describe('le mort n est pas un leurre invulnerable', () => {
     const room = new Room(0x0d_ea_0001);
     room.join(1);
     room.join(2); // un vivant : la run continue, `step` ne revient pas en tete
-    room.debugPlace(1, 2000, 2000);
+    room.debugPlace(1, 2000, 2200);
     room.debugKill(1);
     room.applyInput(1, 1, 127, 0);
     const avant = positionOf(room, 1);

@@ -1,5 +1,6 @@
 import { MAP_SIZE } from '@shared/constants';
 import { EVENT_KIND } from '@shared/evenements';
+import { SANCTUARY } from '@shared/sanctuary';
 import { DECO, TERRAIN } from '@shared/worldmap';
 
 import type { ObstacleMap } from '../net/client';
@@ -36,6 +37,8 @@ const BG = '#3f9c9b';
 const ENEMY = '#e04040';
 const BOSS = '#ff2020';
 const PORTEUR = '#f5c542';
+const HEAL = '#b8ff7a';
+const HEAL_SPENT = '#7c7c86';
 const OUTLINE = '#1b1a2e';
 /** Demi-cote du monde montre, en px : un peu plus d'un ecran autour du joueur. */
 export const VIEW_RADIUS = 1150;
@@ -47,6 +50,8 @@ export interface MinimapView {
   boss: { x: number; y: number } | null;
   /** Le porteur de coffre, un point or. Absent ou `null` : rien. */
   porteur?: { x: number; y: number } | null;
+  /** Le monastere est pret : une croix claire, grise pendant son repos. Absent : rien. */
+  sanctuaryReady?: boolean;
   /** Les tombes a relever, une croix a la couleur du joueur. Absent : rien. */
   graves?: Iterable<{ id: number; x: number; y: number }>;
   /** Les pings vivants. */
@@ -207,6 +212,17 @@ export class Minimap {
     }
     if (view.porteur) {
       square(view.porteur.x, view.porteur.y, 8, PORTEUR);
+    }
+    if (view.sanctuaryReady !== undefined) {
+      const [sx, sy] = pin(SANCTUARY.x, SANCTUARY.y);
+      for (const [color, w2, t] of [
+        [OUTLINE, 9, 9],
+        [view.sanctuaryReady ? HEAL : HEAL_SPENT, 7, 5],
+      ] as const) {
+        ctx.fillStyle = color;
+        ctx.fillRect(sx - (t >> 1), sy - w2, t, w2 * 2);
+        ctx.fillRect(sx - w2, sy - (t >> 1), w2 * 2, t);
+      }
     }
     // La tombe, pas le fantome : c'est la qu'on releve.
     for (const g of view.graves ?? []) {

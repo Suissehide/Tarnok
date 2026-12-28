@@ -1,5 +1,6 @@
 import { ABILITY_ZONE_RADIUS } from '@shared/abilities';
 import { REVIVE_RADIUS, ZONE_RADIUS } from '@shared/constants';
+import { SANCTUARY_RADIUS } from '@shared/sanctuary';
 
 import {
   clamp01,
@@ -827,4 +828,65 @@ export function revived(pen: Pen, x: number, y: number, u: number): void {
       Math.sin(a) < 0 ? 'bas' : 'haut',
     );
   }
+}
+
+const HEAL = 0xb8f27a;
+const HEAL_DARK = 0x2f7d5a;
+
+/**
+ * Le cercle du monastere. Pret (`rest` a 0) : un anneau vert qui respire et des
+ * lucioles qui montent. Au repos : des tirets ternes, et le vert qui refait le
+ * tour depuis le haut.
+ *
+ * ⚠️ Un vrai cercle, sans ecrasement : c'est `SANCTUARY_RADIUS` qui agit.
+ */
+export function sanctuary(pen: Pen, x: number, y: number, u: number, rest: number): void {
+  pen.centerY = y;
+  const r = SANCTUARY_RADIUS;
+  const ready = rest <= 0;
+  const spin = ready ? u * 0.006 : 0;
+  for (let i = 0; i < 20; i++) {
+    const a = spin + (i / 20) * TAU;
+    const dash = arc(x, y, r, a, a + 0.17);
+    pen.line(dash, 5, ready ? HEAL_DARK : 0x4a5a58, 'bas');
+    pen.line(dash, 2.5, ready ? HEAL : 0x8d9a94, 'bas');
+  }
+  if (!ready) {
+    const tour = arc(x, y, r - 9, -TAU / 4, -TAU / 4 + TAU * (1 - rest));
+    pen.line(tour, 7, HEAL_DARK, 'bas');
+    pen.line(tour, 3, HEAL, 'bas');
+    return;
+  }
+  pen.glow(x, y - 30, 150 + 14 * Math.sin(u * 0.08), 0x9be86a, 0.4);
+  for (let i = 0; i < 12; i++) {
+    const k = (u * 0.012 + h1(i, 4)) % 1;
+    const a = i * 2.4;
+    const d = r * (0.35 + 0.6 * h1(i, 7));
+    const py = y + Math.sin(a) * d;
+    pen.disc(
+      x + Math.cos(a) * d + 5 * Math.sin(k * 9 + i),
+      py - 46 * k,
+      2.8 * Math.sin(k * Math.PI),
+      i % 3 ? HEAL : 0xffffff,
+      py < y ? 'bas' : 'haut',
+    );
+  }
+}
+
+/** Le monastere soigne : la lumiere s'abat, l'onde file jusqu'au bord exact du cercle. */
+export const BLESSING_TICKS = 40;
+export function blessing(pen: Pen, x: number, y: number, u: number): void {
+  pen.centerY = y;
+  const day = 1 - clamp01(u / BLESSING_TICKS);
+  pen.ray(x, y - 560, TAU / 4, 580, 150 * (0.6 + 0.4 * day), 0xd9ffb0, 0.7 * day);
+  pen.glow(x, y - 20, SANCTUARY_RADIUS * 1.4, 0x9be86a, 0.8 * day);
+  during(u, 0, 16, (k) => {
+    shock(pen, x, y, SANCTUARY_RADIUS * easeOut(k), 9 * (1 - k), k, 'vert', 1, 4);
+    puffRing(pen, 'vert', 14, x, y, SANCTUARY_RADIUS * 0.8, k, 0.9);
+  });
+}
+
+/** Un corps soigne, par le monastere : le cercle et les croix du moine. */
+export function mended(pen: Pen, x: number, y: number, u: number): void {
+  smoke(pen, 'soin', 'vert', u / 33, x, y - 14, { s: 1.1 });
 }

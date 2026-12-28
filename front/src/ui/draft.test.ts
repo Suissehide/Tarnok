@@ -18,6 +18,7 @@ import {
   cardDetail,
   cssColor,
   DRAFT_REVEAL_MS,
+  DRAFT_SURPRISE_MS,
   type DraftOutcomeView,
   DraftScreen,
   type DraftSource,
@@ -340,6 +341,7 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
     ['venom', '+40 % des dégâts en poison'],
     ['bounce', '+1 ricochet'],
     ['thorns', '+25 dégâts alentour quand on vous touche'],
+    ['lifesteal', '+3 % des dégâts en PV, 1,5 PV/s au plus'],
   ] as const)('etape 10 : %s se lit « %s »', (kind, attendu) => {
     const passive = PASSIVES.find((p) => p.kind === kind);
     if (!passive) {
@@ -757,17 +759,14 @@ describe("DraftScreen — quand l'ecran s'arrete de dessiner (F2)", () => {
     vi.useRealTimers();
   });
 
-  it('tient l etalage DRAFT_REVEAL_MS apres la revelation, meme le monde reparti, puis disparait', () => {
+  it('s efface DRAFT_REVEAL_MS apres un choix obtenu, meme pendant la rampe de reprise', () => {
     h.client.result([{ playerId: 1, cardIndex: 0, outcome: OUTCOME.WON }]);
     h.screen.update();
-    // L'etalage SURVIT a la fermeture (`draftSettled` ne veut pas dire « il
-    // n'y a plus rien a montrer ») : c'est ce qui rend la revelation dessinable.
     expect(h.root.classList.contains('hidden')).toBe(false);
     expect(h.root.dataset.settled).toBe('true');
 
-    // ⚠️ Le serveur ferme le gel AU tick du resultat : la rampe (une seconde)
-    // est trop courte pour lire qui a pris quoi. L'ecran tient a l'horloge.
-    h.client.isFrozen = false;
+    // ⚠️ `isFrozen` reste vrai : il couvre la rampe, ou le monde bouge deja.
+    expect(h.client.isFrozen).toBe(true);
     vi.advanceTimersByTime(DRAFT_REVEAL_MS - 1);
     h.screen.update();
     expect(h.root.classList.contains('hidden')).toBe(false);
@@ -777,12 +776,19 @@ describe("DraftScreen — quand l'ecran s'arrete de dessiner (F2)", () => {
     expect(h.root.classList.contains('hidden')).toBe(true);
   });
 
-  it('tient aussi tant que le monde est gele, au-dela de DRAFT_REVEAL_MS', () => {
-    h.client.result([{ playerId: 1, cardIndex: 0, outcome: OUTCOME.WON }]);
+  it('tient DRAFT_SURPRISE_MS quand je n ai pas eu ce que je visais', () => {
+    h.client.result([
+      { playerId: 2, cardIndex: 0, outcome: OUTCOME.WON },
+      { playerId: 1, cardIndex: 0, outcome: OUTCOME.LOST },
+      { playerId: 1, cardIndex: 1, outcome: OUTCOME.AUTO },
+    ]);
     h.screen.update();
-    vi.advanceTimersByTime(DRAFT_REVEAL_MS + 500);
+    vi.advanceTimersByTime(DRAFT_SURPRISE_MS - 1);
     h.screen.update();
     expect(h.root.classList.contains('hidden')).toBe(false);
+    vi.advanceTimersByTime(1);
+    h.screen.update();
+    expect(h.root.classList.contains('hidden')).toBe(true);
   });
 });
 

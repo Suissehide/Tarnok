@@ -12,8 +12,8 @@ describe('PASSIVES', () => {
   // ⚠️ **Chaque palier a son propre pool au tirage** : le compte par
   // palier n'est pas de la cosmetique, un palier vide ferait redescendre tous
   // ses emplacements.
-  it('compte douze passifs ordinaires, et repartit les cartes de palier par tier', () => {
-    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(12);
+  it('compte treize passifs ordinaires, et repartit les cartes de palier par tier', () => {
+    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(13);
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',

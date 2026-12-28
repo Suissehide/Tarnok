@@ -2369,6 +2369,9 @@ export class GameClient {
   }
 
   /** Les joueurs a terre, et leur tombe. */
+  /** Le tick ou le monastere resservira ; passe, il est pret. */
+  sanctuaryReadyTick = 0;
+
   get downed(): ReadonlyMap<number, Grave> {
     return this.#downed;
   }
@@ -2788,6 +2791,7 @@ export class GameClient {
       // rafraichissement du champ serait dephase de facon permanente par
       // rapport au serveur.
       this.#lastHordeTick = msg.tick;
+      this.sanctuaryReadyTick = 0;
       // Le client **regenere** la carte depuis la graine, il ne la recoit pas :
       // envoyer 8 836 cellules couterait plus cher que tout le protocole.
       const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
@@ -2855,6 +2859,10 @@ export class GameClient {
       for (const g of msg.graves) {
         this.#downed.set(g.id, g);
       }
+      return;
+    }
+    if (msg.type === MSG.SANCTUARY) {
+      this.sanctuaryReadyTick = msg.readyTick;
       return;
     }
     if (msg.type === MSG.RESYNC) {

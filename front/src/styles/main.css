@@ -1323,6 +1323,10 @@
     display: grid;
     place-items: center;
   }
+  /* Le bandeau d'element prend la place : un nom sur deux lignes le touchait. */
+  .etiq:has(.draft-card__element) .nom {
+    margin: 7px -8px 0;
+  }
   .vers {
     width: 0;
     height: 0;
@@ -1804,7 +1808,7 @@
   /* La revelation : la mienne s'illumine, ma perte se consume, le reste s'efface. */
   #draft[data-settled="true"] {
     background: rgb(27 26 46 / 0.2);
-    transition: background 250ms linear;
+    pointer-events: none;
   }
   #draft[data-settled="true"] .obj[data-state="idle"] {
     opacity: 0.3;
@@ -1813,7 +1817,7 @@
     opacity: 0.5;
   }
   .obj[data-state="won"] .pose {
-    animation: illumine 500ms ease-out 2;
+    animation: illumine 250ms ease-out;
   }
   .obj[data-state="lost"] :is(.pose, .etiq) {
     animation: consume 900ms steps(9) forwards;
@@ -2104,10 +2108,31 @@
     font-weight: 700;
     color: var(--encre-2);
   }
-  .draft-card__element {
+  /* L'element d'une arme : un bandeau a sa teinte sur l'etiquette, un disque derriere l'objet. */
+  .draft-card__detail:has(.draft-card__element) {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    margin: 8px -6px 0;
+    background: var(--el, var(--ardoise-t));
+    box-shadow: 0 0 0 3px var(--nuit);
+    font: 700 24px / 1 var(--texte);
+  }
+  .draft-card[data-element] .pose::before {
+    content: "";
     position: absolute;
-    left: -2px;
-    top: -4px;
+    inset: -8px;
+    z-index: -1;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--el) 85%, transparent) 0 52%,
+      color-mix(in srgb, var(--el) 45%, transparent) 52% 62%,
+      transparent 62%
+    );
   }
   .arme-tenue .element-badge {
     position: absolute;

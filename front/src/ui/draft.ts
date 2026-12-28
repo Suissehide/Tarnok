@@ -1,6 +1,6 @@
 import { applicationsOf, CARD, type Card } from '@shared/cards';
-import { COLOSSUS_HP_STEP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
-import { elementOf } from '@shared/elements';
+import { COLOSSUS_HP_STEP, LIFESTEAL_DPS_CAP, TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
+import { ELEMENT, elementOf } from '@shared/elements';
 import type { Loadout } from '@shared/loadout';
 import {
   PASSIVES,
@@ -77,14 +77,18 @@ export interface DraftSource {
 }
 
 /**
- * Combien de temps la revelation reste a l'ecran apres le `DRAFT_RESULT`.
- *
- * ⚠️ **Horloge murale, pas le gel** : le serveur ferme le gel AU tick du
- * resultat, et `isFrozen` ne couvre plus que la rampe (`LEVEL_RESUME_TICKS`,
- * une seconde) — trop court pour lire qui a pris quoi. Le monde reprend
- * dessous ; le voile est deja presque transparent a la revelation.
+ * Combien de temps l'etal reste apres le `DRAFT_RESULT` : le temps de voir
+ * SA carte s'allumer, pas plus. Le serveur ferme le gel AU tick du resultat,
+ * donc chaque instant de plus cache un monde qui a repris.
  */
-export const DRAFT_REVEAL_MS = 3000;
+export const DRAFT_REVEAL_MS = 250;
+
+/**
+ * Idem quand le joueur n'a PAS eu ce qu'il visait (jeton perdu, carte
+ * d'office) : l'etal est alors le seul endroit qui le dit. Cale sur la rampe
+ * de reprise (`LEVEL_RESUME_TICKS`), pendant laquelle le monde est ralenti.
+ */
+export const DRAFT_SURPRISE_MS = 1000;
 
 export interface DraftOutcomeView {
   playerId: number;
@@ -303,6 +307,8 @@ const UNITES: Record<PassiveKind, (magnitude: number) => string> = {
   bounce: (m) => `+${m} ricochet`,
   resist: (m) => `+${pourcent(m)} % résistance`,
   thorns: (m) => `+${m} dégâts alentour quand on vous touche`,
+  lifesteal: (m) =>
+    `+${pourcent(m)} % des dégâts en PV, ${(m * LIFESTEAL_DPS_CAP).toLocaleString('fr-FR')} PV/s au plus`,
   pickupRadius: (m) => `+${m} px de ramassage`,
   echo: (m) => `+${pourcent(m)} % dégâts de vos réactions`,
   colossus: (m) => `+${pourcent(m)} % dégâts par ${COLOSSUS_HP_STEP} PV max`,
@@ -518,11 +524,15 @@ export class DraftScreen {
       this.#outcomes.push(...source.draftOutcomes);
     }
 
-    // ⚠️ **L'etalage survit a la fermeture** (`draftSettled`) : l'ecran reste
-    // `DRAFT_REVEAL_MS`, et au moins jusqu'a la fin de la rampe de reprise
-    // (`isFrozen` couvre le gel ET sa rampe), le temps de lire qui a pris quoi.
-    const revealing = this.#settledAt !== null && Date.now() - this.#settledAt < DRAFT_REVEAL_MS;
-    const visible = spread.length > 0 && (!source.draftSettled || source.isFrozen || revealing);
+    // ⚠️ **`isFrozen` n'entre pas ici** : il couvre aussi la rampe de reprise,
+    // ou le monde bouge deja. S'y fier laissait l'etal devant le jeu.
+    const surprise = this.#outcomes.some(
+      (o) => o.playerId === source.localId && o.outcome !== OUTCOME.WON,
+    );
+    const revealing =
+      this.#settledAt !== null &&
+      Date.now() - this.#settledAt < (surprise ? DRAFT_SURPRISE_MS : DRAFT_REVEAL_MS);
+    const visible = spread.length > 0 && (!source.draftSettled || revealing);
     this.#root.classList.toggle('hidden', !visible);
     this.#root.classList.toggle('flex', visible);
     if (!visible) {
@@ -551,7 +561,7 @@ export class DraftScreen {
         root.append(span('gloire'));
       }
 
-      // L'objet, pose sur le comptoir ; son element en coin.
+      // L'objet, pose sur le comptoir, sur un disque a la teinte de son element.
       const pose = span('pose');
       const img = document.createElement('img');
       img.src = cardIcon(card);
@@ -559,11 +569,6 @@ export class DraftScreen {
       img.width = 184;
       img.height = 184;
       pose.append(img);
-      if (card.nature === CARD.WEAPON) {
-        const badge = elementBadge(weaponOf(card.refId).element, 52);
-        badge.classList.add('draft-card__element');
-        pose.append(badge);
-      }
 
       const tokens = span('jet draft-card__tokens');
 
@@ -580,8 +585,19 @@ export class DraftScreen {
       const stacks = span('pile draft-card__stacks');
       stacks.textContent = stacksLabel(card, this.#source);
       const detail = span('des draft-card__detail');
-      const { text } = cardDetail(card);
+      const { text, color } = cardDetail(card);
       detail.textContent = text;
+      if (color !== null) {
+        const badge = elementBadge(weaponOf(card.refId).element, 44);
+        badge.classList.add('draft-card__element');
+        detail.prepend(badge);
+        detail.classList.add('ol');
+        // Neutre n'est pas un element : le bandeau le dit, sans disque ni teinte.
+        if (weaponOf(card.refId).element !== ELEMENT.NEUTRE) {
+          root.dataset.element = '';
+          root.style.setProperty('--el', color);
+        }
+      }
       label.append(bande, name, stacks, detail);
       // Ce que la carte COUTE, sous sa magnitude.
       const cout = card.nature === CARD.PASSIVE ? malusLabel(passiveOf(card.refId)) : null;

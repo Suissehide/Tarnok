@@ -317,4 +317,21 @@ describe('EffectsRenderer — les armes', () => {
     expect(projectiles.count).toBeGreaterThan(1);
     expect(posed(fx, frame({ projectiles }), 1000)).toBe(un);
   });
+
+  it('une pulsation d Encensoir suit son porteur, un souffle reste ou il a eclate', () => {
+    const fx = ready();
+    const hits = new HitFlashes(128);
+    hits.spawn(800, 450, WEAPONS[11]?.look.tint ?? 0, 110, 4, 1000);
+    hits.spawn(800, 450, WEAPONS[4]?.look.tint ?? 0, 70, 4, 1000);
+    const at = (x: number) => [
+      { id: 2, x: 1100, y: 450, hp: 100 },
+      { id: 1, x, y: 450, hp: 100 },
+    ];
+    fx.draw(frame({ hits, players: at(800) }), VIEW, 1000, 1);
+    fx.draw(frame({ hits, players: at(860) }), VIEW, 1100, 1);
+    expect(fx.hits.blasts.map((b) => [b.weapon, b.x])).toEqual([
+      [11, 860],
+      [4, 800],
+    ]);
+  });
 });

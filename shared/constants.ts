@@ -838,6 +838,12 @@ export const NAME_MAX_CHARS = 16;
 export const REPLAY_HOLD_MS = 30_000;
 
 /**
+ * Vol de vie : au-dela de ce debit, les degats d'un joueur n'en rendent plus.
+ * Sans lui, les armes de fin de partie rendraient immortel des la premiere carte.
+ */
+export const LIFESTEAL_DPS_CAP = 50;
+
+/**
  * Relever un allie. Un joueur a zero PV devient un FANTOME : il marche et
  * ramasse, il ne tire pas et rien ne le vise. Sa tombe reste ou il est tombe ;
  * un allie vivant qui tient ce cercle le releve. Molettes de playtest.

@@ -48,6 +48,7 @@ import {
   FLOWFIELD_HZ,
   LEVEL_RESUME_TICKS,
   LEVEL_XP_BASE,
+  LIFESTEAL_DPS_CAP,
   MAP_SIZE,
   MAX_ENTITIES,
   MAX_PLAYERS,
@@ -103,6 +104,7 @@ import { type Anchor, Projectiles } from '@shared/projectiles';
 import {
   type EventMessage,
   encodeDowned,
+  encodeSanctuary,
   encodeSnapshot,
   type Grave,
   MSG,
@@ -116,6 +118,12 @@ import {
 } from '@shared/protocol';
 import { makeRandom } from '@shared/random';
 import { CHEST_RARITY_FLOOR, EVENT_RARITY_FLOOR, RARITY } from '@shared/rarity';
+import {
+  nearSanctuary,
+  SANCTUARY_COOLDOWN_TICKS,
+  SANCTUARY_HEAL_RATIO,
+  SANCTUARY_HP_RATIO,
+} from '@shared/sanctuary';
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION, type WaveOrder } from '@shared/waves';
 import {
@@ -138,6 +146,7 @@ import {
   type BeamPulse,
   type Blast,
   type ContactPlayer,
+  type Dealt,
   type HaloPulse,
   hurtPlayer,
   markInZones,
@@ -158,7 +167,7 @@ import {
 import { Draft } from './draft';
 import { EventRun, NOIR_DRAIN_PER_SEC, placeEvent } from './evenement';
 import { Portal } from './portal';
-import { WaveDirector } from './wave-director';
+import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
 
 /**
  * Le salon ne connait pas le reseau.
@@ -213,6 +222,8 @@ export interface PlayerState extends ContactPlayer {
   shield: number;
   /** Ticks ecoules sans degat — remis a zero par tout coup recu, voir `hurtPlayer`. */
   shieldCalmTicks: number;
+  /** Degats deja infliges que le vol de vie n'a pas encore rendus (`#stealLife`). */
+  stealable: number;
   /** Plafond du bouclier (`maxShieldOf`), repose par `grantCard` a chaque carte de passif. */
   maxShield: number;
   /** Ticks restants avant qu'un nouveau contact puisse a nouveau faire mal. */
@@ -449,6 +460,10 @@ export class Room {
    * retour, que `#broadcast` diffuse. Voir `drainAbilities`.
    */
   #pendingAbilities: AbilityUsed[] = [];
+  /** Les degats des armes de chacun a ce tick, vides par `#stealLife`. */
+  readonly #dealt: Dealt = new Map();
+  /** Le monastere resoigne a partir de ce tick. */
+  #sanctuaryReadyTick = 0;
   /** Les leurres plantes, purges a chaque nouvelle pose ; `substituteDecoys` ignore les expires. */
   #decoys: Decoy[] = [];
   /** Les zones de Rempart posees, purgees a chaque nouvelle pose ; `armorOf` ignore les expirees. */
@@ -1339,6 +1354,7 @@ export class Room {
       // Bouclier ferme : seul `grantCard` (Transcendance) ouvre `maxShield`.
       shield: 0,
       shieldCalmTicks: 0,
+      stealable: 0,
       maxShield: 0,
       contactInvulnTicks: 0,
       lastFireTick: new Float64Array(WEAPONS.length).fill(Number.NEGATIVE_INFINITY),
@@ -1648,7 +1664,14 @@ export class Room {
 
     // Une vague est un GROUPE d'ordres (principal, escorte) : chacun nait dans
     // l'ordre, et la vague ne compte qu'UNE fois pour le portail.
-    const vague = this.#director.dueWave(this.#tick, xs, ys, this.#level, this.#fields[0]);
+    const vague = this.#director.dueWave(
+      this.#tick,
+      xs,
+      ys,
+      this.#level,
+      this.#fields[0],
+      soloTuning(this.#players.size, this.#level),
+    );
     for (const order of vague) {
       // ⚠️ **Lu AVANT `spawn`, et avant tout le reste** : `bossWaveId` designe
       // le boss que `due` vient eventuellement de demander.
@@ -1794,6 +1817,7 @@ export class Room {
       this.#zones,
       this.#reactions,
       this.#venins,
+      this.#dealt,
     );
     this.#haloPulses.length = 0;
     const beamIds = resolveBeams(
@@ -1804,6 +1828,7 @@ export class Room {
       this.#zones,
       this.#reactions,
       this.#venins,
+      this.#dealt,
     );
     this.#beamPulses.length = 0;
     const ondeIds = resolveOndes(
@@ -1814,6 +1839,7 @@ export class Room {
       this.#zones,
       this.#reactions,
       this.#venins,
+      this.#dealt,
     );
     if (this.#ondes.length > 0) {
       this.#ondes = this.#ondes.filter((o) => !ondeIsOver(o, this.#tick + 1));
@@ -1828,6 +1854,7 @@ export class Room {
       this.#reactions,
       this.#venins,
       this.#anchor,
+      this.#dealt,
     );
     markInZones(this.horde, this.#zones, this.#tick, this.#reactions);
     // ⚠️ **Les reactions se resolvent ICI, apres les DEUX chemins qui les
@@ -2011,6 +2038,8 @@ export class Room {
     resolveContact([...this.#players.values()], this.horde, this.#convoiField);
     this.#retaliate();
     this.#regenerate();
+    this.#stealLife();
+    this.#stepSanctuary();
     // `step` retourne plus haut pendant le gel et pendant un etalage ouvert :
     // le bouclier ne se regenere donc pas pendant une montee de niveau.
     this.#regenerateShield();
@@ -2056,7 +2085,8 @@ export class Room {
       // experience, sans quoi la rarefier reviendrait a ralentir les niveaux.
       const orbes = pickedIds.length - pieces;
       if (orbes > 0) {
-        this.#gainXp(orbes * XP_PER_ORB);
+        const valeur = soloTuning(this.#players.size, this.#level) ? SOLO_ORB_XP : 1;
+        this.#gainXp(orbes * XP_PER_ORB * valeur);
       }
     }
 
@@ -2157,6 +2187,13 @@ export class Room {
       const downed = encodeDowned(graves);
       this.#metrics.bytesSent += downed.byteLength;
       out.push(downed);
+    }
+    // Au tick du soin, puis chaque seconde : `SANCTUARY_COOLDOWN_TICKS` en est un multiple.
+    const repos = this.#sanctuaryReadyTick - this.#tick;
+    if (repos > 0 && repos % TICK_HZ === 0) {
+      const sanctuary = encodeSanctuary(this.#sanctuaryReadyTick);
+      this.#metrics.bytesSent += sanctuary.byteLength;
+      out.push(sanctuary);
     }
   }
 
@@ -2341,6 +2378,8 @@ export class Room {
    * l'echelle et un client a PV bruts ne derivent pas. La regle vit dans
    * `monsterHp` (`shared/paliers.ts`).
    *
+   * Seul, la pietaille legere tient en plus `SOLO_LIGHT_HP` fois plus.
+   *
    * ⚠️ **LE BOSS NE PASSE PAS PAR ICI** : `step` ecrit sa reserve par `bossHp`,
    * qui contient deja `monsterHp`.
    *
@@ -2349,8 +2388,10 @@ export class Room {
    */
   #scaleMonsterHp(depuis: number): void {
     const niveau = this.#level;
+    const solo = soloTuning(this.#players.size, niveau);
     for (let i = depuis; i < this.horde.count; i++) {
-      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau);
+      const renfort = solo && isLight(this.horde.archetype[i] ?? 0) ? SOLO_LIGHT_HP : 1;
+      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau) * renfort;
     }
   }
 
@@ -3219,6 +3260,44 @@ export class Room {
         p.maxHp,
         p.hp + (p.loadout.bonus('regen') + p.accountBonuses.regen) / TICK_HZ,
       );
+    }
+  }
+
+  /**
+   * Le vol de vie : une part des degats de ses armes revient au joueur. Les
+   * degats comptes sont plafonnes (`LIFESTEAL_DPS_CAP`), et l'excedent d'un gros
+   * coup s'ecoule sur la seconde qui suit : une arme lente rend autant qu'une
+   * rapide. Reactions, zones et poison ne comptent pas.
+   */
+  #stealLife(): void {
+    for (const p of this.#players.values()) {
+      const vol = p.loadout.bonus('lifesteal');
+      if (p.hp <= 0 || vol <= 0) {
+        p.stealable = 0;
+        continue;
+      }
+      p.stealable = Math.min(LIFESTEAL_DPS_CAP, p.stealable + (this.#dealt.get(p.id) ?? 0));
+      const part = Math.min(p.stealable, LIFESTEAL_DPS_CAP / TICK_HZ);
+      p.stealable -= part;
+      p.hp = Math.min(p.maxHp, p.hp + part * vol);
+    }
+    this.#dealt.clear();
+  }
+
+  /** Le monastere soigne tous ceux de son cercle des que l'un d'eux en a besoin. */
+  #stepSanctuary(): void {
+    // ponytail: ticks bruts, donc le repos court aussi pendant un etalage.
+    if (this.#tick < this.#sanctuaryReadyTick) {
+      return;
+    }
+    const la = [...this.#players.values()].filter(
+      (p) => p.hp > 0 && !p.absent && nearSanctuary(p.x, p.y),
+    );
+    if (la.some((p) => p.hp <= p.maxHp * SANCTUARY_HP_RATIO)) {
+      for (const p of la) {
+        p.hp = Math.min(p.maxHp, p.hp + p.maxHp * SANCTUARY_HEAL_RATIO);
+      }
+      this.#sanctuaryReadyTick = this.#tick + SANCTUARY_COOLDOWN_TICKS;
     }
   }
 

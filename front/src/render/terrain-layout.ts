@@ -1,3 +1,4 @@
+import { SANCTUARY } from '@shared/sanctuary';
 import { DECO, MAX_HEIGHT, TERRAIN, type WorldMap } from '@shared/worldmap';
 
 /**
@@ -58,6 +59,7 @@ export const PROPS = {
   chateau: ['Factions/Knights/Buildings/Castle/Castle_Destroyed.png', 320, 254],
   tour: ['Factions/Knights/Buildings/Tower/Tower_Destroyed.png', 128, 230],
   maison: ['Factions/Knights/Buildings/House/House_Destroyed.png', 128, 166],
+  monastere: ['Buildings/Blue%20Buildings/Monastery.png', 192, 306],
   mouton: ['Terrain/Resources/Meat/Sheep/Sheep_Grass.png', 128, 84],
   canard: ['Terrain/Decorations/Rubber%20Duck/Rubber%20duck.png', 32, 28],
   d01: ['Deco/01.png', 64, 43],
@@ -299,6 +301,7 @@ export function layoutOf(world: WorldMap): Layout {
   }
 
   function placeProps(): void {
+    add('monastere', SANCTUARY.x, SANCTUARY.y - 6);
     for (const p of world.places) {
       const x = p.x * CELL;
       const y = (p.y + p.depth) * CELL - 6;

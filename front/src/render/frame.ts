@@ -124,6 +124,8 @@ export interface FrameClient {
   readonly event?: EventView | null;
   /** Les joueurs a terre et leur tombe — voir `GameClient.downed`. */
   readonly downed?: ReadonlyMap<number, Grave>;
+  /** Le tick ou le monastere resservira — voir `GameClient.sanctuaryReadyTick`. */
+  readonly sanctuaryReadyTick?: number;
   /** Le niveau de l'equipe : ce qui le fait monter se voit sur chaque joueur. */
   readonly level?: number;
   /** Le vote d'extraction est ouvert — voir `GameClient.portalOpen`. */
@@ -298,6 +300,7 @@ export function composeFrame(
       projectiles: client.projectiles,
       players: state.players,
       ...(client.downed ? { downed: client.downed } : {}),
+      sanctuaryReadyTick: client.sanctuaryReadyTick ?? 0,
       localId: state.localId,
       level: client.level ?? 0,
       horde: client.horde,
