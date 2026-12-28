@@ -581,10 +581,11 @@ export class EffectsRenderer {
     }
     for (const o of f.ondes) {
       // Un anneau suivant attend son tour : il n'est pas encore ne.
-      if (nowMs >= o.bornMs && visible(o.x, o.y, view, 260 + o.maxRadius)) {
+      const at = f.players.find((p) => p.id === o.by) ?? o;
+      if (nowMs >= o.bornMs && visible(at.x, at.y, view, 260 + o.maxRadius)) {
         const run = (o.speed * Math.max(0, nowMs - o.bornMs)) / 1000;
         const r = o.speed > 0 ? Math.min(o.maxRadius, run) : o.maxRadius;
-        wave(pen, o.x, o.y, r, o.maxRadius, age(o.bornMs));
+        wave(pen, at.x, at.y, r, o.maxRadius, age(o.bornMs));
       }
     }
     for (const s of f.frappes) {

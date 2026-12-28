@@ -68,8 +68,10 @@ import {
   frappeTargets,
   ONDE_ECHO_TICKS,
   type Onde,
-  ondeBand,
+  ondeIsAlive,
   ondeIsOver,
+  ondeRadiusAt,
+  ondeStrikes,
 } from '@shared/onde-frappe';
 import { PlayerHistory } from '@shared/player-history';
 import { type Anchor, distanceToSegmentSquared, Projectiles } from '@shared/projectiles';
@@ -109,11 +111,11 @@ import {
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION } from '@shared/waves';
 import {
+  anchorOf,
   BASE_WEAPON_ID,
   beamAims,
   beamRange,
   type Guard,
-  guardCenter,
   guardIsAlive,
   guardPulsesAt,
   WEAPONS,
@@ -3766,7 +3768,7 @@ export class GameClient {
       // pulsation n'est plus un grand disque, c'est la brulure sur chaque
       // ennemi touche — petit flash, chiffre, marque du plus proche, la meme
       // geometrie que `resolveHalos`.
-      const c = guardCenter(guard, this.#anchor);
+      const c = anchorOf(guard, this.#anchor);
       const cx = c.x;
       const cy = c.y;
       const r2 = guard.radius * guard.radius;
@@ -3835,7 +3837,7 @@ export class GameClient {
   readonly frappes: FrappeTrace[] = [];
 
   /**
-   * Fait avancer chaque onde d'une bande, miroir cosmetique de la resolution
+   * Fait avancer chaque onde autour de son tireur, miroir cosmetique de la resolution
    * serveur : flash (SANS secousse — une onde est une nappe, pas une
    * explosion) et chiffre pour chaque ennemi franchi, marque du plus proche
    * (une reaction par source). Oublie les ondes eteintes, en place.
@@ -3843,21 +3845,22 @@ export class GameClient {
   #sweepOndes(tick: number, nowMs: number): void {
     let kept = 0;
     for (const onde of this.ondes) {
-      const band = ondeBand(onde, tick);
       if (ondeIsOver(onde, tick)) {
         continue;
       }
       this.ondes[kept++] = onde;
-      if (band === null) {
+      if (!ondeIsAlive(onde, tick)) {
         continue;
       }
+      const centre = anchorOf(onde, this.#anchor);
+      const radius = ondeRadiusAt(onde, tick);
       let nearest = -1;
       let nearestD = Number.POSITIVE_INFINITY;
       for (let i = 0; i < this.horde.count; i++) {
         const ex = this.horde.x[i] ?? 0;
         const ey = this.horde.y[i] ?? 0;
-        const d = Math.hypot(ex - onde.x, ey - onde.y);
-        if (d <= band.inner || d > band.outer) {
+        const d = Math.hypot(ex - centre.x, ey - centre.y);
+        if (!ondeStrikes(onde, radius, d, this.horde.entityIdAt(i))) {
           continue;
         }
         this.hitFlashes.spawn(ex, ey, onde.tint, 0, onde.damage, nowMs, false);
@@ -3995,7 +3998,7 @@ export class GameClient {
     nowMs: number,
   ): void {
     // La MEME fonction que `Room#fireOne` (`shared/firing.ts`), passifs
-    // globaux (Volee, Ampleur) compris.
+    // globaux (Nuee, Demesure) compris.
     const weapon = armedWeapon(loadout, weaponId);
     const bonus = this.#bonusesOf(playerId);
     const cooldown = fireCooldown(loadout, weaponId, bonus.fireRate);
@@ -4130,6 +4133,7 @@ export class GameClient {
           speed: weapon.projectileSpeed,
           maxRadius: weapon.blastRadius,
           damage,
+          struck: new Set(),
           element: weapon.element,
           by: playerId,
           venom: weapon.venom,

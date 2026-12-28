@@ -984,9 +984,9 @@ const WEAPON_DEFS: readonly (Omit<
     // qu'un allie n'ait besoin de suivre.
     //
     // ⚠️ **Une ONDE** (`kind: 'onde'`, `shared/onde-frappe.ts`). Un anneau de
-    // chaux part du joueur a `projectileSpeed` jusqu'a `blastRadius` (que ZONE
-    // agrandit) et frappe une fois chaque ennemi qu'il franchit. SALVO ajoute
-    // un anneau qui suit le premier (`ONDE_ECHO_TICKS`).
+    // chaux part du joueur, le suit, et grandit a `projectileSpeed` jusqu'a
+    // `blastRadius` (que ZONE agrandit) ; il frappe une fois chaque ennemi qu'il
+    // rattrape. SALVO ajoute un anneau qui suit le premier (`ONDE_ECHO_TICKS`).
     name: 'Cloche d’albâtre',
     perks: [UPGRADE.ZONE, UPGRADE.SALVO],
     kind: 'onde',
@@ -1004,18 +1004,20 @@ const WEAPON_DEFS: readonly (Omit<
     cooldownTicks: 44,
     damage: 15,
     projectileSpeed: 460,
-    // Inerte : l'onde vit jusqu'a son rayon max (220 / 460 s, ~15 ticks).
+    // Inerte : l'onde vit jusqu'a son rayon max (170 / 460 s, ~11 ticks).
     // Renseigne a cette valeur pour que les regles du catalogue lisent vrai.
-    projectileLifeTicks: 15,
+    projectileLifeTicks: 11,
     projectileCount: 1,
     spreadRadians: 0.05,
     element: ELEMENT.CHAUX,
-    /** Le rayon ou l'onde s'eteint. */
-    blastRadius: 220,
+    // Le rayon ou l'onde s'eteint. ⚠️ **Plus large que les autres auras, pas
+    // davantage** : elle frappe tout autour sans viser, et suit le joueur. A 220,
+    // elle suffisait seule a survivre en marchant.
+    blastRadius: 170,
   },
   {
     // ⚠️ **L'INVOCATION reutilise le halo.** Une invocation est une
-    // pulsation de halo dont le centre est `guardCenter` : `resolveHalos` les
+    // pulsation de halo dont le centre est `anchorOf` : `resolveHalos` les
     // resout toutes les deux — voir `Guard` et `guardPulsesAt`.
     //
     // ⚠️ **Rien ne transite** : comme un tir, elle est entierement determinee
@@ -1028,7 +1030,7 @@ const WEAPON_DEFS: readonly (Omit<
     // toute la horde divergerait. Elle protege en TUANT ce qui approche.
     //
     // ⚠️ **L'homoncule ACCOMPAGNE son invocateur** : ses pulsations partent de
-    // la position COURANTE du joueur (`guardCenter`), et sa vie est un
+    // la position COURANTE du joueur (`anchorOf`), et sa vie est un
     // multiple de `GUARD_PULSE_TICKS`, si bien que l'aura ne s'interrompt
     // jamais.
     name: 'Homoncule en bocal',
@@ -1293,7 +1295,7 @@ export const GUARD_PULSE_TICKS = 12;
 
 /**
  * Une invocation : un corps qui frappe autour de lui jusqu'a s'eteindre. Il
- * suit son invocateur (`guardCenter`) ; `x`/`y` ne servent que si celui-ci a
+ * suit son invocateur (`anchorOf`) ; `x`/`y` ne servent que si celui-ci a
  * quitte le salon.
  *
  * ⚠️ **Elle vit dans `shared/` parce que les DEUX cotes la derivent** : le
@@ -1320,11 +1322,11 @@ export interface Guard {
  * point de pose s'il n'est plus la. Meme fonction
  * des deux cotes ; `anchor` est la meme que celle des projectiles.
  */
-export function guardCenter(
-  guard: Guard,
+export function anchorOf(
+  posed: { readonly x: number; readonly y: number; readonly by: number },
   anchor?: (by: number) => { readonly x: number; readonly y: number } | undefined,
 ): { readonly x: number; readonly y: number } {
-  return anchor?.(guard.by) ?? guard;
+  return anchor?.(posed.by) ?? posed;
 }
 
 /** Cette invocation tient-elle encore au tick `tick` ? */
@@ -1554,8 +1556,8 @@ export function upgradedWeapon(weapon: Weapon, upgrades: (upgrade: number) => nu
     blastRadius: effectRadius(weapon, 1 + zone) + DETONATION_RADIUS * detonation * zoneScale,
     pierce: weapon.pierce + PIERCE_PER_UPGRADE * pierce,
     projectileLifeTicks: lifeTicks,
-    // ⚠️ **Sans rayon a agrandir, la zone grossit le PROJECTILE** : Ampleur
-    // s'adresse a toutes les armes, et serait inerte sur la moitie d'entre elles.
+    // ⚠️ **Sans rayon a agrandir, la zone grossit le PROJECTILE** : Demesure
+    // s'adresse a toutes les armes visees, et serait inerte sur la moitie d'entre elles.
     projectileScale:
       weapon.projectileScale *
       (1 + CALIBRE_PER_UPGRADE * calibre) *
@@ -1568,6 +1570,18 @@ export function upgradedWeapon(weapon: Weapon, upgrades: (upgrade: number) => nu
     growth: (weapon.growth ?? 0) + (GROWTH_PER_UPGRADE * growth * TICK_HZ) / lifeTicks,
     chain: (weapon.chain ?? 0) + CHAIN_PER_UPGRADE * chain,
   };
+}
+
+/**
+ * Cette arme se vise-t-elle ? Sinon elle agit autour du joueur, ou qu'il regarde :
+ * halo, invocation, onde, lames en orbite, mine posee a ses pieds.
+ */
+export function isAimed(weapon: Weapon): boolean {
+  return (
+    weapon.kind === 'faisceau' ||
+    weapon.kind === 'frappe' ||
+    (weapon.kind === 'tir' && weapon.motion !== 'orbite' && weapon.projectileSpeed > 0)
+  );
 }
 
 /** Ecart entre deux rayons voisins d'un faisceau multiple, en radians. */

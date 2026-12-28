@@ -32,8 +32,8 @@ export const PASSIVE_KINDS = [
   'zone',
   'echo',
   'colossus',
-  // Crans d'un aspect d'arme ajoutes a TOUTES les armes (`weaponUpgrades`).
-  'range',
+  // Avec `salvo` et `zone` : des crans d'aspect ajoutes aux armes qu'on VISE, et
+  // a elles seules (`weaponUpgrades`).
   'venom',
   'bounce',
   // Serveur seul : la resistance (`armorOf`) et la riposte (`Room#retaliate`).
@@ -176,7 +176,11 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     kind: 'regen',
     magnitude: 0.6,
   },
-  // ---- Quatre passifs qui s'empilent SANS PLAFOND --------------------------
+  // ---- Le critique, qui s'empile SANS PLAFOND -------------------------------
+  // ⚠️ **Aucune carte ordinaire ne donne de projectile, de zone ni de portee a
+  // toutes les armes** (demande de Leo, 28/12/2026) : ce sont des aspects
+  // d'arme (`Weapon.perks`). Une seule carte grossissait sinon toutes les auras
+  // du joueur a la fois.
   {
     // Chance de critique ajoutee par carte, en fraction (0,04 = +4 points).
     // Lue par `critOf` (shared/firing.ts) a l'apparition du projectile, des
@@ -193,21 +197,6 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     label: 'Férocité',
     kind: 'critDamage',
     magnitude: 0.3,
-  },
-  {
-    // Crans de `UPGRADE.SALVO` ajoutes par carte a tout ce qui se compte :
-    // projectiles, eclairs, rayons, anneaux (`weaponUpgrades`, shared/firing.ts).
-    name: 'volee',
-    label: 'Volée',
-    kind: 'salvo',
-    magnitude: 1,
-  },
-  {
-    // Crans de `UPGRADE.ZONE` ajoutes par carte a TOUTES les armes.
-    name: 'ampleur',
-    label: 'Ampleur',
-    kind: 'zone',
-    magnitude: 1,
   },
   // ---- Les passifs de PALIER, trois par palier reserve ---------------------
   // Chacun ne sort que sur un emplacement de SON palier — chaque palier a son
@@ -304,14 +293,7 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     magnitude: 30,
   },
   {
-    // Crans de `UPGRADE.RANGE` ajoutes par carte a toutes les armes.
-    name: 'allonge',
-    label: 'Allonge',
-    kind: 'range',
-    magnitude: 1,
-  },
-  {
-    // Un cran de venin a TOUTES les armes, celles sans projectile comprises.
+    // Un cran de venin a toutes les armes qu'on vise.
     name: 'pestilence',
     label: 'Pestilence',
     kind: 'venom',
@@ -336,7 +318,7 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     tier: 'epique',
   },
   {
-    // Molettes de playtest : quatre crans d'Ampleur contre de la vitesse.
+    // Molettes de playtest : quatre crans de zone aux armes visees contre de la vitesse.
     name: 'demesure',
     label: 'Démesure',
     kind: 'zone',
@@ -345,8 +327,8 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     malus: { kind: 'speed', magnitude: 40 },
   },
   {
-    // Molettes de playtest : trois crans de Volee contre des degats. Le malus
-    // a un plancher (`MIN_DAMAGE_FACTOR`).
+    // Molettes de playtest : trois crans de salve aux armes visees contre
+    // des degats. Le malus a un plancher (`MIN_DAMAGE_FACTOR`).
     name: 'nuee',
     label: 'Nuée',
     kind: 'salvo',

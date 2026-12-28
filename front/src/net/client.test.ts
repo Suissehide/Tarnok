@@ -3242,10 +3242,10 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     expect(client.loadoutOf(2).upgradesOf(GRENADE, 1)).toBe(0);
   });
 
-  it('etape 10 : Volee elargit la salve affichee exactement comme celle du serveur', () => {
-    const VOLEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
+  it('la Nuee elargit la salve affichee exactement comme celle du serveur', () => {
+    const NUEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
     const { client, socket } = setup(1);
-    grant(socket, { nature: CARD.PASSIVE, refId: VOLEE }, [
+    grant(socket, { nature: CARD.PASSIVE, refId: NUEE }, [
       { playerId: 1, cardIndex: 0, outcome: OUTCOME.WON },
     ]);
     const spy = vi.spyOn(client.projectiles, 'fireSalvoDirected');
@@ -3263,7 +3263,9 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     ]);
     const base = weaponOf(BASE_WEAPON_ID);
     const tir = spy.mock.calls.find((c) => c[0].id === BASE_WEAPON_ID);
-    expect(tir?.[7]).toBe(base.projectileCount + stackGain(base));
+    expect(tir?.[7]).toBe(
+      base.projectileCount + (PASSIVES[NUEE]?.magnitude ?? 0) * stackGain(base),
+    );
   });
 
   it('etape 10 : Colosse voyage avec le projectile affiche, comme au salon', () => {
@@ -4974,7 +4976,7 @@ describe('GameClient — le miroir de l onde et de la frappe (etape 12)', () => 
       marquee ||= client.horde.markAt(0, client.hordeTick - 1) === arme.element;
     }
     expect(semee).toBe(true);
-    // Une onde de 220 px balaie l'ennemi a ~100 px : un flash, pas un par tick.
+    // L'onde balaie l'ennemi a ~100 px : un flash, pas un par tick.
     expect(flashs).toHaveLength(1);
     expect(flashs[0]?.shakes).toBe(0);
     if (arme.element !== ELEMENT.NEUTRE) {
@@ -4982,6 +4984,23 @@ describe('GameClient — le miroir de l onde et de la frappe (etape 12)', () => 
     }
     // Eteinte en fin de course : la liste se purge.
     expect(client.ondes).toHaveLength(0);
+  });
+
+  it('l onde suit son tireur : elle rattrape un ennemi hors de portee du point de tir', () => {
+    const { blastRadius, cooldownTicks } = weaponOf(CANON_A_CHAUX);
+    const coups = (pas: number): number => {
+      const { tireur, avancer } = armerAllie(CANON_A_CHAUX, blastRadius + 40);
+      let n = 0;
+      // Moins d'une recharge : une seule onde.
+      for (let i = 0; i < cooldownTicks - 2; i++) {
+        n += avancer().length;
+        // Assez pour l'approcher pendant la vie de l'onde, sans le depasser.
+        tireur.x += i < 11 ? pas : 0;
+      }
+      return n;
+    };
+    expect(coups(0)).toBe(0);
+    expect(coups(10)).toBe(1);
   });
 
   it('seme les impacts d une frappe a portee, et ne frappe qu a l echeance, AVEC secousse', () => {

@@ -48,6 +48,7 @@ import {
 } from '@shared/constants';
 import { ELEMENT, elementOf } from '@shared/elements';
 import { dropsCoin, dropsOrb, entityIdOf, Horde, leavesDrop } from '@shared/horde';
+import type { Onde } from '@shared/onde-frappe';
 import { Projectiles } from '@shared/projectiles';
 import { packElementPair, packZoneKind, zoneReaction } from '@shared/protocol';
 import { REACTION, REACTION_DEFS, zoneBurnPerTick, zoneRadius } from '@shared/reactions';
@@ -4758,7 +4759,7 @@ describe('resolveBeams — le trait fauche la ligne', () => {
  */
 describe('resolveOndes — l anneau frappe sa bande, une fois', () => {
   /** 300 px/s a 30 Hz : 10 px par tick, eteinte a 100 px (au tick 10). */
-  const ONDE = {
+  const onde = (over: Partial<Onde> = {}): Onde => ({
     x: 0,
     y: 0,
     bornTick: 0,
@@ -4767,15 +4768,18 @@ describe('resolveOndes — l anneau frappe sa bande, une fois', () => {
     damage: 1000,
     element: ELEMENT.CHAUX,
     by: 3,
-  };
+    struck: new Set(),
+    ...over,
+  });
 
   /** Toute la vie de l'onde, et quelques ticks de plus pour voir qu'elle se tait. */
   function deroule(horde: Horde, reactions?: Reactions): number[] {
     const orbs = new OrbField(16);
     const zones = new ZoneField();
+    const ondes = [onde()];
     let morts: number[] = [];
     for (let t = 0; t <= 15; t++) {
-      morts = morts.concat(resolveOndes([ONDE], horde, orbs, t, zones, reactions));
+      morts = morts.concat(resolveOndes(ondes, horde, orbs, t, zones, reactions));
     }
     return morts;
   }
@@ -4790,30 +4794,30 @@ describe('resolveOndes — l anneau frappe sa bande, une fois', () => {
   });
 
   it('ne frappe pas DEUX FOIS un ennemi immobile', () => {
-    // Bandes jointives sans recouvrement : un ennemi pose PILE sur une borne
-    // (20 px, le rayon du tick 2) n'est frappe qu'a ce tick-la.
     const horde = new Horde(16);
     addOne(horde, 1, 20, 0);
     addOne(horde, 2, 47, 0);
     horde.hp[0] = 5000;
     horde.hp[1] = 5000;
     const orbs = new OrbField(16);
+    const ondes = [onde({ damage: 1 })];
     for (let t = 0; t <= 15; t++) {
-      resolveOndes([{ ...ONDE, damage: 1 }], horde, orbs, t, new ZoneField());
+      resolveOndes(ondes, horde, orbs, t, new ZoneField());
     }
     expect(horde.hp[0]).toBe(4999);
     expect(horde.hp[1]).toBe(4999);
   });
 
-  it('ne frappe que la bande du tick, et la tient a sa naissance', () => {
+  it('ne frappe que ce que son rayon atteint a ce tick, des sa naissance', () => {
     const horde = new Horde(16);
     const centre = addOne(horde, 1, 0, 0);
     const a35 = addOne(horde, 2, 35, 0);
-    // Tick 0 : bande [0, 0] — l'ennemi pile sur le tireur, rien d'autre.
-    expect(resolveOndes([ONDE], horde, new OrbField(16), 0, new ZoneField())).toEqual([centre]);
-    // Tick 3 : (20, 30] — 35 px n'y est pas encore.
-    expect(resolveOndes([ONDE], horde, new OrbField(16), 3, new ZoneField())).toEqual([]);
-    expect(resolveOndes([ONDE], horde, new OrbField(16), 4, new ZoneField())).toEqual([a35]);
+    const ondes = [onde()];
+    // Tick 0 : rayon nul — l'ennemi pile sur le tireur, rien d'autre.
+    expect(resolveOndes(ondes, horde, new OrbField(16), 0, new ZoneField())).toEqual([centre]);
+    // Tick 3 : 30 px — 35 px n'y est pas encore.
+    expect(resolveOndes(ondes, horde, new OrbField(16), 3, new ZoneField())).toEqual([]);
+    expect(resolveOndes(ondes, horde, new OrbField(16), 4, new ZoneField())).toEqual([a35]);
   });
 
   it('ne marque QUE le plus proche des ennemis touches a ce tick', () => {
@@ -4821,10 +4825,48 @@ describe('resolveOndes — l anneau frappe sa bande, une fois', () => {
     addOne(horde, 1, 36, 0);
     addOne(horde, 2, 0, -38);
     const reactions = new Reactions();
-    resolveOndes([{ ...ONDE, damage: 0 }], horde, new OrbField(16), 4, new ZoneField(), reactions);
+    resolveOndes([onde({ damage: 0 })], horde, new OrbField(16), 4, new ZoneField(), reactions);
     const marques = [0, 1].filter((i) => horde.markAt(i, 4) !== ELEMENT.NEUTRE);
     expect(marques).toHaveLength(1);
     expect(horde.x[marques[0] ?? 0]).toBe(36);
+  });
+
+  /** Une onde dont le tireur court a `vx` px par tick, cible increvable a `x` ; rend les coups recus. */
+  function coupsEnCourant(vx: number, x: number): number {
+    const horde = new Horde(16);
+    addOne(horde, 1, x, 0);
+    horde.hp[0] = 5000;
+    const ondes = [onde({ damage: 1 })];
+    for (let t = 0; t <= 15; t++) {
+      const tireur = { x: vx * t, y: 0 };
+      const zones = new ZoneField();
+      resolveOndes(
+        ondes,
+        horde,
+        new OrbField(16),
+        t,
+        zones,
+        undefined,
+        undefined,
+        undefined,
+        () => tireur,
+      );
+    }
+    return 5000 - (horde.hp[0] ?? 0);
+  }
+
+  it('suit son tireur : elle touche ce dont il s approche, plus ce qu il a quitte', () => {
+    // Hors des 100 px du point de tir ; a portee du tireur qui avance.
+    expect(coupsEnCourant(0, 150)).toBe(0);
+    expect(coupsEnCourant(8, 150)).toBe(1);
+    expect(coupsEnCourant(0, -90)).toBe(1);
+    expect(coupsEnCourant(8, -90)).toBe(0);
+  });
+
+  it('en mouvement, frappe UNE fois : ni double coup, ni ennemi saute', () => {
+    for (let x = -18; x <= 120; x += 3) {
+      expect(coupsEnCourant(8, x), `cible a ${x}`).toBe(1);
+    }
   });
 
   it('laisse une orbe sur chaque mort', () => {
@@ -4832,8 +4874,9 @@ describe('resolveOndes — l anneau frappe sa bande, une fois', () => {
     addOne(horde, 1, 10, 0);
     addOne(horde, 2, 60, 0);
     const orbs = new OrbField(16);
+    const ondes = [onde()];
     for (let t = 0; t <= 15; t++) {
-      resolveOndes([ONDE], horde, orbs, t, new ZoneField());
+      resolveOndes(ondes, horde, orbs, t, new ZoneField());
     }
     expect(orbs.count).toBe(2);
   });

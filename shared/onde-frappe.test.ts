@@ -9,7 +9,6 @@ import {
   frappeIsDue,
   frappeTargets,
   type Onde,
-  ondeBand,
   ondeIsAlive,
   ondeRadiusAt,
   ondeStrikes,
@@ -45,6 +44,7 @@ describe('Onde — un anneau qui s agrandit', () => {
     damage: 10,
     element: 0,
     by: 1,
+    struck: new Set(),
   };
 
   it('grandit a sa vitesse depuis zero, puis plafonne au rayon max', () => {
@@ -56,26 +56,14 @@ describe('Onde — un anneau qui s agrandit', () => {
     expect(ondeRadiusAt(ONDE, 500)).toBe(100);
   });
 
-  it('frappe chaque distance UNE fois sur toute sa vie, sans ensemble a tenir', () => {
-    for (const d of [0, 1, 29.9, 30, 30.1, 60, 99, 100]) {
-      let coups = 0;
-      for (let tick = 95; tick < 120; tick++) {
-        if (ondeStrikes(ONDE, tick, d)) {
-          coups++;
-        }
-      }
-      expect(coups, `distance ${d}`).toBe(1);
-    }
-    // Au-dela du rayon max : jamais.
-    for (let tick = 95; tick < 120; tick++) {
-      expect(ondeStrikes(ONDE, tick, 100.5)).toBe(false);
-    }
-  });
-
-  it('balaie la bande (precedent, courant] : la borne haute frappe, la basse non', () => {
-    expect(ondeBand(ONDE, 102)).toEqual({ inner: 30, outer: 60 });
-    expect(ondeStrikes(ONDE, 102, 60)).toBe(true);
-    expect(ondeStrikes(ONDE, 102, 30)).toBe(false);
+  it('frappe ce qu elle a rattrape, UNE fois par ennemi, meme si la distance change', () => {
+    const onde = { ...ONDE, struck: new Set<number>() };
+    expect(ondeStrikes(onde, 30, 30.1, 7)).toBe(false);
+    expect(ondeStrikes(onde, 60, 60, 7)).toBe(true);
+    // Il s'eloigne avec le bord de l'anneau : deja frappe.
+    expect(ondeStrikes(onde, 90, 80, 7)).toBe(false);
+    // Il est rentre d'un coup derriere le bord : pas encore frappe.
+    expect(ondeStrikes(onde, 90, 20, 8)).toBe(true);
   });
 
   it('vit de sa naissance au tick ou elle atteint son rayon max, compris', () => {
@@ -87,7 +75,8 @@ describe('Onde — un anneau qui s agrandit', () => {
 
   it('ne vit pas eternellement a vitesse nulle', () => {
     const plate = { ...ONDE, speed: 0 };
-    expect(ondeStrikes(plate, 100, 50)).toBe(true);
+    expect(ondeRadiusAt(plate, 100)).toBe(100);
+    expect(ondeIsAlive(plate, 100)).toBe(true);
     expect(ondeIsAlive(plate, 101)).toBe(false);
   });
 });
