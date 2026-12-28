@@ -443,6 +443,7 @@ describe('composeFrame — chaque calque recoit son appel', () => {
       NOW,
       client.event,
       state.players,
+      client.hordeTick,
     ]);
   });
 

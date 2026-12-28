@@ -1,10 +1,11 @@
 import {
   archetypeOf,
+  chestOpenTicks,
   GUARD_BODY,
   GUARD_HOMING_RANGE,
   GUARD_RING_RADIUS,
   leapFactor,
-  PORTEUR_FLEE_RADIUS,
+  PROIE_FLEE_RADIUS,
   SHOOTER_RANGE,
   THIEF_FLEE_SPEED,
 } from './archetypes';
@@ -235,7 +236,7 @@ export class Horde {
   readonly fleeing: Uint8Array;
   /**
    * `1` si l'entite ne doit pas avancer : a portee de contact (de tir pour le
-   * tireur), porteur qui attend, boss qui charge. DERIVE dans `retarget`, a
+   * tireur), proie qui attend, porteur coffre ouvert, boss qui charge. DERIVE dans `retarget`, a
    * partir des positions de joueurs retardees : voir sa doc pour pourquoi
    * l'arret est identique des deux cotes.
    *
@@ -696,14 +697,14 @@ export class Horde {
     this.aimY = [...playerY];
     const contactR2 = CONTACT_RADIUS * CONTACT_RADIUS;
     const shooterR2 = SHOOTER_RANGE * SHOOTER_RANGE;
-    const porteurR2 = PORTEUR_FLEE_RADIUS * PORTEUR_FLEE_RADIUS;
+    const proieR2 = PROIE_FLEE_RADIUS * PROIE_FLEE_RADIUS;
     for (let i = 0; i < this.#count; i++) {
       const ex = this.x[i] ?? 0;
       const ey = this.y[i] ?? 0;
       const behavior = archetypeOf(this.archetype[i] ?? 0).behavior;
-      // Le porteur et la proie FUIENT : c'est le joueur proche qui les menace,
-      // falaise ou non, pas celui qu'ils rejoindraient a pied.
-      const chasse = !isFuyard(behavior);
+      // La proie FUIT : c'est le joueur proche qui la menace, falaise ou non,
+      // pas celui qu'elle rejoindrait a pied.
+      const chasse = behavior !== 'proie';
       let best = 0;
       let bestDist = Number.POSITIVE_INFINITY;
       let bestWay = Number.POSITIVE_INFINITY;
@@ -723,12 +724,11 @@ export class Horde {
         }
       }
       this.targetField[i] = best;
-      // Le porteur fuit le joueur le plus proche sous `PORTEUR_FLEE_RADIUS`,
-      // sans etre collant comme le voleur. Hors du rayon il ATTEND (`stopped`) :
-      // sinon il avancerait jusqu'au bord du rayon puis reculerait, en oscillant.
-      // La proie de la chasse (etape 16) partage cette regle.
+      // La proie fuit le joueur le plus proche sous `PROIE_FLEE_RADIUS`, sans
+      // etre collante comme le voleur. Hors du rayon elle ATTEND (`stopped`) :
+      // sinon elle avancerait jusqu'au bord du rayon puis reculerait, en oscillant.
       if (!chasse) {
-        this.fleeing[i] = bestDist <= porteurR2 ? 1 : 0;
+        this.fleeing[i] = bestDist <= proieR2 ? 1 : 0;
         this.stopped[i] = this.fleeing[i] === 1 ? 0 : 1;
         continue;
       }
@@ -1119,7 +1119,7 @@ export class Horde {
     return (
       this.entityIdAt(i) % 2 === 1 &&
       this.fleeing[i] === 0 &&
-      !isFuyard(archetypeOf(this.archetype[i] ?? 0).behavior)
+      archetypeOf(this.archetype[i] ?? 0).behavior !== 'proie'
     );
   }
 
@@ -1196,6 +1196,11 @@ export class Horde {
    */
   #advanceByVelocity(from: number, to: number, dt: number, tick: number): void {
     for (let i = from; i < to; i++) {
+      const arch = archetypeOf(this.archetype[i] ?? 0);
+      // Coffre ouvert, le porteur est plante. Relache par le `retarget` suivant.
+      if (arch.behavior === 'porteur' && chestOpenTicks(tick) >= 0) {
+        this.stopped[i] = 1;
+      }
       // Une entite arretee n'avance pas, quelle que soit sa vitesse tenue.
       if (this.stopped[i]) {
         continue;
@@ -1206,7 +1211,6 @@ export class Horde {
       // qu'au recalcul, alors qu'entrer dans une zone doit se voir au tick meme.
       // A facteur `1`, la multiplication est exacte. Le bondisseur avance par
       // bonds (`leapFactor`), autre facteur du pas derive du tick et de l'identite.
-      const arch = archetypeOf(this.archetype[i] ?? 0);
       if (
         arch.behavior === 'gardien' &&
         this.#guardStep(i, arch.speed * dt * (this.#slow[i] ?? 1))
@@ -1214,14 +1218,10 @@ export class Horde {
         continue;
       }
       const bond = arch.behavior === 'bond' ? leapFactor(this.entityIdAt(i), tick) : 1;
-      // En fuite, le voleur remonte le flowfield a `THIEF_FLEE_SPEED` ; le
-      // porteur et la proie a leur vitesse propre, qui est deja leur vitesse de fuite.
+      // En fuite, le voleur remonte le flowfield a `THIEF_FLEE_SPEED` ; la
+      // proie a sa vitesse propre, qui est deja sa vitesse de fuite.
       const fuite =
-        this.fleeing[i] === 1
-          ? arch.behavior === 'porteur' || arch.behavior === 'proie'
-            ? -1
-            : -THIEF_FLEE_SPEED
-          : 1;
+        this.fleeing[i] === 1 ? (arch.behavior === 'proie' ? -1 : -THIEF_FLEE_SPEED) : 1;
       const slow = (this.#slow[i] ?? 1) * bond * fuite;
       this.#moveOnLand(i, ex + (this.vx[i] ?? 0) * dt * slow, ey + (this.vy[i] ?? 0) * dt * slow);
     }
@@ -1602,11 +1602,6 @@ export class Horde {
       }
     }
   }
-}
-
-/** Le porteur et la proie : ils attendent ou fuient, ils ne poursuivent jamais. */
-function isFuyard(behavior: string | undefined): boolean {
-  return behavior === 'porteur' || behavior === 'proie';
 }
 
 function clamp(v: number, min: number, max: number): number {

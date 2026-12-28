@@ -17,6 +17,7 @@ import {
   LIGHT_HP,
   MAX_ARMOR,
   PORTEUR_ARCHETYPE,
+  PORTEUR_ARMOR,
   PORTEUR_BODY_SCALE,
   PORTEUR_HP,
   PORTEUR_HP_MULTIPLE,
@@ -261,15 +262,17 @@ describe("l'armure (etape 5b, tache 1)", () => {
     expect(ARCHETYPES.filter((a) => a.hp === LIGHT_HP).length).toBeGreaterThan(0);
   });
 
-  it('donne a chacun l armure de son role : brutes et colosses blindes, le boss a part', () => {
+  it('donne a chacun l armure de son role : brutes et colosses blindes, le boss et le porteur a part', () => {
     const armures = ARCHETYPES.filter((a) => a.armor > 0);
     // Le compte, pas seulement la presence : une armure posee sur tout le
     // bestiaire passerait sinon.
     expect(armures.length).toBe(
       ARCHETYPES.filter((a) => !BOSS_ARCHETYPES.includes(a.id) && ROLES[a.role].armor > 0).length +
-        BOSS_ARCHETYPES.length,
+        BOSS_ARCHETYPES.length +
+        1,
     );
-    for (const a of ARCHETYPES.filter((x) => !BOSS_ARCHETYPES.includes(x.id))) {
+    const aPart = [...BOSS_ARCHETYPES, PORTEUR_ARCHETYPE];
+    for (const a of ARCHETYPES.filter((x) => !aPart.includes(x.id))) {
       expect(a.armor, a.name).toBe(ROLES[a.role].armor);
     }
     expect(ROLES.brute.armor).toBe(HEAVY_ARMOR);
@@ -325,17 +328,17 @@ describe('etape 11 : le porteur de coffre', () => {
     expect(VOLEUR.id).toBe(8);
   });
 
-  it('PV = HEAVY_HP x PORTEUR_HP_MULTIPLE, armure nulle, role troupe', () => {
+  it('PV = HEAVY_HP x PORTEUR_HP_MULTIPLE par joueur, sa propre armure, role troupe', () => {
     expect(PORTEUR_HP).toBe(HEAVY_HP * PORTEUR_HP_MULTIPLE);
-    expect(PORTEUR.hp).toBe(200);
-    expect(PORTEUR.armor).toBe(0);
+    expect(PORTEUR.hp).toBe(400);
+    expect(PORTEUR.armor).toBe(PORTEUR_ARMOR);
     expect(PORTEUR.role).toBe('troupe');
     expect(PORTEUR.countFactor).toBe(1);
   });
 
-  it('un peu moins vite qu un joueur : round(PLAYER_SPEED x 0,9) = 234 px/s', () => {
+  it('moins vite qu un joueur : round(PLAYER_SPEED x 0,6) = 156 px/s', () => {
     expect(PORTEUR.speed).toBe(Math.round(PLAYER_SPEED * PORTEUR_SPEED_FACTOR));
-    expect(PORTEUR.speed).toBe(234);
+    expect(PORTEUR.speed).toBe(156);
     expect(PORTEUR.speed).toBeLessThan(PLAYER_SPEED);
   });
 
@@ -367,10 +370,10 @@ describe('etape 16 : la proie de la chasse', () => {
     expect(STEP2_ARCHETYPES).not.toContain(PROIE_ARCHETYPE);
   });
 
-  it('round(PLAYER_SPEED x 0,75) = 195 px/s, plus lente que le porteur', () => {
+  it('round(PLAYER_SPEED x 0,75) = 195 px/s, plus lente qu un joueur', () => {
     expect(PROIE.speed).toBe(Math.round(PLAYER_SPEED * PROIE_SPEED_FACTOR));
     expect(PROIE.speed).toBe(195);
-    expect(PROIE.speed).toBeLessThan(archetypeOf(PORTEUR_ARCHETYPE).speed);
+    expect(PROIE.speed).toBeLessThan(PLAYER_SPEED);
   });
 
   it('la planche du gnoll, 1,6 fois plus grande, le comportement proie', () => {

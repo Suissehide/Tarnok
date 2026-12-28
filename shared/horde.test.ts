@@ -3,11 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   ARCHETYPES,
   archetypeOf,
+  CHEST_CLOSED_TICKS,
+  CHEST_PERIOD_TICKS,
+  CHEST_RING_SHOTS,
+  CHEST_RING_TICKS,
   HEAVY_HP,
   LIGHT_HP,
   PORTEUR_ARCHETYPE,
-  PORTEUR_FLEE_RADIUS,
   PROIE_ARCHETYPE,
+  PROIE_FLEE_RADIUS,
   THIEF_FLEE_SPEED,
 } from './archetypes';
 import { chargeHoldsAt, chargePointAt, makeBossCharge } from './boss';
@@ -30,6 +34,7 @@ import {
   ZONE_RADIUS,
 } from './constants';
 import { ELEMENT, elementOf } from './elements';
+import { EnemyShots } from './enemy-shots';
 import { FlowField } from './flowfield';
 import { dropsCoin, dropsOrb, entityIdOf, Horde, type HordeState, leavesDrop } from './horde';
 import { PlayerHistory } from './player-history';
@@ -3518,80 +3523,59 @@ describe('la horde bute sur le decor, comme les joueurs', () => {
   });
 });
 
-describe('etape 11 : la fuite du porteur', () => {
-  const VOLEUR = ARCHETYPES.findIndex((a) => a.behavior === 'voleur');
-
-  /** Une horde d'une seule entite, posee en (1000, 1000). Meme `waveId` partout : meme phase de pilotage. */
-  function seul(archetype: number): Horde {
+describe('le porteur de coffre vient se battre', () => {
+  function seul(): Horde {
     const h = new Horde(4);
-    h.spawn(order({ archetype, count: 1, formation: FORMATION.POINT }));
+    h.spawn(order({ archetype: PORTEUR_ARCHETYPE, count: 1, formation: FORMATION.POINT }));
     h.x[0] = 1000;
     h.y[0] = 1000;
     return h;
   }
 
-  it('joueur (retarde) a 399 px : il fuit ; a 400 aussi ; a 401 : il attend sur place', () => {
-    const h = seul(PORTEUR_ARCHETYPE);
-    h.retarget([1000 + PORTEUR_FLEE_RADIUS - 1], [1000]);
-    expect(h.fleeing[0]).toBe(1);
-    expect(h.stopped[0]).toBe(0);
-    h.retarget([1000 + PORTEUR_FLEE_RADIUS], [1000]);
-    expect(h.fleeing[0]).toBe(1);
-    // ⚠️ **Pas collant**, contrairement au voleur : le joueur s'eloigne, la
-    // fuite s'arrete et il attend de nouveau.
-    h.retarget([1000 + PORTEUR_FLEE_RADIUS + 1], [1000]);
-    expect(h.fleeing[0]).toBe(0);
-    expect(h.stopped[0]).toBe(1);
-  });
-
-  it('c est le joueur le PLUS PROCHE qui decide ; sans joueur du tout, il attend', () => {
-    const h = seul(PORTEUR_ARCHETYPE);
-    h.retarget([2500, 1300], [1000, 1000]);
-    expect(h.fleeing[0]).toBe(1);
-    expect(h.targetField[0]).toBe(1);
-    h.retarget([], []);
-    expect(h.fleeing[0]).toBe(0);
-    expect(h.stopped[0]).toBe(1);
-    // Il attend : un pas ne le deplace pas.
-    h.vx[0] = 100;
-    h.step(DT, [], 1);
-    expect(h.x[0]).toBe(1000);
-    expect(Number.isNaN(h.x[0])).toBe(false);
-  });
-
-  it('en fuite il s eloigne a SA vitesse ; le voleur ordinaire, lui, a THIEF_FLEE_SPEED et pour toujours', () => {
-    const p = seul(PORTEUR_ARCHETYPE);
-    const v = seul(VOLEUR);
-    p.retarget([1300], [1000]);
-    v.retarget([1000 + CONTACT_RADIUS - 1], [1000]);
-    // Le voleur ne change pas : loin du joueur, il reste en fuite.
-    v.retarget([5000], [5000]);
-    expect(v.fleeing[0]).toBe(1);
-    expect(p.fleeing[0]).toBe(1);
-    // Sans champ, `step` remet la vitesse a zero quand il la recalcule : on la
-    // repose a chaque pas (meme recette que `comportements.test.ts`). Meme
-    // vitesse posee, meme phase : l'ecart ne vient QUE du facteur de fuite.
-    for (let t = 1; t <= 10; t++) {
-      for (const h of [p, v]) {
-        h.vx[0] = 100;
-        h.vy[0] = 0;
-        h.step(DT, [], t);
-      }
+  it('il ne fuit jamais : ni loin, ni pres, il ne s arrete qu au contact', () => {
+    const h = seul();
+    for (const [d, arrete] of [
+      [2000, 0],
+      [300, 0],
+      [CONTACT_RADIUS - 1, 1],
+    ] as const) {
+      h.retarget([1000 + d], [1000]);
+      expect(h.fleeing[0]).toBe(0);
+      expect(h.stopped[0]).toBe(arrete);
     }
-    const dp = 1000 - (p.x[0] ?? 0);
-    const dv = 1000 - (v.x[0] ?? 0);
-    expect(dp).toBeGreaterThan(0);
-    expect(dv / dp).toBeCloseTo(THIEF_FLEE_SPEED, 3);
   });
 
-  it('un voleur ordinaire hors de portee de contact ne fuit pas, meme a moins de PORTEUR_FLEE_RADIUS', () => {
-    const v = seul(VOLEUR);
-    v.retarget([1000 + PORTEUR_FLEE_RADIUS - 1], [1000]);
-    expect(v.fleeing[0]).toBe(0);
+  it('coffre ferme il avance ; ouvert il est plante, et crache ses couronnes ; referme il repart', () => {
+    const h = seul();
+    const shots = new EnemyShots();
+    let tirs = 0;
+    const avance = (tick: number): number => {
+      h.retarget([5000], [1000]);
+      h.vx[0] = 100;
+      const x = h.x[0] ?? 0;
+      h.step(DT, [], tick);
+      shots.shots = [];
+      shots.step(h, tick, DT);
+      tirs += shots.shots.length;
+      return (h.x[0] ?? 0) - x;
+    };
+    // La phase de recalcul remet `vx` a zero sans champ : on compte les pas.
+    const pas = (from: number, to: number): number => {
+      let n = 0;
+      for (let t = from; t < to; t++) {
+        n += avance(t) > 0 ? 1 : 0;
+      }
+      return n;
+    };
+    expect(pas(0, CHEST_CLOSED_TICKS)).toBeGreaterThan(0);
+    expect(tirs).toBe(0);
+    expect(pas(CHEST_CLOSED_TICKS, CHEST_PERIOD_TICKS)).toBe(0);
+    expect(tirs).toBe(CHEST_RING_TICKS.length * CHEST_RING_SHOTS);
+    expect(pas(CHEST_PERIOD_TICKS, CHEST_PERIOD_TICKS + CHEST_CLOSED_TICKS)).toBeGreaterThan(0);
   });
 });
 
-describe('etape 16 : la proie fuit avec la regle du porteur', () => {
+describe('etape 16 : la proie fuit le joueur proche', () => {
   function seule(archetype: number): Horde {
     const h = new Horde(4);
     h.spawn(order({ archetype, count: 1, formation: FORMATION.POINT }));
@@ -3602,29 +3586,34 @@ describe('etape 16 : la proie fuit avec la regle du porteur', () => {
 
   it('joueur (retarde) a 400 px : elle fuit ; a 401 : elle attend sur place', () => {
     const h = seule(PROIE_ARCHETYPE);
-    h.retarget([1000 + PORTEUR_FLEE_RADIUS], [1000]);
+    h.retarget([1000 + PROIE_FLEE_RADIUS], [1000]);
     expect(h.fleeing[0]).toBe(1);
     expect(h.stopped[0]).toBe(0);
-    h.retarget([1000 + PORTEUR_FLEE_RADIUS + 1], [1000]);
+    h.retarget([1000 + PROIE_FLEE_RADIUS + 1], [1000]);
     expect(h.fleeing[0]).toBe(0);
     expect(h.stopped[0]).toBe(1);
   });
 
-  it('en fuite elle s eloigne au facteur -1 de SA vitesse, comme le porteur (pas THIEF_FLEE_SPEED)', () => {
+  it('en fuite elle s eloigne au facteur -1 de SA vitesse ; le voleur, lui, a THIEF_FLEE_SPEED et pour toujours', () => {
     const proie = seule(PROIE_ARCHETYPE);
-    const porteur = seule(PORTEUR_ARCHETYPE);
-    for (const h of [proie, porteur]) {
-      h.retarget([1300], [1000]);
-    }
+    const voleur = seule(ARCHETYPES.findIndex((a) => a.behavior === 'voleur'));
+    // A moins de PROIE_FLEE_RADIUS mais hors de contact, le voleur ne fuit pas.
+    voleur.retarget([1300], [1000]);
+    expect(voleur.fleeing[0]).toBe(0);
+    voleur.retarget([1000 + CONTACT_RADIUS - 1], [1000]);
+    voleur.retarget([5000], [5000]);
+    expect(voleur.fleeing[0]).toBe(1);
+    proie.retarget([1300], [1000]);
     for (let t = 1; t <= 10; t++) {
-      for (const h of [proie, porteur]) {
+      for (const h of [proie, voleur]) {
         h.vx[0] = 100;
         h.vy[0] = 0;
         h.step(DT, [], t);
       }
     }
     expect(proie.x[0]).toBeLessThan(1000);
-    // Meme vitesse posee, meme facteur de fuite : le meme pas.
-    expect(proie.x[0]).toBeCloseTo(porteur.x[0] ?? 0, 3);
+    // Meme vitesse posee, meme phase : l'ecart ne vient QUE du facteur de fuite.
+    const pas = (h: Horde): number => 1000 - (h.x[0] ?? 0);
+    expect(pas(voleur) / pas(proie)).toBeCloseTo(THIEF_FLEE_SPEED, 3);
   });
 });
