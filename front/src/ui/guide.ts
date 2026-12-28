@@ -335,7 +335,7 @@ export function bonusPages(passives: readonly Passive[] = PASSIVES): BonusPage[]
 }
 
 function bonusSheet(passive: Passive): HTMLElement {
-  const img = iconImg('bonus-gold', 208);
+  const img = iconImg('bonus-gold', passive.tier ? 72 : 56);
   img.src = passiveIcon(passive);
   const row = entry(img, passive.label, [], [passiveEffect(passive)], 'fente guide-bonus');
   const cout = malusLabel(passive);
