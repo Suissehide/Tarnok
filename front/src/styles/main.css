@@ -1478,6 +1478,16 @@
     text-shadow: inherit;
     outline-offset: 4px;
   }
+  /* Un curseur bat apres « Pseudo » tant que le champ est vide : on peut y ecrire. Au focus, le vrai prend le relais. */
+  .room-player__name-input:placeholder-shown:not(:focus) {
+    background: linear-gradient(#fff, #fff) 80px 50% / 3px 26px no-repeat;
+    animation: curseur 1.1s step-end infinite;
+  }
+  @keyframes curseur {
+    50% {
+      background-size: 0 0;
+    }
+  }
   .room-player__name-input::placeholder {
     color: #bdbdbd;
     opacity: 1;
@@ -2336,6 +2346,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .room-player__name-input:placeholder-shown:not(:focus),
     .u,
     .nuage,
     .hx .new,
