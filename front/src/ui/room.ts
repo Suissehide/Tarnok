@@ -45,7 +45,7 @@ export type RoomStep = 'classe' | 'arme';
 
 /** Ce que fait le verbe de chaque classe, en une phrase. */
 export const VERB_TEXT: Readonly<Record<VerbKind, string>> = {
-  amorce: 'Marque les monstres de votre élément. Un autre élément dessus : réaction.',
+  amorce: 'Marque les monstres de votre élément. Un autre élément déclenche alors une réaction.',
   rempart: 'Pose une zone où les alliés encaissent moins.',
   appat: 'Plante un leurre que les monstres ciblent.',
   relais: 'Se téléporte vers un allié, ou l’attire à soi.',

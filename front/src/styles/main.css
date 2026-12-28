@@ -1428,7 +1428,7 @@
   /* --- Salon --- */
   .plaque {
     position: absolute;
-    top: 528px;
+    top: 498px;
     width: 252px;
     display: flex;
     flex-direction: column;
@@ -1450,16 +1450,17 @@
     padding: 46px 20px 34px;
     text-align: center;
   }
+  /* Alignee sur une fiche occupee, dont le ruban (54px) descend le rouleau. */
   .plaque[data-empty="true"] .rouleau {
-    opacity: 0.82;
-    min-height: 206px;
+    margin-top: 20px;
+    min-height: 248px;
     display: grid;
     place-items: center;
   }
   .plaque__unite {
     position: absolute;
     left: 30px;
-    top: -218px;
+    top: -188px;
     width: 192px;
     height: 192px;
     scale: 1.35;
@@ -1477,9 +1478,19 @@
     text-shadow: inherit;
     outline-offset: 4px;
   }
+  /* Un curseur bat apres « Pseudo » tant que le champ est vide : on peut y ecrire. Au focus, le vrai prend le relais. */
+  .room-player__name-input:placeholder-shown:not(:focus) {
+    background: linear-gradient(#fff, #fff) 80px 50% / 3px 26px no-repeat;
+    animation: curseur 1.1s step-end infinite;
+  }
+  @keyframes curseur {
+    50% {
+      background-size: 0 0;
+    }
+  }
   .room-player__name-input::placeholder {
-    color: #fff;
-    opacity: 0.8;
+    color: #bdbdbd;
+    opacity: 1;
   }
   .class-grid:not(.hidden) {
     display: flex;
@@ -2335,6 +2346,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .room-player__name-input:placeholder-shown:not(:focus),
     .u,
     .nuage,
     .hx .new,

@@ -24,12 +24,9 @@
           <div class="nuage" style="left: -80px; top: 70px"></div>
           <div class="nuage nuage--2" style="right: -150px; top: 820px; animation-duration: 70s"></div>
           <div id="menu-units"></div>
-          <h1 class="titre ol4 absolute" style="left: 88px; top: 120px; font-size: 214px; font-weight: 800; letter-spacing: -2px">
+          <h1 class="titre ol4 absolute" style="left: 88px; top: 176px; font-size: 214px; font-weight: 800; letter-spacing: -2px">
             Tarnok
           </h1>
-          <p class="titre ol absolute" style="left: 98px; top: 352px; font-size: 42px; font-weight: 500">
-            Seul, on tient. À plusieurs, on déclenche.
-          </p>
           <div class="col absolute" style="left: 88px; top: 470px; width: 640px; gap: 22px">
             <button id="create" type="button" class="epee"><span>Créer un salon</span></button>
             <div class="row" style="gap: 14px; padding-left: 12px">
@@ -50,10 +47,10 @@
             </div>
             <p id="error" aria-live="polite" class="ol" style="min-height: 32px; margin: 0; font-weight: 700"></p>
           </div>
-          <div class="k k-creux absolute" style="right: 48px; top: 44px; min-width: 230px">
-            <div class="in row" style="gap: 12px; justify-content: center; padding-bottom: 4px">
+          <div class="k k-ardoise absolute" style="right: 48px; top: 36px">
+            <div class="in row" style="gap: 16px; padding: 6px 18px">
               <img data-icon="bonus-gold" width="51" height="51" alt="Or" />
-              <span id="account-gold" class="num" style="font-size: 45px">…</span>
+              <span id="account-gold" class="num ol" style="font-size: 45px">…</span>
             </div>
           </div>
           <p class="ol absolute" style="left: 98px; bottom: 44px; font-size: 22px">Tarnok, prototype</p>
@@ -68,10 +65,10 @@
           <button id="close-shop" type="button" class="btn absolute" style="left: 48px; top: 44px">
             <span><kbd>Échap</kbd> Retour</span>
           </button>
-          <div class="k k-creux absolute" style="right: 48px; top: 44px; min-width: 230px">
-            <div class="in row" style="gap: 12px; justify-content: center; padding-bottom: 4px">
+          <div class="k k-ardoise absolute" style="right: 48px; top: 36px">
+            <div class="in row" style="gap: 16px; padding: 6px 18px">
               <img data-icon="bonus-gold" width="51" height="51" alt="Or" />
-              <span id="shop-gold" class="num" style="font-size: 45px">…</span>
+              <span id="shop-gold" class="num ol" style="font-size: 45px">…</span>
             </div>
           </div>
           <h2 class="titre ol4 absolute" style="left: 0; right: 0; top: 30px; text-align: center; font-size: 92px">
@@ -218,6 +215,20 @@
             <div class="bar"><i id="rejoin-fill" class="dor" style="--v: 1"></i><b id="rejoin-seconds" class="ol"></b></div>
             <p style="margin: 22px 0 26px; color: var(--encre-2)">Nouvelle tentative en cours…</p>
             <button id="rejoin-quit" type="button" class="btn r"><span>Abandonner la partie</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Salon introuvable, plein ou ferme (`ui/refusal.ts`) : remplace la salle d'attente. -->
+      <section id="refusal" class="ui-screen z-40 hidden">
+        <div class="ui-canvas">
+          <canvas data-scene="menu" class="fin"></canvas>
+          <div class="nuage" style="left: -80px; top: 70px"></div>
+          <div class="nuage nuage--2" style="right: -150px; top: 820px; animation-duration: 70s"></div>
+          <div class="k k-papier absolute" style="left: 50%; top: 50%; translate: -50% -50%; width: 760px; padding: 40px 48px; text-align: center">
+            <h2 id="refusal-title" class="titre" style="font-size: 64px"></h2>
+            <p id="refusal-text" role="alert" style="font-size: 27px; margin: 12px 0 30px"></p>
+            <button id="refusal-back" type="button" class="btn"><span>Retour à l’accueil</span></button>
           </div>
         </div>
       </section>

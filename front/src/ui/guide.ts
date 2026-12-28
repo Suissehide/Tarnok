@@ -454,35 +454,35 @@ export function guideRules(): { icone: string; titre: string; lignes: string[] }
   return [
     {
       icone: 'arme-3',
-      titre: 'Une arme s’empile',
+      titre: 'Reprendre une arme',
       lignes: [
         `Chaque carte prise ajoute un exemplaire. Vous portez ${WEAPON_SLOTS} armes au plus, et autant de bonus que vous voulez.`,
       ],
     },
     {
       icone: 're-1-2',
-      titre: 'Deux éléments, une réaction',
+      titre: 'Déclencher une réaction',
       lignes: [
         'Une arme marque l’ennemi de son élément ; un autre élément, porté par vous ou par un allié, déclenche la réaction.',
       ],
     },
     {
       icone: 'bonus-gold',
-      titre: 'L’or se gagne deux fois',
+      titre: 'Garder son or',
       lignes: [
-        'Vous le ramassez, puis vous le sortez. Tant que le portail n’est pas franchi, il n’est à personne.',
+        'L’or ramassé est à vous si vous partez par le portail. Si toute l’équipe meurt, il est perdu.',
       ],
     },
     {
       icone: 'bonus-xp',
-      titre: 'Une carte rare compte plus',
+      titre: 'Bonus des cartes rares',
       lignes: [`${RARITY_MULTIPLIERS.map((m, r) => `${RARITY_NAMES[r]} ×${m}`).join(', ')}.`],
     },
     {
       icone: 'bonus-armor',
-      titre: 'Une falaise est un abri',
+      titre: 'Les falaises',
       lignes: [
-        'Elle arrête les tirs, dans les deux sens. Seuls les escaliers et les rampes la franchissent : repérez votre sortie.',
+        'Elles arrêtent tous les tirs, les vôtres comme ceux des ennemis. On ne les franchit que par les escaliers et les rampes.',
       ],
     },
   ];

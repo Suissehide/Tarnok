@@ -57,7 +57,7 @@ export const TIPS: readonly string[] = [
   'Une arme neutre ne réagit pas, mais elle frappe plus fort les ennemis déjà marqués par un allié.',
   'Les arbres, les rochers et les falaises bloquent la horde… et la charge du boss.',
   'Un cercle rouge autour du boss : sortez-en. Un cercle bleu gèle le sol et vous ralentit.',
-  'L’or ramassé n’est à vous qu’une fois la partie extraite. Mourir en garde une petite part.',
+  'L’or ramassé est à vous si vous partez par le portail. Si toute l’équipe meurt, il est perdu.',
   'Appuyez sur Espace pour le verbe de votre classe : il vise votre curseur.',
   'Le Rempart protège les alliés dans sa zone, l’Appât détourne la horde vers un leurre.',
 ];
