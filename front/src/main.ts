@@ -1,7 +1,7 @@
 import { chargeWindsUpAt } from '@shared/boss';
 import type { AccountStats } from '@shared/challenges';
 import { classOf } from '@shared/classes';
-import { CLOSE_CODES, type LobbyMessage, NO_WEAPON } from '@shared/protocol';
+import { type LobbyMessage, NO_WEAPON } from '@shared/protocol';
 import { bonusesOf } from '@shared/shop';
 import { weaponOf } from '@shared/weapons';
 
@@ -63,6 +63,7 @@ import {
 import { Minimap, minimapEnemies, minimapPorteur } from './ui/minimap';
 import { wireOptions } from './ui/options';
 import { formatGold, PortalScreen, portalKeyChoice } from './ui/portal';
+import { refusalFor } from './ui/refusal';
 import { lobbyTeam, playerName, type RoomStep, renderRoom } from './ui/room';
 import { paintScene, type SceneName } from './ui/scenes';
 import {
@@ -123,10 +124,10 @@ for (const canvas of document.querySelectorAll<HTMLCanvasElement>('canvas[data-s
 }
 // Les quatre chevaliers attendent sur l'ile du menu : `[joueur, classe, x, y]`.
 for (const [player, classId, x, y] of [
-  [2, 1, 1290, 440],
-  [1, 0, 1130, 520],
-  [4, 3, 1440, 590],
-  [3, 2, 1000, 640],
+  [3, 2, 950, 645],
+  [1, 0, 1100, 665],
+  [4, 3, 1420, 660],
+  [2, 1, 1260, 690],
 ] as const) {
   const unit = unitSprite(player, classId);
   unit.style.left = `${x}px`;
@@ -147,6 +148,7 @@ const lobby = el('lobby');
 const room = el('room');
 const pause = el('pause');
 const rejoinScreen = el('rejoin');
+const refusalScreen = el('refusal');
 const hud = el('hud');
 const hudCode = el('hud-code');
 const hudStatus = el('hud-status');
@@ -260,6 +262,8 @@ function backToCaller(): void {
     lobby.classList.remove('hidden');
   }
 }
+// Le salon refuse : la page se recharge sur l'accueil, comme `leave`.
+el<HTMLButtonElement>('refusal-back').addEventListener('click', () => window.location.reload());
 // Echap ferme l'ecran de menu ouvert (options, guide, boutique), comme son
 // bouton « Retour » ; en jeu, le menu de pause a sa propre gestion plus bas.
 const MENU_BACKS: readonly [HTMLElement, string][] = [
@@ -267,6 +271,7 @@ const MENU_BACKS: readonly [HTMLElement, string][] = [
   [guideScreen, 'guide-back'],
   [shopScreen, 'close-shop'],
   [challengesScreen, 'close-challenges'],
+  [refusalScreen, 'refusal-back'],
 ];
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') {
@@ -1116,13 +1121,6 @@ function join(code: string, rejoining = false, replaying = false): void {
   }
 }
 
-/** Motif de fermeture par code serveur ; les autres codes gardent le message generique. */
-const CLOSE_HINTS: Record<number, string> = {
-  [CLOSE_CODES.UNKNOWN_ROOM]: 'Salon introuvable — vérifie le code.',
-  [CLOSE_CODES.ROOM_FULL]: 'Salon plein.',
-  [CLOSE_CODES.ROOM_CLOSED]: 'Salon fermé — la run est terminée ou le salon a été dissous.',
-};
-
 function onStatus(status: ConnectionStatus, code?: number): void {
   const label: Record<ConnectionStatus, string> = {
     connecting: 'connexion…',
@@ -1133,12 +1131,14 @@ function onStatus(status: ConnectionStatus, code?: number): void {
     closed: 'serveur injoignable — le monde se fige',
   };
   hudStatus.textContent = label[status];
-  // Salle d'attente encore affichee et socket fermee : salon inconnu, plein ou
-  // serveur coupe. Le dire plutot que laisser une liste vide.
+  // Socket fermee en salle d'attente : une page qui dit pourquoi, plutot qu'un
+  // salon vide ou plus rien ne repond.
   if (status === 'closed' && !room.classList.contains('hidden')) {
-    el('room-hint').textContent =
-      (code !== undefined && CLOSE_HINTS[code]) ||
-      'Connexion perdue — salon introuvable, plein ou serveur coupé.';
-    el<HTMLButtonElement>('room-start').disabled = true;
+    const { title, text } = refusalFor(code, hudCode.textContent ?? '');
+    el('refusal-title').textContent = title;
+    el('refusal-text').textContent = text;
+    room.classList.add('hidden');
+    refusalScreen.classList.remove('hidden');
+    el('refusal-back').focus();
   }
 }

@@ -1450,9 +1450,10 @@
     padding: 46px 20px 34px;
     text-align: center;
   }
+  /* Alignee sur une fiche occupee, dont le ruban (54px) descend le rouleau. */
   .plaque[data-empty="true"] .rouleau {
-    opacity: 0.82;
-    min-height: 206px;
+    margin-top: 20px;
+    min-height: 248px;
     display: grid;
     place-items: center;
   }
@@ -1478,8 +1479,8 @@
     outline-offset: 4px;
   }
   .room-player__name-input::placeholder {
-    color: #fff;
-    opacity: 0.8;
+    color: #bdbdbd;
+    opacity: 1;
   }
   .class-grid:not(.hidden) {
     display: flex;
