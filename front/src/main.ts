@@ -40,6 +40,7 @@ import { paintNews, renderChallenges, runNews } from './ui/challenges';
 import { COMBO_IDS, renderCombos } from './ui/combos';
 import { API_URL, ASSETS_BASE, gameSocketUrl } from './ui/config';
 import { DraftScreen } from './ui/draft';
+import { EventPanel } from './ui/event-panel';
 import { wireGuide } from './ui/guide';
 import { wireHold } from './ui/hold';
 import {
@@ -61,7 +62,7 @@ import {
   paintLoading,
   tipFor,
 } from './ui/loading';
-import { Minimap, minimapEnemies, minimapPorteur } from './ui/minimap';
+import { eventMark, Minimap, minimapEnemies, minimapPorteur } from './ui/minimap';
 import { wireOptions } from './ui/options';
 import { formatGold, PortalScreen, portalKeyChoice } from './ui/portal';
 import { refusalFor } from './ui/refusal';
@@ -353,12 +354,12 @@ const hudElements: HudElements = {
   freeze: hudFreeze,
   porteur: el('hud-porteur'),
   fantome: el('hud-fantome'),
-  evenement: el('hud-evenement'),
-  evenementEtat: el('hud-evenement-etat'),
   passiveList: hudPassiveList,
   danger: el('hud-danger'),
   bottom: el('hud-bas'),
 };
+
+const eventPanel = new EventPanel(el('hud-event'));
 
 const summaryElements: SummaryElements = {
   root: summary,
@@ -754,6 +755,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         loading.terrainReady = true;
       });
       minimap.setObstacles(map);
+      stage.setPaths(map);
     },
     accountToken,
     // Les bonus permanents du compte, pour le miroir de prediction : la meme
@@ -1038,16 +1040,28 @@ function join(code: string, rejoining = false, replaying = false): void {
         client,
       );
       paintAbility(abilityElements, client.localClassId, client.abilityCooldownTicks);
+      eventPanel.update(
+        client.event,
+        client.eventResult,
+        state.players,
+        client.localId,
+        (id) => client.nameOf(id) || playerName({ playerId: id }),
+        client.isFrozen && client.draftCards.length > 0,
+        performance.now(),
+      );
       // La mini-carte a 10 Hz : des milliers de points, inutile a chaque image.
       const now = performance.now();
       if (now - lastMinimap > 100) {
         lastMinimap = now;
+        const carte = el('hud-minimap').getBoundingClientRect();
+        stage.setMinimapSize(carte.height > 0 ? window.innerHeight - carte.top : 0);
         minimap.draw({
           localId: client.localId,
           players: state.players,
           enemies: minimapEnemies(client.event, client.horde),
           boss: null,
           porteur: minimapPorteur(client.event, client.porteur),
+          event: eventMark(client.event, state.players, client.localId),
           sanctuaryReady: client.hordeTick >= client.sanctuaryReadyTick,
           graves: client.downed.values(),
           // `pingClock`, pas `hordeTick` : voir `GameClient#pingClock`.

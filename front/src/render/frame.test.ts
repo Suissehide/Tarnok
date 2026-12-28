@@ -427,6 +427,7 @@ describe('composeFrame — chaque calque recoit son appel', () => {
       NOW,
       client.porteur,
       client.event,
+      expect.anything(),
     ]);
     const ordre = stage.order;
     // Apres `draw` (qui recentre la camera) : sinon les fleches auraient une
@@ -435,15 +436,20 @@ describe('composeFrame — chaque calque recoit son appel', () => {
     expect(ordre.indexOf('pings')).toBeLessThan(ordre.indexOf('secousse'));
   });
 
-  it('etape 14 : les comportements recoivent l evenement du client et les joueurs DESSINES', () => {
-    const { stage, client, state } = compose();
+  it('le sol et le repere de bord recoivent l evenement et la MEME consigne', () => {
+    const { stage, client } = compose();
+    const frame = stage.argsOf('effets')?.[0] as { event: unknown; brief: unknown };
+    expect(frame.event).toEqual(client.event);
+    expect(frame.brief).toBe(stage.argsOf('pings')?.[7]);
+  });
+
+  it('les comportements recoivent les meches et le tick de la horde', () => {
+    const { stage, client } = compose();
     expect(stage.argsOf('comportements')).toEqual([
       client.horde,
       client.blastFlashes,
       client.shots.shots,
       NOW,
-      client.event,
-      state.players,
       client.fuses.left,
       client.hordeTick,
     ]);
