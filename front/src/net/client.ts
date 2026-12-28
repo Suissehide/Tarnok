@@ -52,6 +52,7 @@ import {
   critOf,
   fireCooldown,
   lastFireAfterCarry,
+  lobbedWeapon,
   shotDamage,
   strikeCrit,
 } from '@shared/firing';
@@ -4157,7 +4158,7 @@ export class GameClient {
     // le tirage partait de `hashRoll(tick, 0, i)`, et le critique affiche
     // n'etait pas celui que le serveur arbitre.
     this.projectiles.fireSalvoDirected(
-      weapon,
+      lobbedWeapon(weapon, this.horde, x, y, aimX, aimY),
       tick,
       x,
       y,
