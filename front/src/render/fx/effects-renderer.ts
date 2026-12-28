@@ -54,6 +54,7 @@ import {
   raise,
   shotImpact,
   shotTrail,
+  wardMark,
 } from './foes';
 import {
   APPAT_TAIL_TICKS,
@@ -201,25 +202,29 @@ interface Burst {
  * vient du client ; ce fichier ne garde que l'instant ou il l'a vu pour la
  * premiere fois.
  */
+interface Point {
+  x: number;
+  y: number;
+}
+
 /**
- * Les monstres a marquer : ceux que `Room#behaviorsBeforeDamage` releverait, ni
- * boss ni necromancien. Un seul par paquet serre : dans une melee, les cranes
- * se couvriraient l'un l'autre.
+ * Les monstres a marquer dans le rayon `r` d'un des `centers`. Un seul par
+ * paquet serre : dans une melee, les marques se couvriraient l'une l'autre.
  */
-export function raisable(
+export function marked(
   horde: Horde,
-  necros: readonly { x: number; y: number }[],
+  centers: readonly Point[],
+  r: number,
   view: ViewBounds,
-): { id: number; x: number; y: number }[] {
-  const marks: { id: number; x: number; y: number }[] = [];
-  for (let i = 0; necros.length > 0 && i < horde.count && marks.length < MARKS_DRAWN; i++) {
-    const archetype = horde.archetype[i] ?? 0;
+  keep: (archetype: number) => boolean = () => true,
+): (Point & { id: number })[] {
+  const marks: (Point & { id: number })[] = [];
+  for (let i = 0; centers.length > 0 && i < horde.count && marks.length < MARKS_DRAWN; i++) {
     const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
     if (
-      archetypeOf(archetype).behavior !== 'necro' &&
-      !BOSS_ARCHETYPES.includes(archetype) &&
+      keep(horde.archetype[i] ?? 0) &&
       visible(x, y, view) &&
-      necros.some((n) => Math.hypot(n.x - x, n.y - y) < NECRO_RADIUS) &&
+      centers.some((c) => Math.hypot(c.x - x, c.y - y) < r) &&
       !marks.some((m) => Math.hypot(m.x - x, m.y - y) < MARK_SPACING)
     ) {
       marks.push({ id: horde.entityIdAt(i), x, y });
@@ -227,6 +232,10 @@ export function raisable(
   }
   return marks;
 }
+
+/** Ce que `Room#behaviorsBeforeDamage` releverait : ni boss, ni necromancien. */
+export const raisable = (archetype: number): boolean =>
+  archetypeOf(archetype).behavior !== 'necro' && !BOSS_ARCHETYPES.includes(archetype);
 
 export class EffectsRenderer {
   readonly pen = new PixiPen();
@@ -491,7 +500,8 @@ export class EffectsRenderer {
       bossStrike(pen, charge, tick - charge.startTick);
     }
     let auras = 0;
-    const necros: { x: number; y: number }[] = [];
+    const necros: Point[] = [];
+    const chamans: Point[] = [];
     for (let i = 0; i < horde.count && auras < AURAS_DRAWN; i++) {
       const { behavior } = archetypeOf(horde.archetype[i] ?? 0);
       const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
@@ -502,13 +512,19 @@ export class EffectsRenderer {
       const t = clock + horde.entityIdAt(i) * 7;
       if (behavior === 'chaman') {
         auraMotes(pen, x, y, SHAMAN_AURA_RADIUS, t);
+        chamans.push({ x, y });
       } else {
         graveRing(pen, x, y, NECRO_RADIUS, t);
         necros.push({ x, y });
       }
     }
-    for (const m of raisable(horde, necros, view)) {
+    for (const m of marked(horde, necros, NECRO_RADIUS, view, raisable)) {
       deathMark(pen, m.x, m.y, clock + m.id * 7);
+    }
+    for (const m of marked(horde, chamans, SHAMAN_AURA_RADIUS, view)) {
+      // Dans les deux zones a la fois, le bouclier passe au-dessus du crane.
+      const both = necros.some((n) => Math.hypot(n.x - m.x, n.y - m.y) < NECRO_RADIUS);
+      wardMark(pen, m.x, m.y - (both ? 24 : 0), clock + m.id * 7);
     }
     for (const b of foes.blasts) {
       if (b.kind === 'releve' && visible(b.x, b.y, view)) {
