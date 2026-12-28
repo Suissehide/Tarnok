@@ -48,8 +48,27 @@ export function darknessAlpha(startedAtMs: number, nowMs: number): number {
   return NOIR_DARK_ALPHA * Math.min(1, Math.max(0, (nowMs - startedAtMs) / NOIR_FADE_MS));
 }
 
+/**
+ * L'ombre du voile en un point, de 0 (en pleine lumiere) a `alpha`. Pour ce
+ * qui se dessine AU-DESSUS du voile et doit quand meme s'assombrir : le decor.
+ */
+export function shadeOf(
+  hole: { x: number; y: number; radius: number },
+  alpha: number,
+  x: number,
+  y: number,
+): number {
+  if (hole.radius <= 0) {
+    return alpha;
+  }
+  const bord = (Math.hypot(x - hole.x, y - hole.y) - hole.radius) / NOIR_FEATHER_PX;
+  return alpha * Math.min(1, Math.max(0, bord));
+}
+
 export class DarknessRenderer {
   readonly #g = new Graphics();
+  #hole: { x: number; y: number; radius: number } | null = null;
+  #alpha = 0;
   #ready = false;
 
   attach(parent: Container): void {
@@ -64,6 +83,11 @@ export class DarknessRenderer {
     this.#ready = true;
   }
 
+  /** L'ombre du voile dessine en dernier, au point (x, y) : voir `shadeOf`. */
+  shadeAt(x: number, y: number): number {
+    return this.#hole ? shadeOf(this.#hole, this.#alpha, x, y) : 0;
+  }
+
   draw(
     event: EventView | null,
     players: readonly { id: number; x: number; y: number; hp: number }[],
@@ -73,10 +97,12 @@ export class DarknessRenderer {
     const g = this.#g;
     g.clear();
     const trou = darknessHole(event, players);
+    this.#hole = trou;
     if (trou === null || event === null) {
       return;
     }
     const a = darknessAlpha(event.startedAtMs, nowMs);
+    this.#alpha = a;
     if (a <= 0) {
       return;
     }
