@@ -3,9 +3,10 @@ import { EVENT_KIND } from '@shared/evenements';
 import { SANCTUARY } from '@shared/sanctuary';
 import { TERRAIN } from '@shared/worldmap';
 
-import type { ObstacleMap } from '../net/client';
+import type { EventView, ObstacleMap } from '../net/client';
 import { playerColor } from './draft';
-import { PLAYER_SHAPES, playerIndex } from './icons';
+import { eventBrief, type GuidePlayer } from './event-guide';
+import { iconUrl, PLAYER_SHAPES, playerIndex } from './icons';
 
 /**
  * La mini-carte du HUD, ronde, coin bas droit : le voisinage du joueur.
@@ -52,6 +53,8 @@ export interface MinimapView {
   boss: { x: number; y: number } | null;
   /** Le porteur de coffre, un point or. Absent ou `null` : rien. */
   porteur?: { x: number; y: number } | null;
+  /** L'evenement : ses cibles, et le but de ce joueur. Absent ou `null` : rien. */
+  event?: EventMark | null;
   /** Le monastere est pret : une croix claire, grise pendant son repos. Absent : rien. */
   sanctuaryReady?: boolean;
   /** Les tombes a relever, une croix a la couleur du joueur. Absent : rien. */
@@ -72,6 +75,26 @@ export interface MinimapView {
 export function toMinimap(v: number, worldSize: number, size: number): number {
   const p = Math.floor((v / worldSize) * size);
   return p < 0 ? 0 : p >= size ? size - 1 : p;
+}
+
+export interface EventMark {
+  kind: number;
+  goal: { x: number; y: number } | null;
+  targets: readonly { x: number; y: number }[];
+}
+
+/** Ce que la mini-carte montre d'un evenement : son icone sur chaque cible, un halo sur le but. */
+export function eventMark(
+  event: EventView | null,
+  players: readonly GuidePlayer[],
+  localId: number | null,
+): EventMark | null {
+  if (!event) {
+    return null;
+  }
+  const { goal } = eventBrief(event, players, localId);
+  const end = event.kind === EVENT_KIND.CONVOI ? event.points[1] : undefined;
+  return { kind: event.kind, goal: goal ?? end ?? null, targets: event.targets };
 }
 
 const AUCUN_ENNEMI: MinimapView['enemies'] = {
@@ -234,6 +257,9 @@ export class Minimap {
         ctx.fillRect(sx - w2, sy - (t >> 1), w2 * 2, t);
       }
     }
+    if (view.event) {
+      this.#event(ctx, view.event, pin, view.blinkOn);
+    }
     // La tombe, pas le fantome : c'est la qu'on releve.
     for (const g of view.graves ?? []) {
       const [sx, sy] = pin(g.x, g.y);
@@ -263,6 +289,43 @@ export class Minimap {
     }
     if (local) {
       this.#mark(ctx, local.id, w >> 1, h >> 1, 0.78);
+    }
+  }
+
+  readonly #icons = new Map<number, HTMLImageElement>();
+  #event(
+    ctx: CanvasRenderingContext2D,
+    ev: EventMark,
+    pin: (x: number, y: number) => [number, number],
+    blink: boolean,
+  ): void {
+    let icon = this.#icons.get(ev.kind);
+    if (!icon) {
+      icon = new Image();
+      icon.src = iconUrl(`ev-${ev.kind}`);
+      this.#icons.set(ev.kind, icon);
+    }
+    const spots = ev.targets.length > 0 || !ev.goal ? ev.targets : [ev.goal];
+    for (const t of spots) {
+      const [x, y] = pin(t.x, t.y);
+      const wanted = ev.goal !== null && Math.hypot(t.x - ev.goal.x, t.y - ev.goal.y) < 8;
+      const r = wanted ? 14 : 11;
+      for (const [color, q] of [
+        [OUTLINE, r + 2],
+        [wanted && blink ? '#fff0a4' : PORTEUR, r],
+        ['#efe1c6', r - 3],
+      ] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, q, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (icon.complete && icon.naturalWidth > 0) {
+        const s = r * 1.7;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(icon, x - s / 2, y - s / 2, s, s);
+        ctx.imageSmoothingEnabled = false;
+      }
     }
   }
 
