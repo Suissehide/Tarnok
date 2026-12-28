@@ -1720,11 +1720,13 @@ export class Room {
       } else {
         this.#scaleMonsterHp(before);
         // Le porteur passe par le chemin ordinaire des PV
-        // (`monsterHp`), puis le salon retient son identite. Horde pleine : il
+        // (`monsterHp`), multiplies par les joueurs presents a sa naissance
+        // comme le boss, puis le salon retient son identite. Horde pleine : il
         // n'existe pas, et le directeur doit le savoir (meme parade que
         // `bossMissing`).
         if (order.archetype === PORTEUR_ARCHETYPE) {
           if (this.horde.count > before) {
+            this.horde.hp[before] = (this.horde.hp[before] ?? 0) * this.#players.size;
             this.#porteur = entityIdOf(order.waveId, 0);
           } else {
             this.#director.porteurGone();

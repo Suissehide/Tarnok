@@ -1,5 +1,9 @@
 import {
   archetypeOf,
+  CHEST_RING_LIFE_S,
+  CHEST_RING_SHOTS,
+  CHEST_RING_TICKS,
+  chestOpenTicks,
   KAMIKAZE_FUSE_S,
   SHOT_DAMAGE,
   SHOT_RADIUS,
@@ -92,7 +96,12 @@ export class EnemyShots {
     }
     this.#salve(horde, tick, charge);
     this.#fire(horde, dt);
+    const ring = CHEST_RING_TICKS.indexOf(chestOpenTicks(tick));
     for (let i = 0; i < horde.count; i++) {
+      if (ring >= 0 && archetypeOf(horde.archetype[i] ?? 0).behavior === 'porteur') {
+        const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
+        this.#ring(i, horde, x, y, ring, CHEST_RING_SHOTS, CHEST_RING_LIFE_S);
+      }
       const def = shotOf(horde.archetype[i] ?? 0);
       const entityId = horde.entityIdAt(i);
       if (
@@ -170,18 +179,32 @@ export class EnemyShots {
     if (!Number.isInteger(ring) || ring < 0 || ring >= SALVE_RINGS || slot < 0) {
       return;
     }
-    for (let k = 0; k < SALVE_SHOTS; k++) {
-      const a = ((k + ring / 2) / SALVE_SHOTS) * Math.PI * 2;
+    this.#ring(slot, horde, charge.x, charge.y, ring, SALVE_SHOTS, SALVE_LIFETIME_S);
+  }
+
+  /** Une couronne de `count` tirs autour de `(x, y)`, decalee d'un demi-pas par rang `ring`. */
+  #ring(
+    slot: number,
+    horde: Horde,
+    x: number,
+    y: number,
+    ring: number,
+    count: number,
+    life: number,
+  ): void {
+    for (let k = 0; k < count; k++) {
+      const a = ((k + ring / 2) / count) * Math.PI * 2;
+      const archetype = horde.archetype[slot] ?? 0;
       this.shots.push({
-        x: charge.x,
-        y: charge.y,
+        x,
+        y,
         ux: Math.cos(a),
         uy: Math.sin(a),
-        life: SALVE_LIFETIME_S,
+        life,
         speed: SHOT_SPEED,
         radius: SHOT_RADIUS,
         damage: SHOT_DAMAGE,
-        archetype: horde.archetype[slot] ?? 0,
+        archetype,
       });
     }
   }

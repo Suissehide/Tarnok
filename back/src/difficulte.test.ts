@@ -4,6 +4,7 @@ import {
   HEAVY_ARMOR,
   HEAVY_HP,
   LIGHT_HP,
+  PORTEUR_ARCHETYPE,
   SWARM_HP,
 } from '@shared/archetypes';
 import { REACTION_DAMAGE, TICK_HZ, XP_PER_ORB } from '@shared/constants';
@@ -106,7 +107,8 @@ describe('seul, la pietaille legere est moins nombreuse et plus resistante', () 
       expect([...vus.keys()].some(isLight)).toBe(true);
       expect([...vus.keys()].some((a) => !isLight(a))).toBe(true);
       for (const [archetype, rapport] of vus) {
-        if (!BOSS_ARCHETYPES.includes(archetype)) {
+        // Le porteur, comme le boss, se multiplie par joueur.
+        if (!BOSS_ARCHETYPES.includes(archetype) && archetype !== PORTEUR_ARCHETYPE) {
           expect(rapport).toBeCloseTo(isLight(archetype) ? attendu : 1, 3);
         }
       }

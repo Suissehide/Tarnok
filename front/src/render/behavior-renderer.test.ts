@@ -1,5 +1,7 @@
 import {
   ARCHETYPES,
+  CHEST_CLOSED_TICKS,
+  CHEST_PERIOD_TICKS,
   KAMIKAZE_FUSE_S,
   KAMIKAZE_RADIUS,
   SHAMAN_AURA_RADIUS,
@@ -104,14 +106,16 @@ describe('etape 11 : l or du porteur', () => {
       { x: 9000, y: 9000, behavior: 'porteur' },
     ]);
     expect(behaviorShapes(horde, [], view, 0)).toEqual([
-      { kind: 'coffre', x: 100, y: 100, radius: PORTEUR_RING_RADIUS, alpha: 1 },
+      { kind: 'coffre', x: 100, y: 100, radius: PORTEUR_RING_RADIUS, alpha: 1, open: false },
     ]);
   });
 
-  it('en permanence : a l arret comme en fuite', () => {
+  it('le coffre s ouvre et se referme au tick de la horde', () => {
     const horde = hordeAt([{ x: 100, y: 100, behavior: 'porteur' }]);
-    horde.fleeing[0] = 1;
-    expect(behaviorShapes(horde, [], view, 0).map((s) => s.kind)).toEqual(['coffre']);
+    const ouvert = (tick: number) => behaviorShapes(horde, [], view, 0, undefined, tick)[0]?.open;
+    expect(ouvert(CHEST_CLOSED_TICKS - 1)).toBe(false);
+    expect(ouvert(CHEST_CLOSED_TICKS)).toBe(true);
+    expect(ouvert(CHEST_PERIOD_TICKS)).toBe(false);
   });
 
   it('un voleur ordinaire n a pas de coffre, et son butin ne sort toujours qu en fuite', () => {

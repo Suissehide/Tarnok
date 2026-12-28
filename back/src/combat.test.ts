@@ -1,12 +1,15 @@
 import {
   ARCHETYPES,
   BOSS_ARCHETYPE,
-  BOSS_ARCHETYPES,
   BOSS_ARMOR,
+  CHEST_CLOSED_TICKS,
+  CHEST_PERIOD_TICKS,
   HEAVY_ARMOR,
   HEAVY_HP,
   LIGHT_HP,
   MAX_ARMOR,
+  PORTEUR_ARCHETYPE,
+  PORTEUR_ARMOR,
 } from '@shared/archetypes';
 import {
   BOSS_CHARGE_DAMAGE,
@@ -2037,18 +2040,18 @@ describe("l'armure et le chemin unique des degats (etape 5b, tache 1)", () => {
     // verifie ICI, c'est la consequence en jeu : le plus blinde du bestiaire
     // perd des PV a chaque coup, et il en perd ce que la table annonce.
     const plusBlinde = [...ARCHETYPES].sort((a, b) => b.armor - a.armor)[0];
-    expect(BOSS_ARCHETYPES).toContain(plusBlinde?.id);
-    expect(plusBlinde?.armor).toBe(BOSS_ARMOR);
+    expect(plusBlinde?.id).toBe(PORTEUR_ARCHETYPE);
+    expect(plusBlinde?.armor).toBe(PORTEUR_ARMOR);
     expect(MAX_ARMOR).toBeLessThan(1);
 
     const horde = new Horde(10);
-    addOne(horde, 1, 0, 0, BOSS_ARCHETYPE);
+    addOne(horde, 1, 0, 0, PORTEUR_ARCHETYPE);
     horde.hp[0] = 100;
 
+    // Au tick 0, son coffre est ferme : 10 x (1 - 0,6) = 4.
     appliquerDegats(horde, 0, 10, solNu(), 0, new Set());
 
-    // 10 x (1 - 0,4) = 6.
-    expect(horde.hp[0]).toBeCloseTo(94, 5);
+    expect(horde.hp[0]).toBeCloseTo(96, 5);
     // La propriete elle-meme, dite telle quelle.
     expect(horde.hp[0] ?? 0).toBeLessThan(100);
   });
@@ -2217,6 +2220,14 @@ describe('armureA — la Supraconduction rabote l armure (etape 5b, tache 7)', (
     const horde = new Horde(10);
     addOne(horde, 1, 0, 0, LOURD);
     expect(armureA(horde, 0, solNu(), 0)).toBe(HEAVY_ARMOR);
+  });
+
+  it('le porteur ne se couvre que coffre ferme', () => {
+    const horde = new Horde(10);
+    addOne(horde, 1, 0, 0, PORTEUR_ARCHETYPE);
+    expect(armureA(horde, 0, solNu(), CHEST_CLOSED_TICKS - 1)).toBe(PORTEUR_ARMOR);
+    expect(armureA(horde, 0, solNu(), CHEST_CLOSED_TICKS)).toBe(0);
+    expect(armureA(horde, 0, solNu(), CHEST_PERIOD_TICKS)).toBe(PORTEUR_ARMOR);
   });
 
   it('dans une zone de Supraconduction, retire exactement SUPRACONDUCTION_ARMOR_REDUCTION', () => {

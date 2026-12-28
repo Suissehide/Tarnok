@@ -240,9 +240,10 @@ export type Role = 'nuee' | 'troupe' | 'brute' | 'colosse';
  * - `kamikaze` : explose a sa mort ; au contact, il allume sa meche (`KAMIKAZE_FUSE_S`) ;
  * - `chaman` : les monstres dans son aura encaissent moitie moins ;
  * - `aucun` : marche droit vers sa cible.
- * - `porteur` : le porteur de coffre — attend loin de l'equipe,
- *   fuit le joueur le plus proche a `PORTEUR_FLEE_RADIUS`.
- * - `proie` : la proie de la chasse (etape 16) — la regle du porteur, a sa vitesse.
+ * - `porteur` : le porteur de coffre — marche sur l'equipe coffre ferme, puis
+ *   se plante, l'ouvre et crache des couronnes (`chestOpenTicks`).
+ * - `proie` : la proie de la chasse (etape 16) — attend, puis fuit le joueur
+ *   le plus proche a `PROIE_FLEE_RADIUS`.
  */
 export type Behavior =
   | 'aucun'
@@ -342,25 +343,45 @@ export const THIEF_FLEE_SPEED = 1.3;
 /**
  * Le porteur de coffre : une elite d'UN
  * exemplaire, que le directeur demande une fois par palier et que le hasard
- * ne tire jamais (il n'est pas dans `STEP2_ARCHETYPES`). Un voleur agrandi,
- * avec SA regle de fuite (`Horde.retarget`) : il n'en partage que les textures.
+ * ne tire jamais (il n'est pas dans `STEP2_ARCHETYPES`). Un voleur agrandi : il
+ * n'en partage que les textures.
+ *
+ * Il ne fuit PAS : remonter le champ de flux a l'envers finissait dans un
+ * cul-de-sac sur trois cartes sur quatre. Il vient au contact par le chemin de
+ * la horde, et tout son rythme se derive du tick (`chestOpenTicks`).
  */
 export const PORTEUR_NAME = 'porteur';
-/** Ses PV, en multiple de `HEAVY_HP` comme le boss : 200 au palier 0, puis `palierHp`. */
-export const PORTEUR_HP_MULTIPLE = 10;
-export const PORTEUR_HP = HEAVY_HP * PORTEUR_HP_MULTIPLE;
 /**
- * Il fuit si le joueur le plus proche — positions RETARDEES, celles du
- * flowfield — est a cette distance ou moins. Hors du rayon, il attend.
- *
- * ⚠️ **Le reglage de difficulte du porteur** : la plupart des armes portent
- * au-dela de 400 px ; un tireur qui s'arrete a 450 px le crible pendant qu'il
- * attend.
- * Si c'est trop facile au playtest, c'est ce nombre (ou les PV) qu'on monte.
+ * Ses PV PAR JOUEUR, en multiple de `HEAVY_HP` comme le boss : 400 au niveau 1,
+ * puis `monsterHp`. Il vient a l'equipe : sans le facteur joueurs, quatre
+ * l'abattraient avant la premiere ouverture.
  */
-export const PORTEUR_FLEE_RADIUS = 400;
-/** Sa vitesse en part de `PLAYER_SPEED` : un peu moins vite qu'un joueur. */
-export const PORTEUR_SPEED_FACTOR = 0.9;
+export const PORTEUR_HP_MULTIPLE = 20;
+export const PORTEUR_HP = HEAVY_HP * PORTEUR_HP_MULTIPLE;
+/** Sa vitesse en part de `PLAYER_SPEED` : on le distance, mais il revient. */
+export const PORTEUR_SPEED_FACTOR = 0.6;
+/** Coffre ferme, il s'en couvre. Ouvert, il n'a plus d'armure (`armureA`). */
+export const PORTEUR_ARMOR = 0.6;
+/** Son rythme : 3 s de marche coffre ferme, puis 2 s plante, coffre ouvert. */
+export const CHEST_PERIOD_TICKS = 150;
+export const CHEST_CLOSED_TICKS = 90;
+/**
+ * Les couronnes de tirs, en ticks APRES l'ouverture. La premiere laisse le
+ * temps de voir le coffre s'ouvrir ; apres la derniere, il reste a decouvert.
+ */
+export const CHEST_RING_TICKS: readonly number[] = [20, 30, 40];
+export const CHEST_RING_SHOTS = 10;
+export const CHEST_RING_LIFE_S = 1.6;
+
+/**
+ * Depuis combien de ticks le coffre est ouvert au tick `tick`, `-1` s'il est
+ * ferme. Pur, comme `leapFactor` : le tick absolu, rien d'autre, donc le meme
+ * coffre des deux cotes sans un octet.
+ */
+export function chestOpenTicks(tick: number): number {
+  const phase = tick % CHEST_PERIOD_TICKS;
+  return phase < CHEST_CLOSED_TICKS ? -1 : phase - CHEST_CLOSED_TICKS;
+}
 /**
  * Dessine 1,6 fois plus gros qu'un voleur ordinaire — et TOUCHE 1,6 fois plus
  * large : hors boss, `hitScale` vaut `bodyScale`.
@@ -370,14 +391,18 @@ export const PORTEUR_BODY_SCALE = 1.6;
 /**
  * La proie de la chasse (etape 16, §5) : une elite que le SALON fait naitre
  * pendant l'evenement, jamais le hasard ni le directeur. Un gnoll agrandi qui
- * emprunte la regle de fuite du porteur (`Horde.retarget`) — attendre loin,
- * fuir le plus proche sous `PORTEUR_FLEE_RADIUS` — a sa vitesse a elle.
+ * attend loin, et fuit le plus proche sous `PROIE_FLEE_RADIUS` (`Horde.retarget`).
  */
 export const PROIE_NAME = 'proie';
 /** Ses PV, en multiple de `HEAVY_HP` : 160 au niveau 1, puis `monsterHp` (etape 15). */
 export const PROIE_HP_MULTIPLE = 8;
 export const PROIE_HP = HEAVY_HP * PROIE_HP_MULTIPLE;
-/** 195 px/s : plus lente que le porteur (234), on la rattrape a 65 px/s. */
+/**
+ * Elle fuit si le joueur le plus proche — positions RETARDEES, celles du
+ * flowfield — est a cette distance ou moins. Hors du rayon, elle attend.
+ */
+export const PROIE_FLEE_RADIUS = 400;
+/** 195 px/s : on la rattrape a 65 px/s. */
 export const PROIE_SPEED_FACTOR = 0.75;
 /** Dessinee 1,6 fois plus grande — et touchee 1,6 fois plus large, comme le porteur. */
 export const PROIE_BODY_SCALE = 1.6;
@@ -494,8 +519,11 @@ function bodyScaleOf(name: string, role: Role): number {
   return BOSS_NAMES.includes(name) ? BOSS_BODY_SCALE : ROLES[role].bodyScale;
 }
 
-/** L'armure du role ; celle du boss a part. Meme forme que `hpOf`. */
+/** L'armure du role ; celles du boss et du porteur a part. Meme forme que `hpOf`. */
 function armorOf(name: string, role: Role): number {
+  if (name === PORTEUR_NAME) {
+    return PORTEUR_ARMOR;
+  }
   return BOSS_NAMES.includes(name) ? BOSS_ARMOR : ROLES[role].armor;
 }
 

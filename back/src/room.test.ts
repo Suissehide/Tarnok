@@ -6136,16 +6136,17 @@ describe('etape 11 : le porteur de coffre dans le salon', () => {
     throw new Error('le porteur n est pas tombe en 4 s');
   }
 
-  it('nait a la 2e vague avec PORTEUR_HP a l echelle du niveau : 200 au niveau 1', () => {
+  it('nait a la 2e vague avec PORTEUR_HP par joueur, a l echelle du niveau : 800 a deux au niveau 1', () => {
     const room = new Room(0x11_0b_0001);
     room.join(1);
+    room.join(2);
     const id = jusquAuPorteur(room);
     const slot = room.horde.slotOf(id);
     expect(slot).toBeGreaterThanOrEqual(0);
     expect(room.horde.archetype[slot]).toBe(PORTEUR_ARCHETYPE);
     expect(room.palier).toBe(0);
-    expect(room.horde.hp[slot]).toBe(monsterHp(PORTEUR_HP, 1));
-    expect(room.horde.hp[slot]).toBe(200);
+    expect(room.horde.hp[slot]).toBe(2 * monsterHp(PORTEUR_HP, 1));
+    expect(room.horde.hp[slot]).toBe(800);
   });
 
   it('sa mort ouvre au tick suivant un etalage gele dont TOUTES les cartes sont au moins rares', () => {

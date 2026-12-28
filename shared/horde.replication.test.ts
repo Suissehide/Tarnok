@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { DECOY_LIFETIME_TICKS } from './abilities';
-import { archetypeOf, PORTEUR_ARCHETYPE, PROIE_ARCHETYPE } from './archetypes';
+import { archetypeOf, chestOpenTicks, PORTEUR_ARCHETYPE, PROIE_ARCHETYPE } from './archetypes';
 import { BOSS_CHARGE_LENGTH_PX, type BossCharge, makeBossCharge } from './boss';
 import {
   FLOWFIELD_CELL,
@@ -3024,14 +3024,14 @@ describe('etape 8 tache 6 : l Appat survit a la latence, avec et sans rejeu', ()
 });
 
 /**
- * La fuite du porteur se decide dans `retarget`, sur les positions RETARDEES,
- * les memes des deux cotes, a la meme cadence. Ce scenario le prouve sur une
+ * Le porteur marche et se plante au rythme de `chestOpenTicks`, derive du tick,
+ * le meme des deux cotes. Ce scenario le prouve sur une
  * vraie poursuite : un porteur, une foule autour, et deux chasseurs qui le
  * prennent en tenaille. Serveur et client doivent rester bit-identiques sur
  * TOUTE la poursuite, attente comprise.
  */
-describe('etape 11 : la fuite du porteur se derive a l identique', () => {
-  it('un porteur chasse par deux joueurs : 0,000 px de derive, attente et fuite comprises', () => {
+describe('le rythme du porteur se derive a l identique', () => {
+  it('un porteur face a deux joueurs : 0,000 px de derive, marche et coffre ouvert compris', () => {
     const mapSeed = 0x11_f1_ee01;
     const parts = [makeParticipant(mapSeed), makeParticipant(mapSeed)];
     const porteur: WaveOrder = {
@@ -3044,7 +3044,7 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
       anchorY: 3000,
       count: 1,
     };
-    // Une foule autour : la fuite doit traverser du monde, pas un desert.
+    // Une foule autour : il doit traverser du monde, pas un desert.
     const foule: WaveOrder = {
       waveId: 2,
       spawnTick: 0,
@@ -3071,8 +3071,7 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
     const stepsPerField = Math.max(1, Math.round(TICK_HZ / FLOWFIELD_HZ));
     let maxDrift = 0;
     let mismatches = 0;
-    let vuAttendre = false;
-    let vuFuir = false;
+    let vuPlante = false;
 
     for (let tick = 0; tick < 600; tick++) {
       // La tenaille : deux chasseurs partis a 1 200 px de part et d'autre,
@@ -3106,10 +3105,8 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
         }
       }
       const s = serveur.horde.slotOf(id);
-      if (s >= 0 && serveur.horde.fleeing[s] === 1) {
-        vuFuir = true;
-      } else if (s >= 0 && serveur.horde.stopped[s] === 1) {
-        vuAttendre = true;
+      if (s >= 0 && serveur.horde.stopped[s] === 1 && chestOpenTicks(tick) >= 0) {
+        vuPlante = true;
       }
     }
 
@@ -3118,11 +3115,9 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
     );
     expect(mismatches).toBe(0);
     expect(maxDrift).toBe(0);
-    // ⚠️ **Le decor produit-il ce qu'il pretend mesurer ?** Sans ces trois
-    // lignes, un porteur qui n'aurait jamais attendu, jamais fui ou jamais
-    // bouge passerait la derive nulle sans rien prouver.
-    expect(vuAttendre).toBe(true);
-    expect(vuFuir).toBe(true);
+    // ⚠️ **Le decor produit-il ce qu'il pretend mesurer ?** Un porteur jamais
+    // plante ou jamais deplace passerait la derive nulle sans rien prouver.
+    expect(vuPlante).toBe(true);
     const fin = serveur.horde.slotOf(id);
     expect(
       Math.hypot((serveur.horde.x[fin] ?? 0) - depart.x, (serveur.horde.y[fin] ?? 0) - depart.y),
@@ -3131,23 +3126,12 @@ describe('etape 11 : la fuite du porteur se derive a l identique', () => {
 });
 
 /**
- * Une mort tardive qui decale le porteur par deoverlap pourrait faire
- * basculer differemment le seuil binaire de `PORTEUR_FLEE_RADIUS` d'un cote
- * et de l'autre. Pour que ce cas existe vraiment, le porteur doit chevaucher
- * ses voisins : une derive globale de horde ne le prouve pas, la grosse
- * grappe restant hors de `SEPARATION_RADIUS`.
- *
- * Une petite « escorte » partage donc l'archetype du porteur (meme vitesse,
- * meme regle de fuite/attente) et nait sur son ancre : ses membres restent a
- * quelques pixels de lui tout au long de la poursuite. La mort est programmee
- * PENDANT la fuite, pas l'attente (`stopped` ne bouge jamais par vitesse) :
- * `#applyDeoverlap` fait ceder l'entite la PLUS LOIN de son champ vise (voir
- * `#isBehind`/`#fieldDistAt`), et un porteur qui s'eloigne du joueur grandit
- * sa distance plus vite qu'une escorte qui continue de le viser. C'est donc
- * lui qui se deplace quand un voisin d'escorte meurt. Au tick 274, peu apres
- * que le porteur a franchi `PORTEUR_FLEE_RADIUS` sur ce decor, le serveur tue
- * les 3 voisins d'escorte les plus proches ; le client l'apprend DEATH_DELAY
- * ticks plus tard, avec la recette habituelle (`replayTick`,
+ * Une mort tardive decale le porteur par deoverlap. Pour que ce cas existe
+ * vraiment, il doit chevaucher ses voisins : la grosse grappe reste hors de
+ * `SEPARATION_RADIUS`. Une petite « escorte » partage donc son archetype (meme
+ * vitesse, meme regle) et nait sur son ancre. Le serveur tue les 3 voisins
+ * d'escorte les plus proches au tick DEATH_TICK ; le client l'apprend
+ * DEATH_DELAY ticks plus tard, avec la recette habituelle (`replayTick`,
  * `HordeHistory.restore` puis rejeu).
  */
 describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', () => {
@@ -3328,8 +3312,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
       }
       client.hordeHistory.record(tick, client.horde);
 
-      // Le serveur arbitre et applique a l'instant : pendant que le porteur
-      // fuit (tick 274, 7 ticks apres sa premiere fuite), les DEATH_COUNT
+      // Le serveur arbitre et applique a l'instant : les DEATH_COUNT
       // voisins d'escorte les plus proches de lui meurent — un coup de zone
       // plausible a cet instant precis, pas un tirage.
       if (tick === DEATH_TICK) {
@@ -3403,7 +3386,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
     return { maxDrift, bearerDrift, vuAttendre, vuFuir, deplacement };
   }
 
-  it('scenario PT1 - sans rejeu, une mort tardive pendant la fuite deplace le porteur LUI-MEME, pas seulement la foule', () => {
+  it('scenario PT1 - sans rejeu, une mort tardive deplace le porteur LUI-MEME, pas seulement la foule', () => {
     const r = runChaseDeathScenario(0x11_f1_ee01, false);
     process.stdout.write(
       `etape 11, scenario PT1 (sans rejeu) : derive du porteur ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
@@ -3418,20 +3401,15 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
     process.stdout.write(
       `etape 11, scenario PT2 (avec rejeu) : derive du porteur ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
     );
-    // Memes preuves de non-vacuite que le scenario sans mort ci-dessus : le
-    // porteur attend, fuit, et finit deplace — sinon une derive nulle ne
-    // prouverait rien.
+    // Memes preuves de non-vacuite que le scenario sans mort ci-dessus.
     expect(r.vuAttendre).toBe(true);
-    expect(r.vuFuir).toBe(true);
     expect(r.deplacement).toBeGreaterThan(50);
     expect(r.bearerDrift).toBe(0);
     expect(r.maxDrift).toBe(0);
   });
 
   /**
-   * Etape 16 : la proie de la chasse emprunte la regle du porteur
-   * (`behavior === 'porteur' || 'proie'`) a une autre vitesse (195 px/s au
-   * lieu de 234). Meme mort tardive, mais PAS le meme decor que PT1/PT2 :
+   * Etape 16 : la proie de la chasse, qui attend puis fuit. Meme mort tardive, mais PAS le meme decor que PT1/PT2 :
    * sur la graine 0x11_f1_ee01, a 195 px/s, la mort tardive ne laisse aucune
    * derive mesurable (effet de geometrie propre a cette carte) ; 0x11_f1_ee39
    * en laisse une. Sans rejeu la proie et la horde derivent, avec rejeu
