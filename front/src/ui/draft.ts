@@ -33,6 +33,7 @@ import {
   UPGRADE,
   VELOCITY_PER_UPGRADE,
   VENOM_PER_UPGRADE,
+  WEAPON_MASTERY,
   type WeaponKind,
   weaponOf,
 } from '@shared/weapons';
@@ -151,13 +152,23 @@ const COUNTED: Partial<Record<WeaponKind, string>> = {
   onde: 'onde',
 };
 
-/** Ce qu'une carte d'arme ameliore chez qui la possede deja — voir `UPGRADE`. */
+/**
+ * Ce qu'une carte d'arme ameliore chez qui la possede deja : la maitrise
+ * (`WEAPON_MASTERY`), que toute carte donne, puis son aspect (`UPGRADE`). La
+ * carte « degats » les compose en un seul nombre.
+ */
 export function upgradeLabel(card: Card): string {
+  const maitrise = 1 + WEAPON_MASTERY;
+  const degats = (card.upgrade ?? weaponOf(card.refId).perks[0]) === UPGRADE.DAMAGE;
+  const gain = degats ? maitrise * (1 + DAMAGE_PER_UPGRADE) : maitrise;
+  const texte = `+${Math.round((gain - 1) * 100)} % dégâts`;
+  return degats ? texte : `${texte}, ${aspectLabel(card)}`;
+}
+
+function aspectLabel(card: Card): string {
   const pct = (f: number): string => `${Math.round(f * 100)} %`;
   const weapon = weaponOf(card.refId);
   switch (card.upgrade ?? weapon.perks[0]) {
-    case UPGRADE.DAMAGE:
-      return `+${pct(DAMAGE_PER_UPGRADE)} dégâts`;
     case UPGRADE.FIRE_RATE:
       return `+${pct(FIRE_RATE_PER_UPGRADE)} cadence`;
     case UPGRADE.ZONE:

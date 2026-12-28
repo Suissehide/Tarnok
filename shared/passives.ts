@@ -332,7 +332,7 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     name: 'represailles',
     label: 'Représailles',
     kind: 'thorns',
-    magnitude: 25,
+    magnitude: 60,
     tier: 'epique',
   },
   {

@@ -24,7 +24,7 @@ describe('etape 7b tache 1 : le catalogue', () => {
   });
 
   /**
-   * Le prix du palier `n` est `price * n` : un palier plus haut coute plus
+   * Le prix du palier `n` est `price * n(n+1)/2` : un palier plus haut coute plus
    * cher, et c'est la seule propriete que ce test garde — les valeurs elles
    * memes sont un REGLAGE DE JEU.
    */

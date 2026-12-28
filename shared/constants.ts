@@ -270,17 +270,15 @@ export const LEVEL_FREEZE_TICKS = 60;
 export const LEVEL_RESUME_TICKS = 30;
 
 /**
- * Base de la courbe d'experience : le seuil pour passer du niveau `n` a
- * `n + 1` vaut `LEVEL_XP_BASE * n * playerCount`. Sans le facteur
- * `playerCount`, une equipe de quatre gelerait quatre fois plus souvent
- * qu'un joueur seul.
+ * Base de la courbe d'experience : voir `xpToNextLevel`
+ * (`shared/paliers.ts`), qui y met le niveau et le nombre de joueurs.
  *
  * ⚠️ Doit rester assez petite pour qu'un SEUL seuil tienne sur les 16 bits de
  * `SnapshotMessage.xp` : `xp` est remis a l'excedent apres chaque niveau
  * (voir `Room.#gainXp`), et le plus grand seuil pratique reste tres loin de
  * 65535.
  */
-export const LEVEL_XP_BASE = 10;
+export const LEVEL_XP_BASE = 12;
 
 /**
  * Nombre de slots d'armes d'un joueur.
@@ -467,15 +465,15 @@ export const RETALIATION_RADIUS = 150;
 
 /**
  * Degats bruts d'un Choc thermique sur chaque ennemi dans `REACTION_RADIUS`.
- * Plus que `HEAVY_HP` (20) : la reaction tue la pietaille lourde d'un coup, la
+ * Plus que `HEAVY_HP` (45) : la reaction tue la pietaille lourde d'un coup, la
  * ou la Braise seule ne fait qu'entamer sa reserve. L'etat persistant est
  * discret, la reaction spectaculaire.
  *
- * ⚠️ **Reglage de jeu, pas un invariant** : **aucun test ne doit ecrire 25 en
+ * ⚠️ **Reglage de jeu, pas un invariant** : **aucun test ne doit ecrire 60 en
  * dur** — les assertions se derivent de cette constante, ou la comparent a
  * `HEAVY_HP`.
  */
-export const REACTION_DAMAGE = 25;
+export const REACTION_DAMAGE = 60;
 
 /**
  * Nombre de vagues ordinaires avant le PREMIER boss (54 s, boss compris). Les
@@ -497,10 +495,9 @@ export const WAVES_PER_PALIER = 8;
 export const PORTAL_EVERY_WAVES = 20;
 
 /**
- * Pente de la montee du nombre d'ennemis par vague : `x (1 + 0,3 k)` au
- * palier `k`. Doublee quand les boss se sont espaces (deux fois moins de
- * paliers par minute), pour garder la meme montee dans le TEMPS ; l'or suit la
- * meme regle (`PALIER_HP_SCALE`, `GOLD_PER_PALIER_BASE`).
+ * Pente de la montee du nombre d'ennemis par vague : `x (1 + 0,15 k)` au
+ * palier `k`. Douce : la difficulte monte d'abord par les PV
+ * (`LEVEL_HP_SCALE`), pas par le nombre (demande de Leo, 28/12/2026).
  *
  * ⚠️ **C'est la duree de vie du jeu** : trop plate, la run n'a pas de fin ;
  * trop raide, le palier 8 est un mur.
@@ -510,7 +507,7 @@ export const PORTAL_EVERY_WAVES = 20;
  * pas lui qui protege du debordement, mais la marge entre le regime etabli et
  * `MAX_ENTITIES`, que `back/src/wave-director.test.ts` mesure.
  */
-export const PALIER_COUNT_SCALE = 0.3;
+export const PALIER_COUNT_SCALE = 0.15;
 
 /**
  * Base de la montee de l'OR par palier : `x 1,25^k` au palier `k`
@@ -521,7 +518,7 @@ export const PALIER_COUNT_SCALE = 0.3;
 export const PALIER_HP_SCALE = 1.25;
 
 /**
- * Base de la montee des points de vie des monstres : `x 1,10^(niveau - 1)` au
+ * Base de la montee des points de vie des monstres : `x 1,18^(niveau - 1)` au
  * niveau d'equipe `niveau` (`monsterHp`, `shared/paliers.ts`). TOUS les
  * monstres la suivent, pietaille legere comprise, le boss et le porteur aussi.
  *
@@ -533,11 +530,11 @@ export const PALIER_HP_SCALE = 1.25;
  * ⚠️ **Rien d'inne ne monte chez le joueur** : sa puissance vient des cartes
  * seules (Risk of Rain : l'accumulation fait la puissance), dont les cartes
  * « degats » d'arme se COMPOSENT (`DAMAGE_PER_UPGRADE`). C'est pour ca que la
- * pente est plus douce que l'ancienne pente de palier (1,12) : un build qui ne
- * prend aucune carte de degats prend du retard, et c'est la pression voulue.
- * 2,4 au niveau 10, 6,1 au niveau 20, 15,9 au niveau 30. A regler au playtest.
+ * pente suit celle d'une arme qu'on ameliore (`WEAPON_MASTERY`) : qui eparpille
+ * ses cartes prend du retard, et c'est la pression voulue. 4,4 au niveau 10,
+ * 23 au niveau 20. A regler au playtest.
  */
-export const LEVEL_HP_SCALE = 1.1;
+export const LEVEL_HP_SCALE = 1.18;
 
 /**
  * Or verse a l'equipe quand le boss du palier 0 tombe ; les paliers suivants
@@ -695,10 +692,10 @@ export const VERGLAS_INERTIA_DAMPING = 0.9;
  * Un DEGAT, donc lu par le SERVEUR seul : aucune contrainte de replication,
  * les morts voyagent deja par `DEATHS`.
  *
- * 0,2 : une pietaille legere (`LIGHT_HP`) prise dans un carambolage meurt en
- * 25 ticks de contact. Valeur de depart.
+ * 0,45 : une troupe (`LIGHT_HP`) prise dans un carambolage meurt en 27 ticks de
+ * contact au niveau 1. Valeur de depart.
  */
-export const VERGLAS_COLLISION_DAMAGE_PER_TICK = 0.2;
+export const VERGLAS_COLLISION_DAMAGE_PER_TICK = 0.45;
 
 /**
  * Armure retiree (SOUSTRAITE) a qui se tient dans une zone portant l'element

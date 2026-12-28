@@ -19,9 +19,11 @@ import {
   NECRO_RAISE_MAX,
   PORTEUR_ARCHETYPE,
   PROIE_ARCHETYPE,
+  ROLES,
   SHAMAN_AURA_RADIUS,
   SPLIT_CHILD,
   SPLIT_COUNT,
+  STEP2_ARCHETYPES,
   THIEF_STEAL_SHARE,
 } from '@shared/archetypes';
 import {
@@ -46,10 +48,10 @@ import {
   FLOWFIELD_CELL,
   FLOWFIELD_HZ,
   LEVEL_RESUME_TICKS,
-  LEVEL_XP_BASE,
   LIFESTEAL_DPS_CAP,
   MAP_SIZE,
   MAX_ENTITIES,
+  MAX_PER_WAVE,
   MAX_PLAYERS,
   ORB_PICKUP_RADIUS,
   PORTAL_EVERY_WAVES,
@@ -97,7 +99,14 @@ import {
   type Onde,
   ondeIsOver,
 } from '@shared/onde-frappe';
-import { bossHp, extractGold, levelHpScale, monsterHp, palierGold } from '@shared/paliers';
+import {
+  bossHp,
+  extractGold,
+  levelHpScale,
+  monsterHp,
+  palierGold,
+  xpToNextLevel,
+} from '@shared/paliers';
 import { PASSIVES } from '@shared/passives';
 import { PlayerHistory } from '@shared/player-history';
 import { type Anchor, Projectiles } from '@shared/projectiles';
@@ -167,7 +176,7 @@ import {
 import { Draft } from './draft';
 import { EventRun, NOIR_DRAIN_PER_SEC, placeEvent } from './evenement';
 import { Portal } from './portal';
-import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
+import { WaveDirector } from './wave-director';
 
 /**
  * Le salon ne connait pas le reseau.
@@ -491,6 +500,8 @@ export class Room {
   #attackRank = 0;
   #pendingCharges: BossCharge[] = [];
   #pendingOrders: WaveOrder[] = [];
+  /** L'archetype de chaque ordre emis, par `waveId`. Voir `#orbXp`. */
+  readonly #archetypeOfWave = new Map<number, number>();
   #pendingDeaths: IdBatch[] = [];
   #pendingPickups: IdBatch[] = [];
   #pendingLevelUps: LevelUpEvent[] = [];
@@ -1666,14 +1677,7 @@ export class Room {
 
     // Une vague est un GROUPE d'ordres (principal, escorte) : chacun nait dans
     // l'ordre, et la vague ne compte qu'UNE fois pour le portail.
-    const vague = this.#director.dueWave(
-      this.#tick,
-      xs,
-      ys,
-      this.#level,
-      this.#fields[0],
-      soloTuning(this.#players.size, this.#level),
-    );
+    const vague = this.#director.dueWave(this.#tick, xs, ys, this.#level, this.#fields[0]);
     for (const order of vague) {
       // ⚠️ **Lu AVANT `spawn`, et avant tout le reste** : `bossWaveId` designe
       // le boss que `due` vient eventuellement de demander.
@@ -1733,7 +1737,7 @@ export class Room {
           }
         }
       }
-      this.#pendingOrders.push(order);
+      this.#annonce(order);
     }
     // Etape 14 : la vague qui vient de sortir a peut-etre marque un evenement.
     // Lue ICI, une fois : le directeur l'oublie a la lecture.
@@ -2080,21 +2084,22 @@ export class Room {
       // et `dropsOrb` sont disjoints, donc `PICKUPS` n'a pas besoin d'un octet
       // de plus pour dire ce qui a ete pris.
       let pieces = 0;
+      let xp = 0;
       for (const id of pickedIds) {
         if (dropsCoin(id)) {
           pieces++;
+        } else {
+          // Une piece ne vaut aucune experience, sans quoi la rarefier
+          // reviendrait a ralentir les niveaux.
+          xp += this.#orbXp(id);
         }
       }
       // ⚠️ **Une piece vaut UN or, et il n'y a pas de constante pour le dire.**
       // La rarete et la valeur decriraient la meme grandeur a deux endroits ;
       // le seul levier est `COIN_DROP_ONE_IN`, et sa doc porte le raisonnement.
       this.#gold += pieces;
-      // Les orbes restantes, et elles seules : une piece ne vaut aucune
-      // experience, sans quoi la rarefier reviendrait a ralentir les niveaux.
-      const orbes = pickedIds.length - pieces;
-      if (orbes > 0) {
-        const valeur = soloTuning(this.#players.size, this.#level) ? SOLO_ORB_XP : 1;
-        this.#gainXp(orbes * XP_PER_ORB * valeur);
+      if (xp > 0) {
+        this.#gainXp(xp);
       }
     }
 
@@ -2376,6 +2381,23 @@ export class Room {
     this.#pendingZones.push({ kind, x, y, bornTick: this.#tick, by: p.id });
   }
 
+  /** Annonce un ordre, et retient son archetype : un orbe n'est qu'une identite (`#orbXp`). */
+  #annonce(order: WaveOrder): void {
+    this.#pendingOrders.push(order);
+    this.#archetypeOfWave.set(order.waveId, order.archetype);
+  }
+
+  /**
+   * L'experience d'un orbe : celle du role de l'ennemi qui l'a laisse, pour que
+   * la vague de robustes paie autant que la nuee. Boss, porteur et proie ont
+   * leur propre recompense : un orbe simple.
+   */
+  #orbXp(id: number): number {
+    const archetype = this.#archetypeOfWave.get(Math.floor(id / MAX_PER_WAVE));
+    const tiree = archetype !== undefined && STEP2_ARCHETYPES.includes(archetype);
+    return XP_PER_ORB * (tiree ? ROLES[archetypeOf(archetype).role].xp : 1);
+  }
+
   /**
    * Applique l'echelle de PV du NIVEAU d'equipe aux entites nees a ce tick,
    * c'est-a-dire a tous les creneaux a partir de `depuis`.
@@ -2386,8 +2408,6 @@ export class Room {
    * l'echelle et un client a PV bruts ne derivent pas. La regle vit dans
    * `monsterHp` (`shared/paliers.ts`).
    *
-   * Seul, la pietaille legere tient en plus `SOLO_LIGHT_HP` fois plus.
-   *
    * ⚠️ **LE BOSS NE PASSE PAS PAR ICI** : `step` ecrit sa reserve par `bossHp`,
    * qui contient deja `monsterHp`.
    *
@@ -2396,10 +2416,8 @@ export class Room {
    */
   #scaleMonsterHp(depuis: number): void {
     const niveau = this.#level;
-    const solo = soloTuning(this.#players.size, niveau);
     for (let i = depuis; i < this.horde.count; i++) {
-      const renfort = solo && isLight(this.horde.archetype[i] ?? 0) ? SOLO_LIGHT_HP : 1;
-      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau) * renfort;
+      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau);
     }
   }
 
@@ -3086,7 +3104,7 @@ export class Room {
     const before = this.horde.count;
     this.horde.spawn(order, this.#fields[0]);
     this.#scaleMonsterHp(before);
-    this.#pendingOrders.push(order);
+    this.#annonce(order);
     return this.horde.count > before ? entityIdOf(waveId, 0) : null;
   }
 
@@ -3377,9 +3395,9 @@ export class Room {
     }
   }
 
-  /** Seuil pour passer du niveau courant au suivant. Voir `LEVEL_XP_BASE`. */
+  /** Seuil pour passer du niveau courant au suivant. Voir `xpToNextLevel`. */
   #xpToNextLevel(): number {
-    return LEVEL_XP_BASE * this.#level * Math.max(1, this.#players.size);
+    return xpToNextLevel(this.#level, this.#players.size);
   }
 
   /**

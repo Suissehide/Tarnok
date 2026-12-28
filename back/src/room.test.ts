@@ -2,6 +2,7 @@ import { ABILITY_COOLDOWN_TICKS, VERB_IDS } from '@shared/abilities';
 import {
   ARCHETYPES,
   archetypeIdOf,
+  archetypeOf,
   BOSS_ARCHETYPE,
   BOSS_ARCHETYPES,
   BOSS_HP_PER_PLAYER,
@@ -12,6 +13,8 @@ import {
   PORTEUR_HP,
   PROIE_ARCHETYPE,
   PROIE_HP,
+  ROLES,
+  SWARM_HP,
 } from '@shared/archetypes';
 import {
   ATTACK,
@@ -35,9 +38,9 @@ import {
   FLOWFIELD_CELL,
   LEVEL_FREEZE_TICKS,
   LEVEL_RESUME_TICKS,
-  LEVEL_XP_BASE,
   MAP_SIZE,
   MAX_ENTITIES,
+  MAX_PER_WAVE,
   MAX_PLAYERS,
   ORB_DROP_ONE_IN,
   ORB_PICKUP_RADIUS,
@@ -74,7 +77,7 @@ import { FlowField } from '@shared/flowfield';
 import { dropsCoin, dropsOrb, entityIdOf, leavesDrop } from '@shared/horde';
 import { Loadout } from '@shared/loadout';
 import { FRAPPE_DELAY_TICKS } from '@shared/onde-frappe';
-import { bossHp, extractGold, monsterHp, palierGold } from '@shared/paliers';
+import { bossHp, extractGold, monsterHp, palierGold, xpToNextLevel } from '@shared/paliers';
 import { PASSIVES, type PassiveKind, passiveOf } from '@shared/passives';
 import { Projectiles } from '@shared/projectiles';
 import {
@@ -111,7 +114,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { REACTION_COOLDOWN_TICKS, spreadMarkOnDeath } from './combat';
 import { CHASSE_PREY } from './evenement';
 import { type AccountGrants, type DraftOpenEvent, Room } from './room';
-import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
+import { WaveDirector } from './wave-director';
 
 const DT = 1 / TICK_HZ;
 
@@ -633,17 +636,26 @@ describe('Room et la horde', () => {
   });
 });
 
+/** Les PV des monstres poses par defaut : un coup de dague suffit. */
+const UN_COUP = SWARM_HP;
+
 /**
  * Fait apparaitre une seule entite a une position controlee, hors du
  * mecanisme normal de `WaveDirector` — meme technique que dans
  * `combat.test.ts` et les tests `shared/*.test.ts`.
  */
-function spawnMonsterAt(room: Room, waveId: number, x: number, y: number, archetype = 0): number {
+function spawnMonsterAt(
+  room: Room,
+  waveId: number,
+  x: number,
+  y: number,
+  archetype?: number,
+): number {
   const order: WaveOrder = {
     waveId,
     spawnTick: room.tick,
     seed: 1,
-    archetype,
+    archetype: archetype ?? 0,
     formation: FORMATION.SCATTER,
     anchorX: x,
     anchorY: y,
@@ -651,6 +663,9 @@ function spawnMonsterAt(room: Room, waveId: number, x: number, y: number, archet
   };
   room.horde.spawn(order);
   const slot = room.horde.count - 1;
+  if (archetype === undefined) {
+    room.horde.hp[slot] = UN_COUP;
+  }
   room.horde.x[slot] = x;
   room.horde.y[slot] = y;
   return room.horde.entityIdAt(slot);
@@ -680,6 +695,7 @@ function spawnWaveAt(room: Room, waveId: number, count: number, x: number, y: nu
     const slot = room.horde.count - count + i;
     // Espaces de plus de `SEPARATION_RADIUS` : sans ça la repulsion les
     // disperse pendant qu'ils attendent leur tour d'etre cibles.
+    room.horde.hp[slot] = UN_COUP;
     room.horde.x[slot] = x;
     room.horde.y[slot] = y + i * 40;
     ids.push(room.horde.entityIdAt(slot));
@@ -1397,21 +1413,11 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
       const impacts = (cartes: number) =>
         Math.ceil(HEAVY_HP / (degats * (1 + magnitude * cartes) * (1 - HEAVY_ARMOR)));
 
-      // Sanity : c'est bien CINQ impacts de dague qu'il faut sans carte
-      // (20 / (5 x 0,85) = 4,7) — sinon la fixture ne met pas en scene le cas
-      // qu'on croit.
-      expect(impactsPourTuer(0)).toBe(5);
-      expect(impacts(0)).toBe(5);
-
-      // ⚠️ **UNE carte ne suffit pas : le nombre d'impacts est un ENTIER, et
-      // le bonus une fraction.** 20 PV / (5 x 1,1 x 0,85) = 4,28, donc
-      // toujours cinq impacts.
-      expect(impactsPourTuer(1)).toBe(5);
-      expect(impacts(1)).toBe(5);
-
-      // **L'issue change a DEUX cartes** (20 / (5 x 1,2 x 0,85) = 3,92 -> 4).
-      expect(impactsPourTuer(2)).toBe(4);
-      expect(impacts(2)).toBe(4);
+      // Le compte de la salle est celui de la formule, carte apres carte.
+      for (const cartes of [0, 1, 2]) {
+        expect(impactsPourTuer(cartes)).toBe(impacts(cartes));
+      }
+      // **L'issue change a DEUX cartes.**
       expect(impactsPourTuer(2)).toBeLessThan(impactsPourTuer(0));
     });
 
@@ -1549,9 +1555,7 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
     // tas serait etale. La, chacun meurt a quelques pixels de son point
     // d'apparition.
     const tas = { x: depart.x + 150, y: depart.y };
-    // Seuils solo : le passage du niveau `n` au suivant coute
-    // `LEVEL_XP_BASE * n`, soit 10 puis 20 puis 30 — donc 30 d'experience d'un
-    // seul tick franchissent DEUX seuils, et 60 en franchiraient trois.
+    // Seuils solo : ceux de `xpToNextLevel`, cumules sur deux et trois niveaux.
     //
     // ⚠️ **Le tas est ramasse d'UN SEUL coup** (voir la note dans la boucle
     // ci-dessous), donc son total est exactement ce que `#gainXp` recoit : il
@@ -1559,9 +1563,11 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
     // tombe et le test ne prouve plus rien ; trop, un troisieme etalage
     // s'ouvre et le monde ne rend jamais la main a la derniere assertion. Les
     // deux bornes sont gardees juste en dessous, derivees de `XP_PER_ORB`.
-    const ORBES = 10;
-    expect(ORBES * XP_PER_ORB).toBeGreaterThanOrEqual(LEVEL_XP_BASE * (1 + 2));
-    expect(ORBES * XP_PER_ORB).toBeLessThan(LEVEL_XP_BASE * (1 + 2 + 3));
+    const ORBES = 17;
+    expect(ORBES * XP_PER_ORB).toBeGreaterThanOrEqual(xpToNextLevel(1, 1) + xpToNextLevel(2, 1));
+    expect(ORBES * XP_PER_ORB).toBeLessThan(
+      xpToNextLevel(1, 1) + xpToNextLevel(2, 1) + xpToNextLevel(3, 1),
+    );
     let morts = 0;
     let ticks = 0;
     let waveId = 1000;
@@ -1572,7 +1578,7 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
     // apparaissent bien plus loin que le tas, donc la visee ne les prend
     // jamais pour cible avant la fin de la boucle.
     let courant = -1;
-    while (morts < ORBES && ticks < 700) {
+    while (morts < ORBES && ticks < 1200) {
       if (courant < 0 || room.horde.slotOf(courant) < 0) {
         courant = spawnMonsterAt(room, waveId++, tas.x, tas.y);
       }
@@ -1806,7 +1812,11 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
     let seq = 1;
     let niveau = 1;
     let xpDesOrbes = 0;
+    const archetypes = new Map<number, number>();
     const fermeLEtalage = (): void => {
+      for (const o of room.drainWaveOrders()) {
+        archetypes.set(o.waveId, o.archetype);
+      }
       for (const up of room.drainLevelUps()) {
         niveau = Math.max(niveau, up.level);
       }
@@ -1832,11 +1842,24 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
       room.drainDraftResults();
     };
 
-    for (let tick = 0; tick < 400 && room.horde.count > 0; tick++) {
+    const compte = (): void => {
+      for (const lot of room.drainPickups()) {
+        ramasses.push(...lot.ids);
+        // Un orbe paie le role de l'ennemi qui l'a laisse (`Room#orbXp`).
+        for (const id of lot.ids.filter((x) => dropsOrb(x))) {
+          const a = archetypes.get(Math.floor(id / MAX_PER_WAVE));
+          xpDesOrbes += XP_PER_ORB * (a === undefined ? 1 : ROLES[archetypeOf(a).role].xp);
+        }
+      }
+    };
+    // Ce decor mesure l'or, pas la survie : le joueur garde ses PV, ici et au balayage.
+    const soigne = (): void => room.debugSetHp(1, room.maxHpOf(1));
+    for (let tick = 0; tick < 1600 && ids.some((id) => room.horde.slotOf(id) >= 0); tick++) {
+      soigne();
       aimAtNearestMonster(room, 1, seq++);
       room.step(DT);
       room.drainDeaths();
-      room.drainPickups();
+      compte();
       fermeLEtalage();
     }
     // ⚠️ **Un BALAYAGE, pas une ligne droite.** Le tas s'etale sur la largeur
@@ -1847,28 +1870,21 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
       const phase = Math.floor(tick / 60) % 4;
       const dx = phase === 0 || phase === 1 ? 127 : -127;
       const dy = phase === 1 || phase === 2 ? 127 : -127;
+      soigne();
       room.applyInput(1, seq++, dx, dy, 127, 0);
       room.step(DT);
       room.drainDeaths();
-      for (const lot of room.drainPickups()) {
-        ramasses.push(...lot.ids);
-        // Seul, un orbe vaut davantage des le niveau 2 : lu AVANT que
-        // `fermeLEtalage` n'apprenne la montee que ce lot vient de payer.
-        xpDesOrbes +=
-          lot.ids.filter((id) => dropsOrb(id)).length *
-          XP_PER_ORB *
-          (soloTuning(1, niveau) ? SOLO_ORB_XP : 1);
-      }
+      compte();
       fermeLEtalage();
     }
     // ⚠️ **L'experience TOTALE gagnee, pas le reste affiche.** `#xp` se voit
     // retirer le cout de chaque seuil franchi : le comparer tel quel a « une
     // orbe vaut `XP_PER_ORB` » mesurerait la courbe de niveau. On rajoute donc
-    // ce que les niveaux ont consomme — a un joueur, `LEVEL_XP_BASE * n` pour
+    // ce que les niveaux ont consomme — `xpToNextLevel` pour
     // passer du niveau `n` au suivant.
     let consomme = 0;
     for (let n = 1; n < niveau; n++) {
-      consomme += LEVEL_XP_BASE * n;
+      consomme += xpToNextLevel(n, 1);
     }
     const buffers: ArrayBuffer[] = [];
     room.snapshot({ push: (b: ArrayBuffer) => buffers.push(b) });
@@ -3736,7 +3752,6 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     room.debugSetLevel(NIVEAU);
     let pvPalier1: { poses: number; archetype: number } | null = null;
     let temoin = -1;
-    let renfort = 1;
     let vaguesSuivantes = 0;
     for (let t = 0; t < 60 * TICK_HZ && vaguesSuivantes === 0; t++) {
       room.step(DT);
@@ -3747,8 +3762,6 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
         if (pvPalier1 === null) {
           pvPalier1 = pvALApparition(room, o);
           temoin = entityIdOf(o.waveId, 0);
-          // Le joueur est seul : la pietaille legere est renforcee.
-          renfort = isLight(o.archetype) ? SOLO_LIGHT_HP : 1;
         } else {
           vaguesSuivantes++;
         }
@@ -3757,11 +3770,11 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     }
 
     expect(pvPalier1).not.toBeNull();
-    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU) * renfort, 4);
+    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU), 4);
     // LA MOITIE QUI COMPTE : au niveau 2, quelque chose monte VRAIMENT — tout
     // le monde, depuis l'etape 15, la pietaille legere comprise. Sans elle, la
     // ligne ci-dessus passe avec une echelle constamment egale a 1.
-    expect(pvPalier1?.poses).toBeGreaterThan((pvPalier1?.archetype ?? 0) * renfort);
+    expect(pvPalier1?.poses).toBeGreaterThan(pvPalier1?.archetype ?? 0);
 
     // ⚠️ **L'echelle s'applique aux entites NEES a ce tick, pas a la horde
     // entiere.** Un `#scaleMonsterHp(0)` la reappliquerait a tout le monde a
@@ -3861,12 +3874,11 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
       }
       room.step(DT);
       for (const o of room.drainWaveOrders()) {
-        // Le porteur nait aussi en vague de count 1 : seconde exception,
-        // exclue des deux compteurs (ni boss ni ordinaire).
+        // Le porteur n'est ni boss ni ordinaire : exclu des deux compteurs.
         if (o.archetype === PORTEUR_ARCHETYPE) {
           continue;
         }
-        if (o.count === 1) {
+        if (BOSS_ARCHETYPES.includes(o.archetype)) {
           ordresBoss++;
         } else {
           ordinaires++;
@@ -4048,7 +4060,6 @@ describe('le boss vit dans la horde (etape 6a, tache 3)', () => {
     // generateur qui ne sait plus produire que des boss.
     expect(ordinaires.length).toBeGreaterThanOrEqual(WAVES_PER_PALIER);
     expect(ordinaires.every((o) => !BOSS_ARCHETYPES.includes(o.archetype))).toBe(true);
-    expect(ordinaires.every((o) => o.count > 1)).toBe(true);
   }, 30_000);
 });
 
@@ -6136,7 +6147,7 @@ describe('etape 11 : le porteur de coffre dans le salon', () => {
     throw new Error('le porteur n est pas tombe en 4 s');
   }
 
-  it('nait a la 2e vague avec PORTEUR_HP par joueur, a l echelle du niveau : 800 a deux au niveau 1', () => {
+  it('nait a la 2e vague avec PORTEUR_HP par joueur, a l echelle du niveau : 810 a deux au niveau 1', () => {
     const room = new Room(0x11_0b_0001);
     room.join(1);
     room.join(2);
@@ -6146,7 +6157,7 @@ describe('etape 11 : le porteur de coffre dans le salon', () => {
     expect(room.horde.archetype[slot]).toBe(PORTEUR_ARCHETYPE);
     expect(room.palier).toBe(0);
     expect(room.horde.hp[slot]).toBe(2 * monsterHp(PORTEUR_HP, 1));
-    expect(room.horde.hp[slot]).toBe(800);
+    expect(room.horde.hp[slot]).toBe(810);
   });
 
   it('sa mort ouvre au tick suivant un etalage gele dont TOUTES les cartes sont au moins rares', () => {

@@ -43,25 +43,27 @@ export interface ShopItem {
 /**
  * ⚠️ **Les prix sont un REGLAGE DE JEU, pas un invariant.**
  *
- * L'ancre : une extraction au palier `k` verse
- * `GOLD_PER_PALIER_BASE * hpScale(k)` (soit 100 au palier 0) plus les pieces
- * ramassees, donc le premier article coute environ une extraction reussie a un
- * palier precoce. **A regler au playtest** ; aucun test n'ecrit un prix en dur.
+ * L'ancre : le premier palier d'un article coute le premier boss
+ * (`GOLD_PER_PALIER_BASE`). Les effets restent un appoint : la puissance d'une
+ * partie vient de ses cartes.
+ *
+ * Un compte garde les PALIERS qu'il a achetes, pas leur ancienne valeur : ils
+ * valent ce que dit cette table. **A regler au playtest** ; aucun test n'ecrit un prix en dur.
  */
 export const SHOP_ITEMS: readonly ShopItem[] = Object.freeze([
   // Inspire du catalogue de *Swarm* (LoL). Ecartes, parce que le client DERIVE
   // les salves de tous les joueurs sans connaitre leurs achats : zone, duree,
   // projectiles et critique.
-  bonus('puissance', 'Puissance', 'damage', 0.1, 8, 150),
-  bonus('armure', 'Armure', 'armor', 0.04, 5, 150),
-  bonus('vitalite', 'Vitalité', 'maxHp', 10, 5, 150),
-  // 0,2 PV/s par palier, comme la carte.
-  bonus('regain', 'Régénération', 'regen', 0.2, 5, 150),
-  bonus('celerite', 'Célérité', 'speed', 13, 4, 150),
-  bonus('aimant', 'Aimant', 'pickupRadius', 22, 3, 200),
-  bonus('cadence', 'Hâte', 'fireRate', 0.05, 5, 200),
-  bonus('savoir', 'Savoir', 'xp', 0.05, 5, 200),
-  bonus('fortune', 'Fortune', 'gold', 0.15, 3, 300),
+  bonus('puissance', 'Puissance', 'damage', 0.05, 8, 200),
+  bonus('armure', 'Armure', 'armor', 0.02, 5, 200),
+  bonus('vitalite', 'Vitalité', 'maxHp', 6, 5, 200),
+  // 0,1 PV/s par palier, la moitie de la carte.
+  bonus('regain', 'Régénération', 'regen', 0.1, 5, 200),
+  bonus('celerite', 'Célérité', 'speed', 8, 4, 200),
+  bonus('aimant', 'Aimant', 'pickupRadius', 14, 3, 250),
+  bonus('cadence', 'Hâte', 'fireRate', 0.03, 5, 250),
+  bonus('savoir', 'Savoir', 'xp', 0.03, 5, 250),
+  bonus('fortune', 'Fortune', 'gold', 0.1, 3, 400),
 ]);
 
 function bonus(
@@ -120,9 +122,13 @@ export function shopItemOf(id: string): ShopItem | undefined {
   return SHOP_ITEMS.find((i) => i.id === id);
 }
 
-/** Prix du palier `level` (1 = le premier). Croit lineairement avec le palier. */
+/**
+ * Prix du palier `level` (1 = le premier) : x1, x3, x6, x10, x15... Le premier
+ * reste a portee d'une extraction, le dernier est un but de long terme (Leo,
+ * 28/12/2026 : « trop fort et pas assez cher »).
+ */
 export function priceOf(item: ShopItem, level: number): number {
-  return item.price * level;
+  return (item.price * level * (level + 1)) / 2;
 }
 
 /**

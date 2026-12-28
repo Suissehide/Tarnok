@@ -122,7 +122,7 @@ describe('les nouveaux passifs, vus du salon', () => {
     room.step(DT);
     room.step(DT);
     const apres = room.horde.hp[room.horde.slotOf(id)] ?? 0;
-    expect(10_000 - apres).toBeCloseTo(25, 3);
+    expect(10_000 - apres).toBeCloseTo(60, 3);
   });
 
   it('Acier s empile sans jamais rendre invulnerable', () => {

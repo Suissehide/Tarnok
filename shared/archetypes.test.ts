@@ -33,6 +33,7 @@ import {
   ROLES,
   type Role,
   STEP2_ARCHETYPES,
+  SWARM_HP,
 } from './archetypes';
 import { MAX_PLAYERS, PLAYER_SPEED, REACTION_DAMAGE } from './constants';
 import { bossHp } from './paliers';
@@ -76,23 +77,18 @@ describe('ARCHETYPES', () => {
 
 describe('la reserve de points de vie (etape 5a)', () => {
   /**
-   * ⚠️ Si la pietaille legere depasse les degats de la dague, elle ne meurt
-   * plus en un coup au niveau 1 et tout le rythme de mise a mort change. Et si
-   * elle les EGALE, le systeme est pile sur la frontiere : la premiere marche
-   * de `monsterHp` (`shared/paliers.ts`) doublerait sa durabilite des le
-   * niveau 2. Strictement dessous, donc — les deux nombres sont lies, pas
-   * coincidents, et cette assertion les tient ensemble si la dague est
-   * retouchee.
+   * L'eventail voulu par Leo (28/12/2026) : une masse qui meurt au premier coup
+   * de l'arme de base, et des ennemis qui tiennent assez pour etre marques.
+   * Strictement SOUS la dague pour la nuee, sans quoi le premier niveau, au
+   * canif, perdrait sa masse facile.
    */
-  it('la pietaille legere meurt en UN coup de dague, avec de la marge : LIGHT_HP est SOUS les degats de l arme de base', () => {
-    expect(LIGHT_HP).toBeLessThan(weaponOf(0).damage);
-    expect(LIGHT_HP).toBeGreaterThan(0);
-  });
-
-  it('la pietaille lourde survit a trois coups de dague et meurt au quatrieme', () => {
-    const degats = weaponOf(0).damage;
-    expect(HEAVY_HP).toBeGreaterThan(degats * 3);
-    expect(HEAVY_HP).toBeLessThanOrEqual(degats * 4);
+  it('en coups de dague : la nuee un seul, la troupe deux ou trois, la brute une dizaine', () => {
+    const coups = (hp: number): number => Math.ceil(hp / weaponOf(0).damage);
+    expect(SWARM_HP).toBeLessThan(weaponOf(0).damage);
+    expect(coups(LIGHT_HP)).toBeGreaterThanOrEqual(2);
+    expect(coups(LIGHT_HP)).toBeLessThanOrEqual(3);
+    expect(coups(HEAVY_HP)).toBeGreaterThanOrEqual(8);
+    expect(coups(HEAVY_HP)).toBeLessThanOrEqual(12);
   });
 
   it('donne une reserve strictement positive a chaque archetype', () => {
@@ -197,7 +193,7 @@ describe("l'archetype de boss (etape 6a)", () => {
    *
    * ⚠️ **Le rapport se lit A EFFECTIF PLEIN** : c'est la seule lecture qui
    * rende vrais ensemble « plusieurs centaines de fois » et « croissant avec
-   * le nombre de joueurs » (75 fois en solo, 300 a quatre, l'equipe visee).
+   * le nombre de joueurs » (35 fois en solo, 140 a quatre, l'equipe visee).
    */
   it('encaisse plusieurs centaines de fois la pietaille lourde a effectif plein, comme le §4 le demande', () => {
     expect(BOSS_HP_PER_PLAYER).toBe(HEAVY_HP * BOSS_HP_MULTIPLE);
@@ -330,10 +326,11 @@ describe('etape 11 : le porteur de coffre', () => {
 
   it('PV = HEAVY_HP x PORTEUR_HP_MULTIPLE par joueur, sa propre armure, role troupe', () => {
     expect(PORTEUR_HP).toBe(HEAVY_HP * PORTEUR_HP_MULTIPLE);
-    expect(PORTEUR.hp).toBe(400);
+    expect(PORTEUR.hp).toBe(405);
     expect(PORTEUR.armor).toBe(PORTEUR_ARMOR);
     expect(PORTEUR.role).toBe('troupe');
-    expect(PORTEUR.countFactor).toBe(1);
+    // Seul de son espece : `countFactor` ne le concerne pas (il nait par ordre dedie).
+    expect(PORTEUR.countFactor).toBe(ROLES.troupe.countFactor);
   });
 
   it('moins vite qu un joueur : round(PLAYER_SPEED x 0,6) = 156 px/s', () => {
@@ -362,9 +359,9 @@ describe('etape 16 : la proie de la chasse', () => {
     expect(PORTEUR_ARCHETYPE).toBe(BOSS_ARCHETYPE + 1);
   });
 
-  it('PV = HEAVY_HP x 8 = 160, armure nulle, role troupe, jamais tiree au hasard', () => {
+  it('PV = HEAVY_HP x 4 = 180, armure nulle, role troupe, jamais tiree au hasard', () => {
     expect(PROIE_HP).toBe(HEAVY_HP * PROIE_HP_MULTIPLE);
-    expect(PROIE.hp).toBe(160);
+    expect(PROIE.hp).toBe(180);
     expect(PROIE.armor).toBe(0);
     expect(PROIE.role).toBe('troupe');
     expect(STEP2_ARCHETYPES).not.toContain(PROIE_ARCHETYPE);

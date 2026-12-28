@@ -378,6 +378,14 @@ export const UPGRADE = {
 export const UPGRADE_KINDS = 15;
 
 /**
+ * Maitrise : degats gagnes par CHAQUE carte d'une arme deja possedee, quel que
+ * soit son aspect, en fraction des degats courants — `x 1,3^(exemplaires - 1)`
+ * (`shotDamage`). C'est ce qui fait monter les chiffres du joueur au rythme des
+ * PV (`LEVEL_HP_SCALE`), par les cartes seules : rien d'inne.
+ */
+export const WEAPON_MASTERY = 0.3;
+
+/**
  * Degats gagnes par carte « degats », en fraction des degats COURANTS de
  * l'arme : les cartes se composent, `x 1,25^n` (`shotDamage`,
  * `shared/firing.ts`).

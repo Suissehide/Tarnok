@@ -25,6 +25,7 @@ import {
   salvoCount,
   UPGRADE,
   upgradesFor,
+  WEAPON_MASTERY,
   WEAPONS,
   type Weapon,
   weaponOf,
@@ -103,7 +104,7 @@ describe('etape 10 : la formule de degats partagee (shotDamage)', () => {
     const passif = l.bonus('damage');
     expect(passif).toBeGreaterThan(0);
     expect(shotDamage(TIR, l, 0.1, 100)).toBeCloseTo(
-      TIR.damage * (1 + passif + 0.1) * (1 + DAMAGE_PER_UPGRADE),
+      TIR.damage * (1 + passif + 0.1) * (1 + DAMAGE_PER_UPGRADE) * (1 + WEAPON_MASTERY),
       6,
     );
   });
@@ -123,7 +124,18 @@ describe('etape 10 : la formule de degats partagee (shotDamage)', () => {
     const composee = (1 + DAMAGE_PER_UPGRADE) ** 4;
     const additive = 1 + 4 * DAMAGE_PER_UPGRADE;
     expect(composee).not.toBeCloseTo(additive, 2);
-    expect(shotDamage(TIR, l, 0, 100)).toBeCloseTo(TIR.damage * composee, 6);
+    expect(shotDamage(TIR, l, 0, 100)).toBeCloseTo(
+      TIR.damage * composee * (1 + WEAPON_MASTERY) ** 4,
+      6,
+    );
+  });
+
+  it('chaque carte d une arme possedee ajoute la maitrise, quel que soit son aspect', () => {
+    const l = avec('damage', 0, TIR.id);
+    expect(shotDamage(TIR, l, 0, 100)).toBeCloseTo(TIR.damage, 6);
+    l.addWeapon(TIR.id, UPGRADE.FIRE_RATE);
+    l.addWeapon(TIR.id, UPGRADE.FIRE_RATE);
+    expect(shotDamage(TIR, l, 0, 100)).toBeCloseTo(TIR.damage * (1 + WEAPON_MASTERY) ** 2, 6);
   });
 });
 

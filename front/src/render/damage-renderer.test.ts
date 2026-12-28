@@ -163,10 +163,10 @@ describe('DamageNumberRenderer.draw — ce que le joueur lit', () => {
    * ⚠️ **Le poste de cout de ce calque** : il est borne par le nombre de CHIFFRES vivants, jamais par la
    * horde.
    */
-  it('ne pose jamais plus de quatre quads par chiffre, a capacite pleine', () => {
+  it('ne pose jamais plus de `DIGITS_MAX` quads par chiffre, a capacite pleine', () => {
     const n = new DamageNumbers(CAPACITE);
     for (let i = 0; i < CAPACITE; i++) {
-      n.spawn(0, 0, 9999, false, ELEMENT.NEUTRE, 0);
+      n.spawn(0, 0, 99_999, false, ELEMENT.NEUTRE, 0);
     }
     const quads = dessine(n, 0);
     process.stdout.write(

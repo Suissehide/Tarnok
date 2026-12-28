@@ -10,6 +10,7 @@ import {
   FIRE_RATE_PER_UPGRADE,
   UPGRADE,
   upgradedWeapon,
+  WEAPON_MASTERY,
   type Weapon,
   weaponOf,
 } from './weapons';
@@ -76,6 +77,8 @@ export function armedWeapon(loadout: Loadout, weaponId: number): Weapon {
  * (`monsterHp`). Les passifs (Puissance, Acier) restent additifs entre eux :
  * modele Risk of Rain, une pile, pas une multiplication.
  *
+ * La maitrise (`WEAPON_MASTERY`) se compose de meme, sur chaque carte de l'arme.
+ *
  * ⚠️ **Colosse MULTIPLIE** : +`magnitude` par tranche ENTIERE de
  * `COLOSSUS_HP_STEP` PV max, applique au total des autres bonus. Les achats
  * de vitalite permanente montent aussi le PV max : c'est voulu.
@@ -90,7 +93,8 @@ export function shotDamage(
   const cartes = (1 + DAMAGE_PER_UPGRADE) ** loadout.upgradesOf(weapon.id, UPGRADE.DAMAGE);
   // ⚠️ Plancher : Nuee retranche des degats, et une pile de malus soignerait.
   const bonus = Math.max(MIN_DAMAGE_FACTOR, 1 + loadout.bonus('damage') + accountDamage);
-  return weapon.damage * bonus * cartes * colosse;
+  const maitrise = (1 + WEAPON_MASTERY) ** Math.max(0, loadout.stacksOfWeapon(weapon.id) - 1);
+  return weapon.damage * bonus * cartes * maitrise * colosse;
 }
 
 /** Ce qu'il reste au moins des degats d'une arme, malus empiles compris. */
