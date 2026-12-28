@@ -435,9 +435,9 @@ export const RULE_TEXT: Readonly<Record<PassiveRule, string>> = {
  */
 export const KIND_HELP: Readonly<Record<WeaponKind, string>> = {
   tir: 'Des projectiles partent vers la cible.',
-  halo: 'Un cercle autour de vous, qui frappe à chaque pulsation — rien ne part.',
-  faisceau: 'Un trait tenu, qui fauche tout ce qui se trouve sur sa ligne.',
-  invocation: 'Un corps posé au sol, qui frappe autour de lui jusqu’à sa fin.',
+  halo: 'Frappe régulièrement les ennemis dans un cercle autour de vous.',
+  faisceau: 'Un rayon continu qui touche tous les ennemis sur sa ligne.',
+  invocation: 'Se pose au sol et frappe autour de lui pendant un temps limité.',
   onde: 'Un anneau part de vous et s’élargit, frappant tout ce qu’il franchit.',
   frappe: 'Des éclairs tombent du ciel sur les ennemis visés, après un court avertissement.',
 };
