@@ -986,7 +986,7 @@ const WEAPON_DEFS: readonly (Omit<
     // ⚠️ **Une ONDE** (`kind: 'onde'`, `shared/onde-frappe.ts`). Un anneau de
     // chaux part du joueur, le suit, et grandit a `projectileSpeed` jusqu'a
     // `blastRadius` (que ZONE agrandit) ; il frappe une fois chaque ennemi qu'il
-    // rattrape. SALVO ajoute un anneau deux fois moins fort (`ONDE_ECHO_DAMAGE`).
+    // rattrape. SALVO ajoute un anneau qui suit le premier (`ONDE_ECHO_TICKS`).
     name: 'Cloche d’albâtre',
     perks: [UPGRADE.ZONE, UPGRADE.SALVO],
     kind: 'onde',
@@ -1011,8 +1011,8 @@ const WEAPON_DEFS: readonly (Omit<
     spreadRadians: 0.05,
     element: ELEMENT.CHAUX,
     // Le rayon ou l'onde s'eteint. ⚠️ **Plus large que les autres auras, pas
-    // davantage** : elle frappe tout autour sans viser. A 220, avec Ampleur et
-    // Volee, elle nettoyait l'ecran et suffisait a survivre en marchant.
+    // davantage** : elle frappe tout autour sans viser, et suit le joueur. A 220,
+    // elle suffisait seule a survivre en marchant.
     blastRadius: 170,
   },
   {
@@ -1556,8 +1556,8 @@ export function upgradedWeapon(weapon: Weapon, upgrades: (upgrade: number) => nu
     blastRadius: effectRadius(weapon, 1 + zone) + DETONATION_RADIUS * detonation * zoneScale,
     pierce: weapon.pierce + PIERCE_PER_UPGRADE * pierce,
     projectileLifeTicks: lifeTicks,
-    // ⚠️ **Sans rayon a agrandir, la zone grossit le PROJECTILE** : Ampleur
-    // s'adresse a toutes les armes, et serait inerte sur la moitie d'entre elles.
+    // ⚠️ **Sans rayon a agrandir, la zone grossit le PROJECTILE** : Demesure
+    // s'adresse a toutes les armes visees, et serait inerte sur la moitie d'entre elles.
     projectileScale:
       weapon.projectileScale *
       (1 + CALIBRE_PER_UPGRADE * calibre) *
@@ -1570,6 +1570,18 @@ export function upgradedWeapon(weapon: Weapon, upgrades: (upgrade: number) => nu
     growth: (weapon.growth ?? 0) + (GROWTH_PER_UPGRADE * growth * TICK_HZ) / lifeTicks,
     chain: (weapon.chain ?? 0) + CHAIN_PER_UPGRADE * chain,
   };
+}
+
+/**
+ * Cette arme se vise-t-elle ? Sinon elle agit autour du joueur, ou qu'il regarde :
+ * halo, invocation, onde, lames en orbite, mine posee a ses pieds.
+ */
+export function isAimed(weapon: Weapon): boolean {
+  return (
+    weapon.kind === 'faisceau' ||
+    weapon.kind === 'frappe' ||
+    (weapon.kind === 'tir' && weapon.motion !== 'orbite' && weapon.projectileSpeed > 0)
+  );
 }
 
 /** Ecart entre deux rayons voisins d'un faisceau multiple, en radians. */

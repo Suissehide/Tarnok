@@ -1,6 +1,7 @@
 import { COLOSSUS_HP_STEP, CRIT_CHANCE, CRIT_MULTIPLIER, TICK_HZ } from './constants';
 import type { Horde } from './horde';
 import type { Loadout } from './loadout';
+import type { PassiveKind } from './passives';
 import type { Crit } from './projectiles';
 import { hashRoll } from './random';
 import {
@@ -8,6 +9,7 @@ import {
   cooldownWithBonus,
   DAMAGE_PER_UPGRADE,
   FIRE_RATE_PER_UPGRADE,
+  isAimed,
   UPGRADE,
   upgradedWeapon,
   type Weapon,
@@ -27,33 +29,28 @@ import {
 
 /**
  * Les crans d'un aspect pour CE joueur : ceux de l'arme (ses cartes), plus
- * ceux que ses passifs ajoutent a toutes ses armes : Volee (`salvo`),
- * Ampleur (`zone`), Allonge (`range`), Pestilence (`venom`), Rebond
- * (`bounce`).
+ * ceux de ses passifs (Nuee, Demesure, Pestilence, Rebond).
+ *
+ * ⚠️ **Ces passifs ne servent que les armes qu'on VISE** (`isAimed`). Une aura
+ * touche tout ce qui entoure le joueur : la grossir se paie d'une carte de
+ * CETTE arme, sinon une seule carte les renforcait toutes a la fois et le
+ * joueur n'avait plus rien a faire.
  */
 export function weaponUpgrades(loadout: Loadout, weapon: Weapon): (upgrade: number) => number {
+  const visee = isAimed(weapon);
   return (u) => {
     const cartes = loadout.upgradesOf(weapon.id, u);
-    switch (u) {
-      case UPGRADE.SALVO:
-        // `projectileCount` compte les projectiles, les eclairs, les rayons ou
-        // les anneaux. Un halo et une invocation n'ont rien a multiplier.
-        return weapon.kind === 'halo' || weapon.kind === 'invocation'
-          ? cartes
-          : cartes + loadout.bonus('salvo');
-      case UPGRADE.ZONE:
-        return cartes + loadout.bonus('zone');
-      case UPGRADE.RANGE:
-        return cartes + loadout.bonus('range');
-      case UPGRADE.VENOM:
-        return cartes + loadout.bonus('venom');
-      case UPGRADE.RICOCHET:
-        return cartes + loadout.bonus('bounce');
-      default:
-        return cartes;
-    }
+    const genre = visee ? PASSIVE_OF_UPGRADE[u] : undefined;
+    return genre ? cartes + loadout.bonus(genre) : cartes;
   };
 }
+
+const PASSIVE_OF_UPGRADE: Readonly<Record<number, PassiveKind>> = {
+  [UPGRADE.SALVO]: 'salvo',
+  [UPGRADE.ZONE]: 'zone',
+  [UPGRADE.VENOM]: 'venom',
+  [UPGRADE.RICOCHET]: 'bounce',
+};
 
 /** L'arme telle que CE joueur la tire : `upgradedWeapon` sur `weaponUpgrades`. */
 export function armedWeapon(loadout: Loadout, weaponId: number): Weapon {

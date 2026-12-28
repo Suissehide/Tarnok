@@ -93,7 +93,6 @@ import {
   frappeDueTick,
   frappeIsDue,
   frappeTargets,
-  ONDE_ECHO_DAMAGE,
   ONDE_ECHO_TICKS,
   type Onde,
   ondeIsOver,
@@ -2659,7 +2658,7 @@ export class Room {
    * `WEAPONS` n'est JAMAIS modifie : les bonus se calculent a chaque tir.
    */
   #fireOne(p: PlayerState, weaponId: number, tick: number): void {
-    // Ses bonus propres ET ceux des passifs (Volee, Ampleur) appliques — la
+    // Ses bonus propres ET ceux des passifs (Nuee, Demesure) appliques — la
     // MEME fonction que le miroir client (`shared/firing.ts`).
     const weapon = armedWeapon(p.loadout, weaponId);
     const cooldown = fireCooldown(p.loadout, weaponId, p.accountBonuses.fireRate);
@@ -2727,7 +2726,7 @@ export class Room {
     }
     if (weapon.kind === 'onde') {
       // `resolveOndes` la fait frapper des ce tick, rayon nul, puis suivre son
-      // tireur. Les anneaux suivants naissent plus tard, affaiblis.
+      // tireur. Les anneaux suivants naissent plus tard.
       for (let k = 0; k < weapon.projectileCount; k++) {
         this.#ondes.push({
           x: p.x,
@@ -2735,7 +2734,7 @@ export class Room {
           bornTick: tick + k * ONDE_ECHO_TICKS,
           speed: weapon.projectileSpeed,
           maxRadius: weapon.blastRadius,
-          damage: k === 0 ? damage : damage * ONDE_ECHO_DAMAGE,
+          damage,
           struck: new Set(),
           element: weapon.element,
           by: p.id,

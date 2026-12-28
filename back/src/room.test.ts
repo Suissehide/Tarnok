@@ -5815,13 +5815,13 @@ describe('etape 10 : la rarete multiplie la carte, soin de vitalite compris', ()
   });
 });
 
-describe('etape 10 : Volee dans le salon', () => {
-  const VOLEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
+describe('la Nuee dans le salon', () => {
+  const NUEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
 
-  it('la dague tire une salve elargie d un cran par carte de Volee', () => {
+  it('la dague tire une salve elargie des crans de la Nuee', () => {
     const room = new Room(0x10_0a_0501);
     room.join(1);
-    room.grantCard(1, { nature: CARD.PASSIVE, refId: VOLEE });
+    room.grantCard(1, { nature: CARD.PASSIVE, refId: NUEE });
     const spy = vi.spyOn(Projectiles.prototype, 'fireSalvoDirected');
     room.applyInput(1, 1, 0, 0, 127, 0);
     room.step(DT);
@@ -5829,7 +5829,9 @@ describe('etape 10 : Volee dans le salon', () => {
     spy.mockRestore();
     const dague = weaponOf(BASE_WEAPON_ID);
     expect(dague.kind).toBe('tir');
-    expect(appel?.[7]).toBe(dague.projectileCount + stackGain(dague));
+    expect(appel?.[7]).toBe(
+      dague.projectileCount + (PASSIVES[NUEE]?.magnitude ?? 0) * stackGain(dague),
+    );
   });
 });
 

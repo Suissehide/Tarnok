@@ -619,7 +619,7 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
   /**
    * ⚠️ **Le niveau et le coffre ne voient AUCUNE difference.** Empreinte des
    * etalages aux planchers commun et rare, N = 1 a 4, graines 1 a 100,
-   * a relever a chaque carte ajoutee au catalogue : la remontee ne se declenche que si
+   * a relever a chaque carte ajoutee ou retiree du catalogue : la remontee ne se declenche que si
    * le plancher lui-meme est vide, ce qui n'arrive pas tant qu'une carte
    * ordinaire reste prenable.
    */
@@ -632,6 +632,6 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
         }
       }
     }
-    expect(fnv1a(JSON.stringify(rows))).toBe(697_616_261);
+    expect(fnv1a(JSON.stringify(rows))).toBe(3_288_784_594);
   });
 });

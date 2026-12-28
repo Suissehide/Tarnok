@@ -9,6 +9,7 @@ import { Projectiles } from './projectiles';
 import {
   beamAims,
   GROWTH_PER_UPGRADE,
+  isAimed,
   SHARDS_PER_UPGRADE,
   UPGRADE,
   upgradedWeapon,
@@ -32,32 +33,49 @@ const avec = (name: string, n = 1): Loadout => {
 };
 const arme = (kind: string): Weapon => WEAPONS.find((w) => w.kind === kind) as Weapon;
 
-describe('les passifs qui touchent toutes les armes', () => {
-  it('Ampleur agrandit CHAQUE arme : son rayon, ou ses projectiles si elle n en a pas', () => {
-    for (const w of WEAPONS) {
-      const a = armedWeapon(avec('ampleur'), w.id);
+describe('les passifs d aspect ne servent que les armes qu on vise', () => {
+  const visees = WEAPONS.filter(isAimed);
+  const autour = WEAPONS.filter((w) => !isAimed(w));
+
+  it('les armes autour du joueur sont le halo, l invocation, l onde, l orbite et la mine', () => {
+    expect(autour.map((w) => w.name)).toEqual([
+      'Couronne d’épines',
+      'Encensoir noir',
+      'Crâne de chaux',
+      'Cloche d’albâtre',
+      'Homoncule en bocal',
+    ]);
+  });
+
+  it('Demesure agrandit le rayon, ou les projectiles d une arme qui n en a pas', () => {
+    for (const w of visees) {
+      const a = armedWeapon(avec('demesure'), w.id);
       const zone = a.blastRadius / (w.blastRadius || 1);
       const taille = a.projectileScale / w.projectileScale;
-      expect(w.blastRadius > 0 ? zone : taille, w.name).toBeCloseTo(1.15, 5);
+      expect(w.blastRadius > 0 ? zone : taille, w.name).toBeCloseTo(1.6, 5);
       expect(w.blastRadius > 0 ? taille : a.blastRadius, w.name).toBe(w.blastRadius > 0 ? 1 : 0);
     }
   });
 
-  it('Volee multiplie tout ce qui se compte, jamais un halo ni une invocation', () => {
-    for (const w of WEAPONS) {
-      const n = armedWeapon(avec('volee'), w.id).projectileCount;
-      const compte = w.kind !== 'halo' && w.kind !== 'invocation';
-      expect(n > w.projectileCount, w.name).toBe(compte);
+  it('Nuee multiplie la salve, Pestilence empoisonne, Rebond ajoute son cran', () => {
+    for (const w of visees) {
+      expect(armedWeapon(avec('nuee'), w.id).projectileCount, w.name).toBeGreaterThan(
+        w.projectileCount,
+      );
+      expect(armedWeapon(avec('pestilence'), w.id).venom, w.name).toBeGreaterThan(0);
+      expect(armedWeapon(avec('rebond'), w.id).bounces, w.name).toBe(w.bounces + 1);
     }
   });
 
-  it('Pestilence empoisonne toutes les armes, Rebond et Allonge ajoutent leur cran', () => {
-    for (const w of WEAPONS) {
-      expect(armedWeapon(avec('pestilence'), w.id).venom, w.name).toBeGreaterThan(0);
-      expect(armedWeapon(avec('rebond'), w.id).bounces, w.name).toBe(w.bounces + 1);
-      expect(armedWeapon(avec('allonge'), w.id).projectileLifeTicks, w.name).toBeGreaterThan(
-        w.projectileLifeTicks,
-      );
+  it('les autres ressortent telles quelles, et gardent les cartes de l arme', () => {
+    for (const w of autour) {
+      for (const name of ['demesure', 'nuee', 'pestilence', 'rebond']) {
+        expect(armedWeapon(avec(name), w.id), `${name} ${w.name}`).toBe(w);
+      }
+      const l = avec('demesure');
+      l.addWeapon(w.id);
+      l.addWeapon(w.id, w.perks[0]);
+      expect(armedWeapon(l, w.id), w.name).not.toBe(w);
     }
   });
 

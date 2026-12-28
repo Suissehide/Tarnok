@@ -78,13 +78,6 @@ export function ondeStrikes(onde: Onde, radius: number, dist: number, id: number
   return true;
 }
 
-/**
- * Force de chaque anneau qui suit le premier, en fraction de celui-ci. Un anneau
- * de plus touche TOUT ce qui entoure le joueur, sans viser : a pleine force,
- * Volee valait un tir complet de plus sur la horde entiere.
- */
-export const ONDE_ECHO_DAMAGE = 0.5;
-
 /** Jusqu'ou une frappe cherche ses cibles autour du point vise, en pixels monde. */
 export const FRAPPE_SEARCH_RADIUS = 160;
 /** Ticks entre le tir et l'impact — 0,3 s a `TICK_HZ`, le temps de l'avertissement. */

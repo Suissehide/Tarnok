@@ -66,7 +66,6 @@ import {
   frappeDueTick,
   frappeIsDue,
   frappeTargets,
-  ONDE_ECHO_DAMAGE,
   ONDE_ECHO_TICKS,
   type Onde,
   ondeIsAlive,
@@ -3999,7 +3998,7 @@ export class GameClient {
     nowMs: number,
   ): void {
     // La MEME fonction que `Room#fireOne` (`shared/firing.ts`), passifs
-    // globaux (Volee, Ampleur) compris.
+    // globaux (Nuee, Demesure) compris.
     const weapon = armedWeapon(loadout, weaponId);
     const bonus = this.#bonusesOf(playerId);
     const cooldown = fireCooldown(loadout, weaponId, bonus.fireRate);
@@ -4133,7 +4132,7 @@ export class GameClient {
           bornTick: tick + wait,
           speed: weapon.projectileSpeed,
           maxRadius: weapon.blastRadius,
-          damage: k === 0 ? damage : damage * ONDE_ECHO_DAMAGE,
+          damage,
           struck: new Set(),
           element: weapon.element,
           by: playerId,

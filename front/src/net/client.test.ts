@@ -3242,10 +3242,10 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     expect(client.loadoutOf(2).upgradesOf(GRENADE, 1)).toBe(0);
   });
 
-  it('etape 10 : Volee elargit la salve affichee exactement comme celle du serveur', () => {
-    const VOLEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
+  it('la Nuee elargit la salve affichee exactement comme celle du serveur', () => {
+    const NUEE = PASSIVES.find((p) => p.kind === 'salvo')?.id ?? -1;
     const { client, socket } = setup(1);
-    grant(socket, { nature: CARD.PASSIVE, refId: VOLEE }, [
+    grant(socket, { nature: CARD.PASSIVE, refId: NUEE }, [
       { playerId: 1, cardIndex: 0, outcome: OUTCOME.WON },
     ]);
     const spy = vi.spyOn(client.projectiles, 'fireSalvoDirected');
@@ -3263,7 +3263,9 @@ describe('GameClient — le draft recu et ses effets (tache 9)', () => {
     ]);
     const base = weaponOf(BASE_WEAPON_ID);
     const tir = spy.mock.calls.find((c) => c[0].id === BASE_WEAPON_ID);
-    expect(tir?.[7]).toBe(base.projectileCount + stackGain(base));
+    expect(tir?.[7]).toBe(
+      base.projectileCount + (PASSIVES[NUEE]?.magnitude ?? 0) * stackGain(base),
+    );
   });
 
   it('etape 10 : Colosse voyage avec le projectile affiche, comme au salon', () => {

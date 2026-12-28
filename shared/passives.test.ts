@@ -12,8 +12,8 @@ describe('PASSIVES', () => {
   // ⚠️ **Chaque palier a son propre pool au tirage** : le compte par
   // palier n'est pas de la cosmetique, un palier vide ferait redescendre tous
   // ses emplacements.
-  it('compte treize passifs ordinaires, et repartit les cartes de palier par tier', () => {
-    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(13);
+  it('compte dix passifs ordinaires, et repartit les cartes de palier par tier', () => {
+    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(10);
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',
@@ -35,8 +35,6 @@ describe('PASSIVES', () => {
     const de = (kind: string): number => PASSIVES.find((p) => p.kind === kind)?.magnitude ?? -1;
     expect(de('critChance')).toBe(0.04);
     expect(de('critDamage')).toBe(0.3);
-    expect(de('salvo')).toBe(1);
-    expect(de('zone')).toBe(1);
     expect(de('echo')).toBe(1);
     expect(de('colossus')).toBe(0.01);
   });
@@ -111,6 +109,14 @@ describe('etape 13 : le catalogue des paliers', () => {
       expect(p.malus).toBeUndefined();
     }
   });
+});
+
+// Demande de Leo, 28/12/2026 : ces bonus appartiennent aux armes.
+it('aucune carte ordinaire ne donne un aspect d arme', () => {
+  const ordinaires = PASSIVES.filter((p) => !p.tier).map((p) => p.kind);
+  for (const kind of ['salvo', 'zone', 'venom', 'bounce'] as const) {
+    expect(ordinaires).not.toContain(kind);
+  }
 });
 
 describe('passiveOf', () => {
