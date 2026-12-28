@@ -44,22 +44,46 @@ describe('le bilan', () => {
 
   it('annonce les defis franchis et les records BATTUS, pas les egales', () => {
     const news = runNews(avant, { ...avant, runs: 2, extractions: 1, bestKills: 150 });
-    expect(news).toEqual([
-      'Défi accompli : Premier butin, + 100 or',
-      'Nouveau record : ennemis abattus, 150',
-    ]);
+    expect(news.challenges.map((c) => c.id)).toEqual(['premier-butin']);
+    expect(news.records).toEqual([{ key: 'bestKills', value: '150' }]);
   });
 
   it('ne crie pas au record sur la toute premiere partie', () => {
-    expect(runNews(STATS_ZERO, { ...avant })).toEqual([]);
+    expect(runNews(STATS_ZERO, { ...avant }).records).toEqual([]);
   });
 
-  it('se cache quand il n y a rien a dire', () => {
+  const sceaux = (): (string | undefined)[] =>
+    [...document.querySelectorAll<HTMLElement>('[data-record]:not(.hidden)')].map(
+      (e) => e.dataset.record,
+    );
+
+  it('une ligne par defi, un sceau sous chaque chiffre battu, et se tait sinon', () => {
     const root = byId('summary-news');
-    paintNews(root, ['a', 'b']);
-    expect(root.children).toHaveLength(2);
+    const apres = { ...avant, runs: 2, extractions: 1, bestKills: 150, bestBosses: 4 };
+    paintNews(root, runNews(avant, apres));
     expect(root.classList.contains('hidden')).toBe(false);
-    paintNews(root, []);
+    expect(root.querySelectorAll('.accompli')).toHaveLength(1);
+    expect(root.textContent).toContain('Défi accompli');
+    expect(sceaux()).toEqual(['bestKills', 'bestBosses']);
+    expect(byId('summary-bosses').textContent).toBe('4');
+
+    paintNews(root, runNews(apres, { ...apres, runs: 3 }));
     expect(root.classList.contains('hidden')).toBe(true);
+    expect(sceaux()).toEqual([]);
+    expect(byId('summary-bosses').parentElement?.classList.contains('hidden')).toBe(true);
+  });
+
+  it('chaque record connu a son sceau dans la page', () => {
+    const tout = {
+      ...avant,
+      bestTicks: 1,
+      bestLevel: 9,
+      bestKills: 999,
+      bestBosses: 1,
+      bestGold: 1,
+    };
+    const news = runNews(avant, tout);
+    paintNews(byId('summary-news'), news);
+    expect(sceaux().sort()).toEqual(news.records.map((r) => r.key).sort());
   });
 });

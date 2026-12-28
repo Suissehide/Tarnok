@@ -1,7 +1,5 @@
 import { MAX_HEIGHT } from '@shared/worldmap';
 
-import forgeMeta from '../assets/fx/forge.json';
-import forgeUrl from '../assets/fx/forge.png';
 import {
   groundTiles,
   hash01,
@@ -17,7 +15,7 @@ import { ASSETS_BASE } from './config';
 
 /**
  * Les decors des menus : la meme ile, a quatre moments — le menu, le salon,
- * la defaite (la nuit) et l'extraction (le jour, le coffre ouvert).
+ * la defaite (la nuit) et l'extraction (le jour).
  *
  * ⚠️ **Dessines dans le navigateur, jamais livres en image** : ils sont faits
  * des tuiles du pack, que la licence interdit de redistribuer. Le meme
@@ -219,8 +217,8 @@ export const PLANS = {
       '',
       '00000111111111111111111111',
       '000011122222222222222221111',
-      '000011122222333333222221111',
-      '000011122222333333222221111',
+      '000011122333333333322221111',
+      '000011122333333333322221111',
       '000011122222222222222221111',
       '000011111222222222222111111',
       '000011111111111111111111111',
@@ -357,12 +355,11 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
     const plan: Plan = PLANS[name];
     const layout = sceneLayout(plan);
     const names = [...new Set(layout.props.map((p) => p.name))];
-    const [tiles, foam, shadow, sheets, forge] = await Promise.all([
+    const [tiles, foam, shadow, sheets] = await Promise.all([
       sharedTileset(),
       image(`${ASSETS_BASE}/${TERRAIN_SHEETS.foam}`),
       image(`${ASSETS_BASE}/${TERRAIN_SHEETS.shadow}`),
       Promise.all(names.map((n) => image(`${ASSETS_BASE}/${PROPS[n][0]}`))),
-      image(forgeUrl),
     ]);
     const sprites = new Map(names.map((n, i) => [n, sheets[i]]));
     canvas.width = WIDTH * 2;
@@ -439,11 +436,6 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
         }
       }, 1000 / FPS);
     }
-    if (name === 'victoire') {
-      // Le coffre de l'equipe, ouvert au sommet.
-      const [x, y, w, h, , ax, ay] = forgeMeta.cof as number[] as FrameTuple;
-      g.drawImage(forge, x + 3 * w, y, w, h, 480 + 64 - ax / 2, 186 + 64 - ay / 2, w / 2, h / 2);
-    }
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (name === 'defaite') {
       nightfall(canvas, g);
@@ -509,7 +501,6 @@ export async function paintGrass(canvas: HTMLCanvasElement): Promise<void> {
     console.warn('[scenes] herbe : planches indisponibles', cause);
   }
 }
-type FrameTuple = [number, number, number, number, number, number, number];
 
 /** La lune sur le sommet et les deux tours : `[x, y, rayon]`, en px monde. */
 const MOON = [

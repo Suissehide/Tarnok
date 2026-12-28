@@ -81,6 +81,7 @@ import {
   armedWeapon,
   critOf,
   fireCooldown,
+  lobbedWeapon,
   shotDamage,
   strikeCrit,
 } from '@shared/firing';
@@ -2763,7 +2764,7 @@ export class Room {
     }
     const count = weapon.projectileCount;
     this.#projectiles.fireSalvoDirected(
-      weapon,
+      lobbedWeapon(weapon, this.horde, p.x, p.y, p.aimX, p.aimY),
       tick,
       p.x,
       p.y,

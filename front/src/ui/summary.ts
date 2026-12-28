@@ -104,7 +104,7 @@ export function paintSummary(
   const info = formatSummary(result);
   el.root.dataset.victory = `${tone.victory}`;
   void paintScene(el.scene, tone.victory ? 'victoire' : 'defaite');
-  el.actors.replaceChildren(...(tone.victory ? heroes(players) : horde()));
+  el.actors.replaceChildren(...(tone.victory ? [chest(), ...heroes(players)] : horde()));
   const titre = document.createElement('span');
   titre.className = 'ol';
   titre.textContent = tone.title;
@@ -177,8 +177,15 @@ function sheet(p: SummaryPlayer, index: number): HTMLElement {
   return fiche;
 }
 
+/** Le coffre de l'equipe, ouvert au sommet (`tools/gen_chest.py`). */
+function chest(): HTMLElement {
+  const c = document.createElement('div');
+  c.className = 'coffre';
+  return c;
+}
+
 /** A l'extraction, l'equipe salue autour du coffre. */
-const HERO_X = [770, 960, 1120, 580] as const;
+const HERO_X = [650, 1078, 540, 1188] as const;
 function heroes(players: readonly SummaryPlayer[]): HTMLElement[] {
   return players.map((p, i) => {
     const u = unitSprite(p.id, p.classId);

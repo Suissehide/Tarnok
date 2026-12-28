@@ -5,9 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tarnok</title>
     <!-- Servi depuis MinIO comme le reste du pack : licence, pas de copie dans le depot. -->
+    <!-- Ici et pas dans `main.css` : le voile couvre l'ecran avant toute feuille de style. -->
+    <style>
+      #boot { position: fixed; inset: 0; z-index: 999; background: #47aba9; }
+      #boot.hidden { display: none; }
+      #boot > * { visibility: var(--boot, hidden); }
+    </style>
     <link rel="icon" type="image/png" href="/tinyswords/UI%20Elements/UI%20Elements/Icons/Icon_05.png" />
   </head>
   <body>
+    <!-- Le voile de chaque chargement de page : leve par `main.ts` quand le menu est habille et cable. -->
+    <div id="boot" role="status">
+      <div class="ui-canvas">
+        <div class="nuage" style="left: 180px; top: 170px"></div>
+        <div class="nuage nuage--2" style="right: 160px; top: 760px"></div>
+        <div class="boot__course"></div>
+        <p class="titre ol4">Chargement…</p>
+      </div>
+    </div>
     <!--
       Chaque ecran est un canevas fixe de 1920 x 1080 (`.ui-canvas`), mis a
       l'echelle par `main.ts`. Les matieres (parchemin, ardoise, rubans, epees)
@@ -513,14 +528,18 @@
         <div class="ui-canvas">
           <canvas id="summary-scene" class="fin"></canvas>
           <div id="summary-actors"></div>
-          <div id="summary-title" class="rib rib-r tombe absolute" style="left: 480px; top: 392px; min-width: 960px"></div>
-          <div class="row absolute" style="left: 0; right: 0; top: 506px; justify-content: center; gap: 54px">
-            <span class="ol summary-chiffre"><b id="summary-time" class="num"></b> survécues</span>
-            <span class="ol summary-chiffre"><b id="summary-level" class="num"></b> niveau</span>
-            <span class="ol summary-chiffre"><b id="summary-kills" class="num"></b> abattus</span>
+          <div id="summary-title" class="rib rib-r tombe absolute" style="left: 480px; top: 380px; min-width: 960px"></div>
+          <div class="row absolute" style="left: 0; right: 0; top: 488px; justify-content: center; gap: 54px">
+            <span class="ol summary-chiffre"><b id="summary-time" class="num"></b> survécues<em class="sceau hidden" data-record="bestTicks">Nouveau record</em></span>
+            <span class="ol summary-chiffre"><b id="summary-level" class="num"></b> niveau<em class="sceau hidden" data-record="bestLevel">Nouveau record</em></span>
+            <span class="ol summary-chiffre"><b id="summary-kills" class="num"></b> abattus<em class="sceau hidden" data-record="bestKills">Nouveau record</em></span>
+            <span class="ol summary-chiffre hidden"><b id="summary-bosses" class="num"></b> boss<em class="sceau hidden" data-record="bestBosses">Nouveau record</em></span>
             <span class="ol summary-chiffre"><b id="summary-reactions" class="num"></b> réactions</span>
           </div>
-          <ul id="summary-news" class="k k-ardoise absolute hidden" aria-live="polite"></ul>
+          <div id="summary-news" class="rouleau deroule absolute hidden" aria-live="polite">
+            <h3 class="titre">Défis accomplis</h3>
+            <ul class="accomplis"></ul>
+          </div>
           <div id="summary-players" class="row absolute" style="left: 46px; top: 640px; gap: 18px; align-items: flex-start"></div>
           <div class="rouleau deroule absolute" style="--d: 1.1s; right: 46px; top: 560px; width: 430px; height: 340px; padding-top: 50px; text-align: center">
             <div id="summary-wheel" style="display: grid; justify-items: center"></div>
@@ -529,6 +548,7 @@
               <img data-icon="bonus-gold" width="60" height="60" alt="Or" />
               <b id="summary-gold" class="num" style="font-size: 75px"></b>
             </div>
+            <em class="sceau hidden" data-record="bestGold">Nouveau record</em>
             <p id="summary-kept" style="font-weight: 700; font-size: 21px"></p>
           </div>
           <!-- Rejouer ensemble : le salon repasse en salle d'attente, meme code (`client.replay()`). -->
