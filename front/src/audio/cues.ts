@@ -92,8 +92,8 @@ export function playCue(band: Band, out: AudioNode, cue: Cue, t: number, streak 
       band.note(out, 'cor', 45, t + 0.18, 0.35, 0.16);
       break;
     case 'ping-jePrends':
-      band.note(out, 'luth', 69, t, 0, 0.26);
-      band.note(out, 'luth', 74, t + 0.07, 0, 0.26);
+      band.note(out, 'luth', 69, t, 0, 0.19);
+      band.note(out, 'luth', 74, t + 0.07, 0, 0.19);
       break;
     case 'porteur':
       // Une cascade de harpe et de pieces : « quelque chose a chasser ».

@@ -5,7 +5,7 @@
  * par le navigateur hors du fil du jeu.
  */
 
-import { bell, drum, hall, noise, pluck } from './samples';
+import { bell, drum, hall, lute, noise, pluck } from './samples';
 import type { Instrument } from './score';
 
 export const hzOf = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
@@ -64,6 +64,7 @@ export class Band {
   readonly ctx: BaseAudioContext;
   readonly #out: AudioNode;
   readonly #room: ConvolverNode;
+  #take = 0;
   readonly #cache = new Map<string, AudioBuffer>();
 
   constructor(ctx: BaseAudioContext, out: AudioNode) {
@@ -99,13 +100,15 @@ export class Band {
   ): void {
     switch (instrument) {
       case 'luth':
-        this.#string(strip, instrument, midi, t, gain, 0.45, 1.6);
+        // Trois prises en rotation : la meme note repetee a l'identique trahit la machine.
+        this.#take = (this.#take + 1) % 3;
+        this.#string(strip, `luth${this.#take}-`, midi, t, gain, lute);
         break;
       case 'harpe':
-        this.#string(strip, instrument, midi, t, gain, 0.8, 2.6);
+        this.#string(strip, instrument, midi, t, gain, (hz, r) => pluck(hz, r, 0.8, 2.6));
         break;
       case 'basse':
-        this.#string(strip, instrument, midi, t, gain, 0.12, 1.4);
+        this.#string(strip, instrument, midi, t, gain, (hz, r) => pluck(hz, r, 0.12, 1.4));
         break;
       case 'cloche':
         this.#sample(strip, `cloche${midi}`, (r) => bell(hzOf(midi), r, 1.6), t, gain, 1);
@@ -150,18 +153,17 @@ export class Band {
 
   #string(
     strip: AudioNode,
-    instrument: Instrument,
+    key: string,
     midi: number,
     t: number,
     gain: number,
-    bright: number,
-    ring: number,
+    make: (hz: number, rate: number) => Float32Array<ArrayBuffer>,
   ): void {
     const base = Math.round(midi / PITCH_STEP) * PITCH_STEP;
     this.#sample(
       strip,
-      `${instrument}${base}`,
-      (r) => pluck(hzOf(base), r, bright, ring),
+      `${key}${base}`,
+      (r) => make(hzOf(base), r),
       t,
       gain,
       2 ** ((midi - base) / 12),

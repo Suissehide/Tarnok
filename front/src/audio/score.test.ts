@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bell, drum, pluck } from './samples';
+import { bell, drum, lute, pluck } from './samples';
 import { barNotes, chordOf, midiOf, PIECES, parseLine } from './score';
 
 describe('la partition', () => {
@@ -64,9 +64,15 @@ describe('les instruments calcules', () => {
     expect(Math.abs(cents)).toBeLessThan(10);
   });
 
+  it.each([110, 293.66, 587.33])('le luth a %d Hz est juste a dix centiemes pres', (hz) => {
+    const cents = 1200 * Math.log2(pitchOf(lute(hz, 44_100), 44_100, hz) / hz);
+    expect(Math.abs(cents)).toBeLessThan(10);
+  });
+
   it('chaque son est fini, borne, et s eteint', () => {
     for (const s of [
       pluck(220, 44_100, 0.5, 1.6),
+      lute(220, 44_100),
       bell(880, 44_100, 1.6),
       drum(130, 52, 44_100, 0.5, 0.5),
     ]) {
