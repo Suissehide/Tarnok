@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { WIPE_GOLD_KEPT } from '@shared/constants';
+import { Loadout } from '@shared/loadout';
 import { VOTE_CHOICE } from '@shared/protocol';
 import { describe, expect, it } from 'vitest';
 
 import indexHtml from '../../index.html?raw';
-import { summaryTone } from './summary';
+import { paintSummary, summaryTone } from './summary';
 
 describe('summaryTone : deux fins, un ecran', () => {
   it('un depart vote est une extraction, et l or acquis est celui du portail', () => {
@@ -40,6 +41,40 @@ describe('le cablage du bilan vers index.html', () => {
     for (const id of ['summary-restart', 'summary-replay', 'summary-players']) {
       expect(document.getElementById(id), id).not.toBeNull();
     }
-    expect(document.getElementById('summary-replay')?.textContent?.trim()).toBe('Rejouer ensemble');
+  });
+
+  it('« Rejouer ensemble » a plusieurs, « Rejouer » seul', () => {
+    document.body.innerHTML = indexHtml;
+    const el = (id: string): HTMLElement => {
+      const found = document.getElementById(id);
+      if (!found) {
+        throw new Error(id);
+      }
+      return found;
+    };
+    const elements = {
+      root: el('summary'),
+      title: el('summary-title'),
+      time: el('summary-time'),
+      level: el('summary-level'),
+      kills: el('summary-kills'),
+      reactions: el('summary-reactions'),
+      gold: el('summary-gold'),
+      goldLabel: el('summary-gold-label'),
+      scene: document.createElement('canvas'),
+      actors: el('summary-actors'),
+      players: el('summary-players'),
+      wheel: el('summary-wheel'),
+      replay: el('summary-replay-label'),
+    };
+    const joueur = (id: number) => ({ id, classId: 0, name: `J${id}`, loadout: new Loadout() });
+    const texte = (n: number): string | null => {
+      const joueurs = Array.from({ length: n }, (_, i) => joueur(i + 1));
+      const fin = { survivedTicks: 300, level: 2, kills: 5 };
+      paintSummary(elements, fin, summaryTone(null, 0, 0), joueurs, new Map());
+      return el('summary-replay').textContent;
+    };
+    expect(texte(2)).toBe('Rejouer ensemble');
+    expect(texte(1)).toBe('Rejouer');
   });
 });

@@ -8,6 +8,7 @@ import { weaponOf } from '@shared/weapons';
 
 import type { EventView } from '../net/client';
 import { formatTimer, type HudInfo } from '../render/stage';
+import { passiveTitle, weaponTitle } from './draft';
 import { elementBadge, elementLabel } from './element-icons';
 import { avatar, iconImg, item, passiveIcon, shapeSvg, verbIcon, weaponIcon } from './icons';
 import { formatGold } from './portal';
@@ -131,11 +132,28 @@ export function paintPassives(list: HTMLElement, rows: readonly PassiveRow[]): v
     rows.map((row) =>
       item(
         'hud-passive',
-        { src: passiveIcon(row.passive), count: row.stacks, title: `${row.name} ×${row.stacks}` },
+        {
+          src: passiveIcon(row.passive),
+          count: row.stacks,
+          title: passiveTitle(row.passive, row.stacks),
+        },
         64,
       ),
     ),
   );
+}
+
+/**
+ * Menu Echap : dit en clair ce que fait l'objet survole, sinon le premier.
+ * L'infobulle du navigateur met une seconde a venir, et rien ne l'annonce.
+ */
+export function paintItemHelp(items: HTMLElement, line: HTMLElement): void {
+  const vise =
+    items.querySelector<HTMLElement>('.nu:hover') ?? items.querySelector<HTMLElement>('.nu');
+  const texte = vise?.title ?? '';
+  if (line.textContent !== texte) {
+    line.textContent = texte;
+  }
 }
 
 /** Remplace le contenu de `root` quand `key` change, et seulement alors : le HUD se peint a chaque image. */
@@ -166,7 +184,7 @@ export function paintWeapons(
         {
           src: weaponIcon(id),
           count: loadout?.stacksOfWeapon(id) ?? 0,
-          title: `${weaponOf(id).name} — ${elementLabel(weaponOf(id).element)}`,
+          title: weaponTitle(id),
         },
         size,
       );

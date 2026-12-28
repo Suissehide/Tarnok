@@ -42,6 +42,8 @@ const HEAL_SPENT = '#7c7c86';
 const OUTLINE = '#1b1a2e';
 /** Demi-cote du monde montre, en px : un peu plus d'un ecran autour du joueur. */
 export const VIEW_RADIUS = 1150;
+/** Opacite du terrain : on devine le jeu derriere la carte. */
+const TERRAIN_ALPHA = 0.6;
 
 export interface MinimapView {
   localId: number | null;
@@ -173,6 +175,8 @@ export class Minimap {
     const px = (x: number): number => toMinimap(x - cx + VIEW_RADIUS, 2 * VIEW_RADIUS, w);
     const py = (y: number): number => toMinimap(y - cy + VIEW_RADIUS, 2 * VIEW_RADIUS, h);
 
+    // Le voile de l'image d'avant est translucide : sans effacer, il s'accumule.
+    ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = BG;
     ctx.fillRect(0, 0, w, h);
 
@@ -181,6 +185,12 @@ export class Minimap {
       const side = MAP_SIZE * k;
       ctx.drawImage(this.obstacles, (VIEW_RADIUS - cx) * k, (VIEW_RADIUS - cy) * k, side, side);
     }
+
+    // Le terrain laisse voir le jeu ; les reperes, dessines apres, restent pleins.
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = `rgb(0 0 0 / ${TERRAIN_ALPHA})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
 
     // Ennemis : 2 px, la masse compte plus que l'individu. Hors du cadre, rien.
     ctx.fillStyle = ENEMY;
