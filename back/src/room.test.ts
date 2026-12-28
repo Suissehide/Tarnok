@@ -111,7 +111,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { REACTION_COOLDOWN_TICKS, spreadMarkOnDeath } from './combat';
 import { CHASSE_PREY } from './evenement';
 import { type AccountGrants, type DraftOpenEvent, Room } from './room';
-import { WaveDirector } from './wave-director';
+import { isLight, SOLO_LIGHT_HP, SOLO_ORB_XP, soloTuning, WaveDirector } from './wave-director';
 
 const DT = 1 / TICK_HZ;
 
@@ -1797,7 +1797,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
   function ramasseUneVague(
     waveId: number,
     count: number,
-  ): { ids: number[]; ramasses: number[]; or: number; xp: number } {
+  ): { ids: number[]; ramasses: number[]; or: number; xp: number; xpDesOrbes: number } {
     const room = new Room(0x0_60_1d_00);
     room.join(1);
     const depart = positionOf(room, 1);
@@ -1805,6 +1805,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
     const ramasses: number[] = [];
     let seq = 1;
     let niveau = 1;
+    let xpDesOrbes = 0;
     const fermeLEtalage = (): void => {
       for (const up of room.drainLevelUps()) {
         niveau = Math.max(niveau, up.level);
@@ -1851,6 +1852,12 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
       room.drainDeaths();
       for (const lot of room.drainPickups()) {
         ramasses.push(...lot.ids);
+        // Seul, un orbe vaut davantage des le niveau 2 : lu AVANT que
+        // `fermeLEtalage` n'apprenne la montee que ce lot vient de payer.
+        xpDesOrbes +=
+          lot.ids.filter((id) => dropsOrb(id)).length *
+          XP_PER_ORB *
+          (soloTuning(1, niveau) ? SOLO_ORB_XP : 1);
       }
       fermeLEtalage();
     }
@@ -1866,7 +1873,7 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
     const buffers: ArrayBuffer[] = [];
     room.snapshot({ push: (b: ArrayBuffer) => buffers.push(b) });
     const reste = decodeSnapshot(buffers[0] ?? new ArrayBuffer(0)).xp;
-    return { ids, ramasses, or: room.gold, xp: consomme + reste };
+    return { ids, ramasses, or: room.gold, xp: consomme + reste, xpDesOrbes };
   }
 
   /**
@@ -1901,14 +1908,14 @@ describe("l'or que laissent les monstres (etape 6a, tache 14)", () => {
    * ⚠️ **Une piece ne vaut AUCUNE experience, et une orbe aucun or.**
    */
   it('separe les deux monnaies : une piece ne vaut aucune experience', () => {
-    const { ramasses, or, xp } = ramasseUneVague(911, 4 * COIN_DROP_ONE_IN);
+    const { ramasses, or, xp, xpDesOrbes } = ramasseUneVague(911, 4 * COIN_DROP_ONE_IN);
     const orbes = ramasses.filter((id) => dropsOrb(id));
     const pieces = ramasses.filter((id) => dropsCoin(id));
 
     expect(or).toBe(pieces.length);
     // ⚠️ Seule cette ligne voit des pieces creditees en experience.
     // L'experience suit les ORBES, une par une.
-    expect(xp).toBe(orbes.length * XP_PER_ORB);
+    expect(xp).toBe(xpDesOrbes);
     expect(pieces.length).toBeGreaterThan(0);
     // ⚠️ **Les deux ensembles sont DISJOINTS** (`COIN_DROP_RESIDUE`) : aucun
     // ramassage ne compte deux fois, et l'or ne suit pas la courbe
@@ -3729,6 +3736,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     room.debugSetLevel(NIVEAU);
     let pvPalier1: { poses: number; archetype: number } | null = null;
     let temoin = -1;
+    let renfort = 1;
     let vaguesSuivantes = 0;
     for (let t = 0; t < 60 * TICK_HZ && vaguesSuivantes === 0; t++) {
       room.step(DT);
@@ -3739,6 +3747,8 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
         if (pvPalier1 === null) {
           pvPalier1 = pvALApparition(room, o);
           temoin = entityIdOf(o.waveId, 0);
+          // Le joueur est seul : la pietaille legere est renforcee.
+          renfort = isLight(o.archetype) ? SOLO_LIGHT_HP : 1;
         } else {
           vaguesSuivantes++;
         }
@@ -3747,11 +3757,11 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     }
 
     expect(pvPalier1).not.toBeNull();
-    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU), 4);
+    expect(pvPalier1?.poses).toBeCloseTo(monsterHp(pvPalier1?.archetype ?? 0, NIVEAU) * renfort, 4);
     // LA MOITIE QUI COMPTE : au niveau 2, quelque chose monte VRAIMENT — tout
     // le monde, depuis l'etape 15, la pietaille legere comprise. Sans elle, la
     // ligne ci-dessus passe avec une echelle constamment egale a 1.
-    expect(pvPalier1?.poses).toBeGreaterThan(pvPalier1?.archetype ?? 0);
+    expect(pvPalier1?.poses).toBeGreaterThan((pvPalier1?.archetype ?? 0) * renfort);
 
     // ⚠️ **L'echelle s'applique aux entites NEES a ce tick, pas a la horde
     // entiere.** Un `#scaleMonsterHp(0)` la reappliquerait a tout le monde a
