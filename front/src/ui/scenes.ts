@@ -344,6 +344,9 @@ function sharedTileset(): Promise<HTMLCanvasElement> {
 /** Ces decors bougent : l'ecume bat le rivage, les arbres se balancent. Les fins de partie sont fixes. */
 const ANIMATED: ReadonlySet<SceneName> = new Set(['menu', 'salon']);
 
+/** Les arbres changent d'image trois fois moins souvent que l'ecume : une brise, pas une bourrasque. */
+const TREE_SLOWDOWN = 3;
+
 /** Dessine `name` sur `canvas` (1920 x 1080). Ne leve jamais : sans planches, reste la mer. */
 export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Promise<void> {
   const g = canvas.getContext('2d');
@@ -385,9 +388,10 @@ export async function paintScene(canvas: HTMLCanvasElement, name: SceneName): Pr
       }
       const [, w, foot] = PROPS[p.name];
       const n = Math.max(1, Math.floor(img.width / w));
+      const step = Math.floor((frame + p.phase) / (/^t\d/.test(p.name) ? TREE_SLOWDOWN : 1));
       g.drawImage(
         img,
-        ((frame + p.phase) % n) * w,
+        (step % n) * w,
         0,
         w,
         img.height,
