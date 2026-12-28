@@ -1,6 +1,6 @@
 import type { AbilityUsed } from '@shared/abilities';
 import { type BossCharge, chargeWindsUpAt } from '@shared/boss';
-import type { EnemyShot } from '@shared/enemy-shots';
+import type { Aim, EnemyShot } from '@shared/enemy-shots';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import type { Grave } from '@shared/protocol';
@@ -22,6 +22,7 @@ import type {
   PickupTarget,
   ReactionFlashes,
   RenderState,
+  ShotFlash,
 } from '../net/client';
 import type { EffectsFrame } from './fx/effects-renderer';
 
@@ -54,7 +55,10 @@ export interface FrameClient {
   /** Les verbes annonces, pour leur calque — voir `AbilityRenderer`. */
   readonly abilityEvents: readonly AbilityUsed[];
   readonly blastFlashes: readonly BlastFlash[];
-  readonly shots: { readonly shots: readonly EnemyShot[] };
+  readonly shots: { readonly shots: readonly EnemyShot[]; readonly aims?: readonly Aim[] };
+  /** Les impacts des tirs ennemis, et les meches des kamikazes. */
+  readonly shotFlashes?: readonly ShotFlash[];
+  readonly fuses?: { readonly left: ReadonlyMap<number, number> };
   readonly horde: Horde;
   readonly orbs: DerivedOrbs;
   /**
@@ -157,6 +161,7 @@ export interface FrameStage {
     timeMs: number,
     event: EventView | null,
     players: readonly { id: number; x: number; y: number; hp: number }[],
+    fuses?: ReadonlyMap<number, number>,
   ): void;
   /**
    * Les anneaux de marque, sous les pieds des ennemis marques. Ils
@@ -305,6 +310,14 @@ export function composeFrame(
       level: client.level ?? 0,
       horde: client.horde,
       boss: client.boss,
+      foes: {
+        shots: client.shots.shots,
+        aims: client.shots.aims ?? [],
+        impacts: client.shotFlashes ?? [],
+        blasts: client.blastFlashes,
+        fuses: client.fuses?.left ?? new Map(),
+        charge: client.bossCharge,
+      },
       portalOpen: client.portalOpen ?? false,
       chestOpen: (client.isFrozen ?? false) && (client.draftIsChest ?? false),
     },
@@ -321,6 +334,7 @@ export function composeFrame(
     now,
     client.event ?? null,
     state.players,
+    client.fuses?.left,
   );
   stage.drawMarks(client.horde, client.hordeTick, now);
   // ⚠️ **L'animation d'attaque ne part qu'au DASH**. `stopped` vaut

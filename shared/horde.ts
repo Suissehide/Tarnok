@@ -5,7 +5,7 @@ import {
   GUARD_RING_RADIUS,
   leapFactor,
   PORTEUR_FLEE_RADIUS,
-  SHOOTER_RANGE,
+  shotOf,
   THIEF_FLEE_SPEED,
 } from './archetypes';
 import { type BossCharge, chargeHoldsAt, chargePointAt } from './boss';
@@ -695,7 +695,6 @@ export class Horde {
     this.aimX = [...playerX];
     this.aimY = [...playerY];
     const contactR2 = CONTACT_RADIUS * CONTACT_RADIUS;
-    const shooterR2 = SHOOTER_RANGE * SHOOTER_RANGE;
     const porteurR2 = PORTEUR_FLEE_RADIUS * PORTEUR_FLEE_RADIUS;
     for (let i = 0; i < this.#count; i++) {
       const ex = this.x[i] ?? 0;
@@ -732,9 +731,14 @@ export class Horde {
         this.stopped[i] = this.fleeing[i] === 1 ? 0 : 1;
         continue;
       }
+      // Meche allumee : il ne repart plus, meme si son joueur s'ecarte.
+      if (behavior === 'kamikaze' && this.stopped[i] === 1) {
+        continue;
+      }
       // Le tireur s'arrete a portee de tir, pas au contact : meme donnee, meme
       // cadence, donc le meme arret des deux cotes.
-      const stopR2 = behavior === 'tir' ? shooterR2 : contactR2;
+      const range = shotOf(this.archetype[i] ?? 0)?.range ?? CONTACT_RADIUS;
+      const stopR2 = range * range;
       // Le voleur qui touche son joueur ne s'arrete pas : il vole et s'enfuit,
       // pour toujours (le serveur preleve l'or a ce meme passage).
       if (behavior === 'voleur' && bestDist <= contactR2) {
