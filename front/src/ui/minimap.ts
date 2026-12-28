@@ -1,7 +1,7 @@
 import { MAP_SIZE } from '@shared/constants';
 import { EVENT_KIND } from '@shared/evenements';
 import { SANCTUARY } from '@shared/sanctuary';
-import { DECO, TERRAIN } from '@shared/worldmap';
+import { TERRAIN } from '@shared/worldmap';
 
 import type { ObstacleMap } from '../net/client';
 import { playerColor } from './draft';
@@ -29,8 +29,8 @@ const LEVEL_RGB = [
   [0xd8, 0xc7, 0x78],
 ] as const;
 const CLIFF_RGB = [0x3f, 0x5a, 0x68] as const;
-const WOOD_RGB = [0x2f, 0x6a, 0x4f] as const;
-const RUIN_RGB = [0x4a, 0x45, 0x50] as const;
+/** Ce qui bloque sur l'herbe : ruines et rochers. Les arbres se traversent, ils n'y sont pas. */
+const STONE_RGB = [0x4a, 0x45, 0x50] as const;
 /** Les acces : ce que l'on cherche quand on est poursuivi. */
 const ACCESS_RGB = [0xff, 0xf3, 0xc0] as const;
 const BG = '#3f9c9b';
@@ -119,7 +119,7 @@ export function cellColor(map: Pick<ObstacleMap, 'cols' | 'mask' | 'world'>, i: 
     return CLIFF_RGB;
   }
   if (map.mask[i] === 1) {
-    return world.deco[i] === DECO.PLACE ? RUIN_RGB : WOOD_RGB;
+    return STONE_RGB;
   }
   return LEVEL_RGB[world.height[i] ?? 0] ?? LEVEL_RGB[0];
 }

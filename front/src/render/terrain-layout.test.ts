@@ -1,4 +1,4 @@
-import { generateWorld, TERRAIN } from '@shared/worldmap';
+import { DECO, generateWorld, TERRAIN } from '@shared/worldmap';
 import { describe, expect, it } from 'vitest';
 
 import { CELL, COL, groundTiles, layoutOf, TILE } from './terrain-layout';
@@ -48,8 +48,11 @@ describe('l habillage de la carte suit le monde, jamais l inverse', () => {
         const x = Math.floor((p.x - 17) / CELL);
         const x2 = Math.floor((p.x + 17) / CELL);
         const y = Math.floor(p.y / CELL);
-        const bloque = [x, x2].some((c) => world.blocked[y * world.cols + c] === 1);
-        expect(bloque).toBe(true);
+        // `PLACE` : une ruine a aussi ses propres arbres.
+        const boise = [x, x2].some((c) =>
+          [DECO.TREE, DECO.PLACE].some((d) => world.deco[y * world.cols + c] === d),
+        );
+        expect(boise).toBe(true);
       }
     }
   });

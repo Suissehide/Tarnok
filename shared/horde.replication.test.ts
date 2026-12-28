@@ -3433,12 +3433,12 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
    * (`behavior === 'porteur' || 'proie'`) a une autre vitesse (195 px/s au
    * lieu de 234). Meme mort tardive, mais PAS le meme decor que PT1/PT2 :
    * sur la graine 0x11_f1_ee01, a 195 px/s, la mort tardive ne laisse aucune
-   * derive mesurable (effet de geometrie propre a cette carte) ; 0x11_f1_ee35
+   * derive mesurable (effet de geometrie propre a cette carte) ; 0x11_f1_ee39
    * en laisse une. Sans rejeu la proie et la horde derivent, avec rejeu
    * 0,000 px — la proie ne coute rien a la horde repliquee.
    */
   it('scenario PR1 - la proie : sans rejeu, la mort tardive laisse une derive mesurable', () => {
-    const r = runChaseDeathScenario(0x11_f1_ee35, false, PROIE_ARCHETYPE);
+    const r = runChaseDeathScenario(0x11_f1_ee39, false, PROIE_ARCHETYPE);
     process.stdout.write(
       `etape 16, scenario PR1 (sans rejeu) : derive de la proie ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
     );
@@ -3447,7 +3447,7 @@ describe('etape 11 : une mort tardive deplace le porteur, le rejeu le ramene', (
   });
 
   it('scenario PR2 - la proie : avec rejeu, 0,000 px, attente et fuite vues', () => {
-    const r = runChaseDeathScenario(0x11_f1_ee35, true, PROIE_ARCHETYPE);
+    const r = runChaseDeathScenario(0x11_f1_ee39, true, PROIE_ARCHETYPE);
     process.stdout.write(
       `etape 16, scenario PR2 (avec rejeu) : derive de la proie ${r.bearerDrift.toFixed(3)} px, derive de la horde ${r.maxDrift.toFixed(3)} px\n`,
     );
