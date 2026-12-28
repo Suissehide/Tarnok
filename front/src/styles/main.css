@@ -1617,18 +1617,116 @@
   .defi .jau {
     margin-top: auto;
   }
+  /* Le bilan : les defis de la partie, un par ligne. */
   #summary-news {
     left: 46px;
-    top: 44px;
-    margin: 0;
-    padding: 20px 28px;
-    list-style: none;
-    font-size: 23px;
-    font-weight: 700;
-    line-height: 1.2;
+    top: 36px;
+    width: 440px;
+    padding: 50px 40px 40px;
   }
   #summary-news.hidden {
     display: none;
+  }
+  #summary-news .titre {
+    font-size: 36px;
+    text-align: center;
+  }
+  .accomplis {
+    max-height: 400px;
+    margin: 8px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .accompli {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 66px;
+  }
+  .accompli + .accompli {
+    border-top: 2px dotted var(--regle);
+  }
+  /* L'etoile de laurier de la forge (`niv`, 142 x 122), a moitie. */
+  .medaille {
+    flex: none;
+    width: 71px;
+    height: 61px;
+    background: url("../assets/fx/forge.png") -580.5px -216px / 700px auto;
+    image-rendering: pixelated;
+  }
+  .accompli__nom {
+    flex: 1;
+    font: 600 28px / 1 var(--titre);
+  }
+  .accompli__prime {
+    font-size: 34px;
+    white-space: nowrap;
+  }
+  /* « Nouveau record », sous le chiffre battu. */
+  .sceau {
+    padding: 3px 14px 5px;
+    background: var(--or);
+    box-shadow:
+      0 0 0 3px var(--nuit),
+      inset 0 3px 0 #ffe7a3,
+      inset 0 -4px 0 #b27a2a;
+    color: var(--nuit);
+    font: 700 20px / 1.1 var(--texte);
+    text-shadow: none;
+    white-space: nowrap;
+  }
+  .sceau.hidden {
+    display: none;
+  }
+  .summary-chiffre .sceau {
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    translate: -50% 0;
+  }
+
+  /* Le coffre de l'extraction : huit images d'eclats (`tools/gen_chest.py`). */
+  .coffre {
+    position: absolute;
+    left: 810px;
+    top: 138px;
+    width: 300px;
+    height: 250px;
+    background: url("../assets/fx/coffre.png");
+    image-rendering: pixelated;
+    animation: coffre 1.6s steps(8) infinite;
+    pointer-events: none;
+  }
+  @keyframes coffre {
+    to {
+      background-position-x: -2400px;
+    }
+  }
+
+  /* Le voile des chargements de page (`#boot`, pose par `index.html`). */
+  :root {
+    --boot: visible;
+  }
+  .boot__course {
+    position: absolute;
+    left: 864px;
+    top: 370px;
+    width: 192px;
+    height: 192px;
+    background: url("/tinyswords/Units/Yellow%20Units/Warrior/Warrior_Run.png");
+    image-rendering: pixelated;
+    --d: 0.6s;
+    --n: 6;
+    animation: u var(--d) steps(var(--n)) infinite;
+  }
+  #boot .titre {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 570px;
+    font-size: 64px;
+    text-align: center;
   }
 
   /* --- Options --- */
@@ -1966,11 +2064,15 @@
     pointer-events: none;
   }
   .summary-chiffre {
+    position: relative;
     display: flex;
     align-items: baseline;
     gap: 10px;
     font-size: 26px;
     font-weight: 700;
+  }
+  .summary-chiffre.hidden {
+    display: none;
   }
   .summary-chiffre b {
     font-size: 66px;
@@ -2350,6 +2452,8 @@
     .deroule,
     .tombe,
     .tampon,
+    .coffre,
+    .boot__course,
     .arme::after,
     .alerte,
     .vignette,
