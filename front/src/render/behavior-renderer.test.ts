@@ -1,4 +1,9 @@
-import { ARCHETYPES, KAMIKAZE_RADIUS, SHAMAN_AURA_RADIUS } from '@shared/archetypes';
+import {
+  ARCHETYPES,
+  KAMIKAZE_FUSE_S,
+  KAMIKAZE_RADIUS,
+  SHAMAN_AURA_RADIUS,
+} from '@shared/archetypes';
 import {
   CONVOI_ESCORT_RADIUS,
   CONVOI_RADIUS,
@@ -59,6 +64,17 @@ describe('behaviorShapes', () => {
       { kind: 'kamikaze', x: 100, y: 100, radius: KAMIKAZE_RADIUS, alpha: 1 },
       { kind: 'chaman', x: 200, y: 200, radius: SHAMAN_AURA_RADIUS, alpha: 1 },
     ]);
+  });
+
+  it('la meche d un kamikaze avance de 0 a 1, et n existe pas tant qu elle est eteinte', () => {
+    const horde = hordeAt([{ x: 100, y: 100, behavior: 'kamikaze' }]);
+    const view = new Rectangle(0, 0, 800, 600);
+    const meche = (left: number) =>
+      behaviorShapes(horde, [], view, 0, new Map([[horde.entityIdAt(0), left]]))[0]?.fuse;
+    expect(behaviorShapes(horde, [], view, 0)[0]?.fuse).toBeUndefined();
+    expect(meche(KAMIKAZE_FUSE_S)).toBe(0);
+    expect(meche(KAMIKAZE_FUSE_S / 2)).toBeCloseTo(0.5);
+    expect(meche(-0.01)).toBe(1);
   });
 
   it('fait vivre une explosion BLAST_FLASH_MS, en s eteignant', () => {

@@ -110,6 +110,7 @@ class RecordingClient implements FrameClient {
   readonly abilityEvents = [];
   readonly blastFlashes = [];
   readonly shots = { shots: [] };
+  readonly fuses = { left: new Map<number, number>() };
   readonly horde = new Horde(MAX_ENTITIES);
   readonly orbs = new DerivedOrbs(MAX_ENTITIES);
   readonly orbFlights = new OrbFlights(8);
@@ -443,6 +444,7 @@ describe('composeFrame — chaque calque recoit son appel', () => {
       NOW,
       client.event,
       state.players,
+      client.fuses.left,
     ]);
   });
 

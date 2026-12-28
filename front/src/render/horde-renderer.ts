@@ -383,6 +383,26 @@ export function facingScaleX(dx: number, previous: 1 | -1): 1 | -1 {
   return dx > 0 ? 1 : -1;
 }
 
+/**
+ * Un monstre ARRETE regarde celui qu'il attaque : un tireur qui recule d'un pixel
+ * sous la poussee de ses voisins tirerait sinon dans son dos. `null` : c'est son
+ * deplacement qui decide — en marche, ou un boss, arrete au sens du clip mais en
+ * pleine charge.
+ */
+export function targetFacing(horde: Horde, i: number): 1 | -1 | null {
+  const aim = horde.aimX[horde.targetField[i] ?? 0];
+  const dx = (aim ?? 0) - (horde.x[i] ?? 0);
+  if (
+    horde.stopped[i] !== 1 ||
+    aim === undefined ||
+    BOSS_ARCHETYPES.includes(horde.archetype[i] ?? 0) ||
+    Math.abs(dx) < 1
+  ) {
+    return null;
+  }
+  return dx > 0 ? 1 : -1;
+}
+
 export class HordeRenderer {
   readonly #container = new ParticleContainer({
     // `vertex` : necessaire pour que `scaleX`/`scaleY` (mise a l'echelle
@@ -620,7 +640,8 @@ export class HordeRenderer {
       // doit pas grandir. Une entite hors-vue garde ainsi un sens a jour des
       // qu'elle revient dans le cadre, au lieu d'un sens fige perime.
       const previousFacing: 1 | -1 = (this.#facing[i] ?? 0) === -1 ? -1 : 1;
-      this.#facing[i] = facingScaleX(x - (this.#prevX[i] ?? 0), previousFacing);
+      this.#facing[i] =
+        targetFacing(horde, i) ?? facingScaleX(x - (this.#prevX[i] ?? 0), previousFacing);
       this.#prevX[i] = x;
 
       if (x >= minX && x <= maxX && y >= minY && y <= maxY) {

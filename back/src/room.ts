@@ -20,7 +20,6 @@ import {
   PORTEUR_ARCHETYPE,
   PROIE_ARCHETYPE,
   SHAMAN_AURA_RADIUS,
-  SHOT_DAMAGE,
   SPLIT_CHILD,
   SPLIT_COUNT,
   THIEF_STEAL_SHARE,
@@ -70,7 +69,7 @@ import {
 } from '@shared/constants';
 import { type Decoy, substituteDecoys } from '@shared/decoys';
 import { ELEMENT } from '@shared/elements';
-import { EnemyShots } from '@shared/enemy-shots';
+import { EnemyShots, Fuses } from '@shared/enemy-shots';
 import {
   EVENT_DURATION_TICKS,
   EVENT_KIND,
@@ -440,6 +439,8 @@ export class Room {
   readonly #orbs = new OrbField(MAX_ENTITIES);
   /** Les tirs des tireurs — derives de la horde, identiques au client (`EnemyShots`). */
   readonly shots = new EnemyShots();
+  /** Les meches des kamikazes au contact (`Fuses`). */
+  readonly #fuses = new Fuses();
   /**
    * Les zones au sol. Vivent ici et nulle part ailleurs cote serveur :
    * `Room.step` est le seul a respecter le contrat d'ordre « expirer avant de
@@ -1927,16 +1928,20 @@ export class Room {
     // ceux que les passes precedentes ont tues exploseront au tick suivant
     // (leur position a ete relevee avant les degats), comme ceux que les
     // explosions de ce tick emportent — d'ou les reactions en chaine.
-    const blastIds = this.#resolveKamikazes(kamikazes, [
-      ...haloIds,
-      ...beamIds,
-      ...ondeIds,
-      ...deadIds,
-      ...reactedIds,
-      ...burntIds,
-      ...poisonedIds,
-      ...collidedIds,
-    ]);
+    const blastIds = this.#resolveKamikazes(
+      kamikazes,
+      [
+        ...haloIds,
+        ...beamIds,
+        ...ondeIds,
+        ...deadIds,
+        ...reactedIds,
+        ...burntIds,
+        ...poisonedIds,
+        ...collidedIds,
+      ],
+      scaledDt,
+    );
     // ⚠️ **UN SEUL lot de morts par tick, toutes passes comprises** : la regle
     // du fil (`GameClient#replayLate` rejoue de toute facon les lots dans
     // l'ordre des ticks). Aucune passe n'a donc de chemin de mort a elle.
@@ -2028,10 +2033,10 @@ export class Room {
     // le contact — dix tireurs ne blessent pas plus vite qu'une meute au corps
     // a corps (`CONTACT_INTERVAL_TICKS`). Le tir est consomme dans tous les cas.
     const vivants = [...this.#players.values()].filter((p) => p.hp > 0);
-    this.shots.hits(vivants, CONTACT_RADIUS / 2).forEach((n, k) => {
+    this.shots.hits(vivants, CONTACT_RADIUS / 2).forEach((degats, k) => {
       const p = vivants[k];
-      if (p && n > 0 && p.contactInvulnTicks === 0) {
-        hurtPlayer(p, SHOT_DAMAGE);
+      if (p && degats > 0 && p.contactInvulnTicks === 0) {
+        hurtPlayer(p, degats);
         p.contactInvulnTicks = CONTACT_INTERVAL_TICKS;
       }
     });
@@ -3086,13 +3091,11 @@ export class Room {
   #resolveKamikazes(
     kamikazes: ReadonlyMap<number, Blast>,
     deadThisTick: readonly number[],
+    dt: number,
   ): number[] {
-    // Au contact : `stopped` dit « a portee de sa cible », derive a l'identique
-    // des deux cotes — la mort qui suit passe par le lot de morts habituel.
-    const selfIds = [...kamikazes.keys()].filter((id) => {
-      const slot = this.horde.slotOf(id);
-      return slot >= 0 && this.horde.stopped[slot] === 1;
-    });
+    // La meche allumee au contact vient de finir (`Fuses`) : la mort qui suit
+    // passe par le lot de morts habituel.
+    const selfIds = this.#fuses.step(this.horde, dt);
     const blasts = [
       ...this.#pendingBlasts,
       ...selfIds.map((id) => kamikazes.get(id)).filter((b): b is Blast => b !== undefined),

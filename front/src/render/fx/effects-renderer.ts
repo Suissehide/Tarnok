@@ -4,8 +4,18 @@ import {
   REMPART_LIFETIME_TICKS,
   VERB_IDS,
 } from '@shared/abilities';
+import {
+  archetypeOf,
+  BOSS_ARCHETYPES,
+  KAMIKAZE_FUSE_S,
+  KAMIKAZE_RADIUS,
+  NECRO_RADIUS,
+  SHAMAN_AURA_RADIUS,
+} from '@shared/archetypes';
+import type { BossCharge } from '@shared/boss';
 import { REACTION_RADIUS, REVIVE_RADIUS, TICK_HZ } from '@shared/constants';
 import { ELEMENT } from '@shared/elements';
+import type { Aim, EnemyShot } from '@shared/enemy-shots';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { type Grave, unpackElementPair, zoneElement, zoneReaction } from '@shared/protocol';
@@ -17,6 +27,7 @@ import type { Container } from 'pixi.js';
 
 import {
   BEAM_FLASH_LIFETIME_MS,
+  type BlastFlash,
   type BossVitals,
   type ChainFlashes,
   FRAPPE_DELAY_MS,
@@ -25,8 +36,26 @@ import {
   type HitFlashes,
   type OndeTrace,
   type ReactionFlashes,
+  type ShotFlash,
 } from '../../net/client';
 import { selectZones, slotSeed, type ViewBounds } from '../zone-renderer';
+import {
+  AURAS_DRAWN,
+  aimWarning,
+  auraMotes,
+  BOOM_TICKS,
+  boom,
+  bossStrike,
+  deathMark,
+  fuseSpark,
+  graveRing,
+  MARK_SPACING,
+  MARKS_DRAWN,
+  raise,
+  shotImpact,
+  shotTrail,
+  wardMark,
+} from './foes';
 import {
   APPAT_TAIL_TICKS,
   amorce,
@@ -92,6 +121,16 @@ export interface EffectsFrame {
   level: number;
   horde: Horde;
   boss: BossVitals | null;
+  /** Les attaques ennemies. */
+  foes?: {
+    shots: readonly EnemyShot[];
+    aims: readonly Aim[];
+    impacts: readonly ShotFlash[];
+    blasts: readonly BlastFlash[];
+    /** Secondes de meche restantes, par kamikaze. */
+    fuses: ReadonlyMap<number, number>;
+    charge: BossCharge | null;
+  };
   /** Le vote d'extraction est ouvert. */
   portalOpen: boolean;
   /** L'etal ouvert est celui d'un coffre. */
@@ -163,6 +202,41 @@ interface Burst {
  * vient du client ; ce fichier ne garde que l'instant ou il l'a vu pour la
  * premiere fois.
  */
+interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * Les monstres a marquer dans le rayon `r` d'un des `centers`. Un seul par
+ * paquet serre : dans une melee, les marques se couvriraient l'une l'autre.
+ */
+export function marked(
+  horde: Horde,
+  centers: readonly Point[],
+  r: number,
+  view: ViewBounds,
+  keep: (archetype: number) => boolean = () => true,
+): (Point & { id: number })[] {
+  const marks: (Point & { id: number })[] = [];
+  for (let i = 0; centers.length > 0 && i < horde.count && marks.length < MARKS_DRAWN; i++) {
+    const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
+    if (
+      keep(horde.archetype[i] ?? 0) &&
+      visible(x, y, view) &&
+      centers.some((c) => Math.hypot(c.x - x, c.y - y) < r) &&
+      !marks.some((m) => Math.hypot(m.x - x, m.y - y) < MARK_SPACING)
+    ) {
+      marks.push({ id: horde.entityIdAt(i), x, y });
+    }
+  }
+  return marks;
+}
+
+/** Ce que `Room#behaviorsBeforeDamage` releverait : ni boss, ni necromancien. */
+export const raisable = (archetype: number): boolean =>
+  archetypeOf(archetype).behavior !== 'necro' && !BOSS_ARCHETYPES.includes(archetype);
+
 export class EffectsRenderer {
   readonly pen = new PixiPen();
   readonly #selected = new Int32Array(256);
@@ -174,6 +248,8 @@ export class EffectsRenderer {
   #lastBorn = Number.NEGATIVE_INFINITY;
   readonly #impacts: Hit[] = [];
   readonly #blasts: Hit[] = [];
+  /** Les explosions de kamikaze : recopiees a leur naissance, elles survivent a leur flash. */
+  #booms: BlastFlash[] = [];
   #lastHit = Number.NEGATIVE_INFINITY;
   #hits = 0;
   /** D'ou partait le lanceur d'un Relais : sa position l'image d'avant. */
@@ -243,6 +319,7 @@ export class EffectsRenderer {
     // sont pas encore la, sinon ils partiraient tous a leur arrivee.
     this.#observe(f, nowMs);
     this.#observeHits(f, nowMs);
+    this.#observeBooms(f, nowMs);
     const pen = this.pen;
     if (!pen.ready) {
       return;
@@ -252,6 +329,7 @@ export class EffectsRenderer {
     this.#drawSanctuary(f, view, nowMs);
     this.#drawMoments(f, nowMs);
     this.#drawAbilities(f, view);
+    this.#drawFoes(f, view, nowMs);
     this.#drawWeapons(f, view, nowMs);
     for (const b of this.#bursts) {
       if (visible(b.x, b.y, view)) {
@@ -399,6 +477,90 @@ export class EffectsRenderer {
     this.#lastHit = last;
     expire(this.#impacts, nowMs, () => IMPACT_TICKS);
     expire(this.#blasts, nowMs, blastTicks);
+  }
+
+  #observeBooms({ foes }: EffectsFrame, nowMs: number): void {
+    this.#booms = this.#booms.filter((b) => nowMs - b.bornMs < BOOM_TICKS * MS_PER_TICK);
+    for (const b of foes?.blasts ?? []) {
+      if (b.kind !== 'releve' && !this.#booms.includes(b)) {
+        this.#booms.push(b);
+      }
+    }
+  }
+
+  #drawFoes({ foes, horde, tick }: EffectsFrame, view: ViewBounds, nowMs: number): void {
+    if (!foes) {
+      return;
+    }
+    const pen = this.pen;
+    const age = (ms: number): number => Math.max(0, Math.floor((nowMs - ms) / MS_PER_TICK));
+    const clock = Math.floor(nowMs / MS_PER_TICK);
+    const { charge } = foes;
+    if (charge && visible(charge.x, charge.y, view, 260 + charge.length)) {
+      bossStrike(pen, charge, tick - charge.startTick);
+    }
+    let auras = 0;
+    const necros: Point[] = [];
+    const chamans: Point[] = [];
+    for (let i = 0; i < horde.count && auras < AURAS_DRAWN; i++) {
+      const { behavior } = archetypeOf(horde.archetype[i] ?? 0);
+      const [x, y] = [horde.x[i] ?? 0, horde.y[i] ?? 0];
+      if ((behavior !== 'chaman' && behavior !== 'necro') || !visible(x, y, view)) {
+        continue;
+      }
+      auras++;
+      const t = clock + horde.entityIdAt(i) * 7;
+      if (behavior === 'chaman') {
+        auraMotes(pen, x, y, SHAMAN_AURA_RADIUS, t);
+        chamans.push({ x, y });
+      } else {
+        graveRing(pen, x, y, NECRO_RADIUS, t);
+        necros.push({ x, y });
+      }
+    }
+    for (const m of marked(horde, necros, NECRO_RADIUS, view, raisable)) {
+      deathMark(pen, m.x, m.y, clock + m.id * 7);
+    }
+    for (const m of marked(horde, chamans, SHAMAN_AURA_RADIUS, view)) {
+      // Dans les deux zones a la fois, le bouclier passe au-dessus du crane.
+      const both = necros.some((n) => Math.hypot(n.x - m.x, n.y - m.y) < NECRO_RADIUS);
+      wardMark(pen, m.x, m.y - (both ? 24 : 0), clock + m.id * 7);
+    }
+    for (const b of foes.blasts) {
+      if (b.kind === 'releve' && visible(b.x, b.y, view)) {
+        const from = necros.find((n) => Math.hypot(n.x - b.x, n.y - b.y) < NECRO_RADIUS * 1.2);
+        raise(pen, b.x, b.y, from ?? null, age(b.bornMs));
+      }
+    }
+    for (const [id, left] of foes.fuses) {
+      const slot = horde.slotOf(id);
+      if (slot >= 0) {
+        const k = 1 - clamp01(left / KAMIKAZE_FUSE_S);
+        fuseSpark(pen, horde.x[slot] ?? 0, horde.y[slot] ?? 0, k, clock);
+      }
+    }
+    for (const a of foes.aims) {
+      const slot = horde.slotOf(a.entityId);
+      const [x, y] = [horde.x[slot] ?? 0, horde.y[slot] ?? 0];
+      if (slot >= 0 && visible(x, y, view)) {
+        aimWarning(pen, x, y, a, 1 - clamp01(a.wait / a.def.windup));
+      }
+    }
+    for (const b of this.#booms) {
+      if (visible(b.x, b.y, view)) {
+        boom(pen, b.x, b.y, KAMIKAZE_RADIUS, age(b.bornMs));
+      }
+    }
+    for (const s of foes.shots) {
+      if (visible(s.x, s.y, view, 60)) {
+        shotTrail(pen, s);
+      }
+    }
+    for (const { shot, bornMs } of foes.impacts) {
+      if (visible(shot.x, shot.y, view, 60)) {
+        shotImpact(pen, shot, age(bornMs));
+      }
+    }
   }
 
   #drawWeapons(f: EffectsFrame, view: ViewBounds, nowMs: number): void {
