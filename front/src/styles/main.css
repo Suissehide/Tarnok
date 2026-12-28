@@ -2408,10 +2408,6 @@
     margin-bottom: 20px;
     font-size: 54px;
   }
-  #guide-passives .guide-titre {
-    margin-bottom: 8px;
-    font-size: 44px;
-  }
   .guide-grille {
     display: grid;
     gap: 16px 18px;
@@ -2419,28 +2415,82 @@
   .guide-grille--2 {
     grid-template-columns: 1fr 1fr;
   }
-  .guide-grille--4 {
-    grid-template-columns: repeat(4, 1fr);
-  }
-  .guide-grille--6 {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 12px 14px;
-    margin-bottom: 14px;
-  }
-  .guide-grille--4 {
-    gap: 10px 14px;
-  }
   .guide-entry.row {
     gap: 20px;
+  }
+  /* Les bonus : une page par theme, la barre de pages en bas du parchemin. */
+  #guide-passives:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .guide-page:not(.hidden) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    animation: page-tournee 0.18s ease-out;
+  }
+  @keyframes page-tournee {
+    from {
+      opacity: 0;
+      translate: 14px 0;
+    }
+  }
+  .guide-page .guide-titre {
+    margin-bottom: 4px;
+  }
+  .guide-page__note {
+    margin-bottom: 20px;
+    font-size: 24px;
+    color: var(--encre-2);
+  }
+  .guide-page__grille {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--col), 1fr);
+    grid-template-rows: 1fr 1fr;
+    gap: 18px;
   }
   .guide-bonus {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding-block: 10px;
     text-align: center;
   }
-  .guide-regle {
-    padding-block: 2px;
+  /* Le dessin a deux fois sa taille ; son bord vide est repris sur la fiche. */
+  .guide-bonus > img {
+    margin-block: -16px;
+  }
+  /* Pas `flex: none` : l'utilitaire `grow` de Tailwind passe apres cette couche. */
+  .guide-bonus > .grow {
+    max-height: max-content;
+  }
+  .guide-bonus .guide-entry__head {
+    font-size: 38px;
+  }
+  .guide-bonus .guide-entry__line,
+  .guide-bonus__cout {
+    display: block;
+    font-size: 24px;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .guide-bonus__cout {
+    font-weight: 700;
+    color: #96261f;
+  }
+  .guide-pages {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+  }
+  .guide-pages .btn > span {
+    margin-inline: -30px;
   }
   .rarete[data-tier="epique"] {
     background: var(--r2);
