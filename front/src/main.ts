@@ -1041,6 +1041,7 @@ function join(code: string, rejoining = false, replaying = false): void {
       // Le menu Echap montre la partie en cours (ecran 06) : il se lit par-dessus
       // un monde qui continue, donc il se repeint a chaque image.
       if (paused) {
+        el('pause-allies').classList.toggle('hidden', state.players.length < 2);
         el('pause-time').textContent = formatTimer(client.hordeTick);
         el('pause-kills').textContent = formatGold(client.kills);
         el('pause-gold').textContent = formatGold(client.gold);
