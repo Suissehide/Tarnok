@@ -386,7 +386,7 @@ interface EventMirror {
   clock: CarrierClock;
 }
 
-/** Duree du sort de transformation (necromancien) : dix images, plus lent. */
+/** Duree de la releve (necromancien), voir `raise` dans `fx/foes.ts`. */
 export const RAISE_FLASH_MS = 800;
 
 /** Combien de temps cet eclat reste a l'ecran. */

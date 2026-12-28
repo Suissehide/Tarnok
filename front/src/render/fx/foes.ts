@@ -11,6 +11,7 @@ import {
   h1,
   INK,
   type Pen,
+  type Plane,
   puff,
   puffRing,
   type Sprite,
@@ -194,17 +195,105 @@ export function auraMotes(pen: Pen, x: number, y: number, r: number, t: number):
   }
 }
 
-/** La terre des morts : des feux follets verts naissent et meurent, partout dans le rayon. */
-export function graveWisps(pen: Pen, x: number, y: number, r: number, t: number): void {
-  pen.centerY = y;
-  for (let i = 0; i < 12; i++) {
-    const life = t / 60 + h1(i, 9);
-    const k = life % 1;
-    const a = h1(i, Math.floor(life)) * TAU;
-    const d = r * (i % 3 ? 1 : 0.35 + 0.5 * h1(Math.floor(life), i));
-    const [px, py] = [x + Math.cos(a) * d, y + Math.sin(a) * d];
-    flame(pen, px, py, 22 * Math.sin(Math.PI * k), t + i * 5, 'bas', 'vert');
+/** Un petit crane d'os, `w` px de large, pose par son centre, cerne du vert des morts. */
+function skull(pen: Pen, x: number, y: number, w: number, plane: Plane): void {
+  const r = w / 2;
+  const jaw = (d: number, color: number): void =>
+    pen.poly(
+      [
+        x - r * 0.62 - d,
+        y + r * 0.4,
+        x + r * 0.62 + d,
+        y + r * 0.4,
+        x + r * 0.62 + d,
+        y + r * 1.35 + d,
+        x - r * 0.62 - d,
+        y + r * 1.35 + d,
+      ],
+      color,
+      plane,
+    );
+  pen.disc(x, y, r + 3.5, tone('vert', 2), plane);
+  jaw(3.5, tone('vert', 2));
+  pen.disc(x, y, r + 1.5, INK, plane);
+  jaw(1.5, INK);
+  pen.disc(x, y, r, 0xf2ead0, plane);
+  jaw(0, 0xf2ead0);
+  for (const side of [-1, 1]) {
+    pen.disc(x + side * r * 0.42, y + r * 0.12, r * 0.3, INK, plane);
   }
+  pen.line([x, y + r * 0.85, x, y + r * 1.35], 1.5, INK, plane);
+}
+
+/**
+ * La terre des morts : des cranes et des feux verts plantes sur le bord.
+ * Le meme crane marque chaque monstre concerne (`deathMark`) et sort de terre
+ * quand il se releve (`raise`) : un seul signe pour toute la mecanique.
+ */
+export function graveRing(pen: Pen, x: number, y: number, r: number, t: number): void {
+  pen.centerY = y;
+  // Un crane sur deux, un feu sur deux : le feu passerait devant l'os.
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU + 0.3;
+    const [px, py] = [x + Math.cos(a) * r, y + Math.sin(a) * r];
+    if (i % 2) {
+      flame(pen, px, py + 2, 22 + 5 * Math.sin(t / 9 + i * 2), t + i * 5, 'bas', 'vert');
+    } else {
+      skull(pen, px, py, 15, 'bas');
+    }
+  }
+}
+
+/** Au-dela, les monstres d'une terre des morts ne portent plus leur marque. */
+export const MARKS_DRAWN = 24;
+/** Deux marques ne se posent pas plus pres, en px. */
+export const MARK_SPACING = 34;
+
+/** Ce monstre-la se relevera s'il meurt ici : un crane flotte au-dessus de lui. */
+export function deathMark(pen: Pen, x: number, y: number, t: number): void {
+  const top = y - 52 + 2.5 * Math.sin(t / 11);
+  skull(pen, x, top, 13, 'haut');
+}
+
+/** Duree de la releve, en ticks : celle de `RAISE_FLASH_MS`. */
+const RAISE_TICKS = 24;
+
+/**
+ * La releve : le feu vert court de la torche (`from`) jusqu'au mort, et un
+ * crane sort de terre. `from` est nul si le necromancien vient de tomber.
+ */
+export function raise(
+  pen: Pen,
+  x: number,
+  y: number,
+  from: { x: number; y: number } | null,
+  u: number,
+): void {
+  pen.centerY = y;
+  if (from) {
+    during(u, 0, RAISE_TICKS, (k) => {
+      const [x0, y0] = [from.x, from.y - 30];
+      const points: number[] = [];
+      for (let i = 0; i <= 14; i++) {
+        const p = i / 14;
+        const wave = 9 * Math.sin(Math.PI * p) * Math.sin(p * 9 - u * 0.7);
+        points.push(x0 + (x - x0) * p, y0 + (y - y0) * p - 34 * Math.sin(Math.PI * p) + wave);
+      }
+      pen.line(points, 9 * (1 - k), tone('vert', 3), 'haut');
+      pen.line(points, 4.5 * (1 - k), tone('vert', 1), 'haut');
+    });
+  }
+  during(u, 0, 14, (k) => shock(pen, x, y, 10 + 44 * easeOut(k), 7 * (1 - k), k, 'vert'));
+  during(u, 0, RAISE_TICKS, (k, v) => {
+    const fade = clamp01((1 - k) * 3);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + 0.4;
+      const height = (30 + 14 * h1(i, 4)) * fade;
+      flame(pen, x + Math.cos(a) * 30, y + Math.sin(a) * 18, height, v + i * 4, undefined, 'vert');
+    }
+    skull(pen, x, y - 58 * spring(k * 1.4), 24 * fade, 'haut');
+  });
+  during(u, 0, 16, (k) => spray(pen, ['cha'], 6, x, y, 44, 30, k, { seed: 5, s: 0.4 }));
 }
 
 /** Des fissures en etoile, du centre vers le bord. */

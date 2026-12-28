@@ -1,5 +1,5 @@
 import { type AbilityUsed, VERB_IDS } from '@shared/abilities';
-import { archetypeIdOf, SHOTS, type ShotDef } from '@shared/archetypes';
+import { archetypeIdOf, NECRO_RADIUS, SHOTS, type ShotDef } from '@shared/archetypes';
 import { ATTACK, FROST_TICKS, makeBossCharge } from '@shared/boss';
 import { TICK_HZ } from '@shared/constants';
 import { ELEMENT } from '@shared/elements';
@@ -7,12 +7,13 @@ import { Horde } from '@shared/horde';
 import { Projectiles } from '@shared/projectiles';
 import { packElementPair, packZoneKind } from '@shared/protocol';
 import { REACTION, REACTION_DEFS, zoneLifetimeTicks } from '@shared/reactions';
+import { FORMATION } from '@shared/waves';
 import { WEAPONS } from '@shared/weapons';
 import { ZoneField } from '@shared/zones';
 import { Texture, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { ChainFlashes, HitFlashes, ReactionFlashes } from '../../net/client';
+import { ChainFlashes, HitFlashes, RAISE_FLASH_MS, ReactionFlashes } from '../../net/client';
 import {
   type EffectsFrame,
   EffectsRenderer,
@@ -20,6 +21,7 @@ import {
   MAX_BLASTS,
   MAX_BURSTS,
   MAX_IMPACTS,
+  raisable,
   VEIL_FLOOR,
   veilOf,
 } from './effects-renderer';
@@ -371,6 +373,37 @@ describe('EffectsRenderer — les attaques des ennemis', () => {
     expect(a(charge.startTick + 12)).toBeGreaterThan(rien);
     expect(a(charge.endTick + FROST_TICKS - 5)).toBeGreaterThan(rien);
     expect(a(charge.endTick + FROST_TICKS)).toBe(rien);
+  });
+
+  it('la terre des morts marque ceux qu elle relevera, et eux seuls', () => {
+    const horde = new Horde(8);
+    const pose = (waveId: number, nom: string, dx: number): void => {
+      horde.spawn({
+        waveId,
+        spawnTick: 0,
+        seed: 1,
+        archetype: archetypeIdOf(nom),
+        formation: FORMATION.POINT,
+        anchorX: 800 + dx,
+        anchorY: 450,
+        count: 1,
+      });
+      horde.x[horde.count - 1] = 800 + dx;
+      horde.y[horde.count - 1] = 450;
+    };
+    pose(1, 'torch-goblin', 0);
+    pose(2, 'gnome', NECRO_RADIUS / 2);
+    pose(3, 'gnome', NECRO_RADIUS + 60);
+    pose(4, 'troll', -NECRO_RADIUS / 2);
+    const marques = raisable(horde, [{ x: 800, y: 450 }], VIEW);
+    expect(marques.map((m) => m.x)).toEqual([800 + NECRO_RADIUS / 2]);
+    expect(raisable(horde, [], VIEW)).toEqual([]);
+  });
+
+  it('un mort releve se voit, le temps de sa releve', () => {
+    const blasts = [{ x: 800, y: 450, bornMs: 1000, kind: 'releve' as const }];
+    expect(posed(ready(), frame(foes({ blasts })), 1200)).toBeGreaterThan(rien);
+    expect(posed(ready(), frame(foes({ blasts })), 1000 + RAISE_FLASH_MS)).toBe(rien);
   });
 
   it('un tir de boss est un eclat, un impact seme sa matiere', () => {
