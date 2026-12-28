@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bell, drum, lute, pluck } from './samples';
+import { BASS, bell, drum, HARP, LUTE, pluck } from './samples';
 import { barNotes, chordOf, midiOf, PIECES, parseLine } from './score';
 
 describe('la partition', () => {
@@ -59,20 +59,22 @@ function pitchOf(s: Float32Array, rate: number, near: number): number {
 }
 
 describe('les instruments calcules', () => {
-  it.each([110, 293.66, 587.33, 880])('la corde a %d Hz est juste a dix centiemes pres', (hz) => {
-    const cents = 1200 * Math.log2(pitchOf(pluck(hz, 44_100, 0.5, 2), 44_100, hz) / hz);
-    expect(Math.abs(cents)).toBeLessThan(10);
-  });
-
-  it.each([110, 293.66, 587.33])('le luth a %d Hz est juste a dix centiemes pres', (hz) => {
-    const cents = 1200 * Math.log2(pitchOf(lute(hz, 44_100), 44_100, hz) / hz);
+  it.each([
+    ['luth', LUTE, 110],
+    ['luth', LUTE, 587.33],
+    ['harpe', HARP, 293.66],
+    ['harpe', HARP, 880],
+    ['basse', BASS, 73.42],
+  ] as const)('%s : la corde est juste a dix centiemes pres', (_, strings, hz) => {
+    const cents = 1200 * Math.log2(pitchOf(pluck(hz, 44_100, strings), 44_100, hz) / hz);
     expect(Math.abs(cents)).toBeLessThan(10);
   });
 
   it('chaque son est fini, borne, et s eteint', () => {
     for (const s of [
-      pluck(220, 44_100, 0.5, 1.6),
-      lute(220, 44_100),
+      pluck(220, 44_100, LUTE),
+      pluck(220, 44_100, HARP),
+      pluck(73, 44_100, BASS),
       bell(880, 44_100, 1.6),
       drum(130, 52, 44_100, 0.5, 0.5),
     ]) {

@@ -139,7 +139,7 @@ export function barNotes(piece: Piece, bar: number): Note[] | null {
       }
     });
   motif(section.luth, 'luth', 0, 0.19);
-  motif(section.basse, 'basse', -12, 0.42);
+  motif(section.basse, 'basse', -12, 0.29);
   if (section.pad) {
     for (const rank of [0, 1, 2]) {
       const gain = section.pad;
@@ -220,14 +220,14 @@ export const PIECES: Record<Track, Piece> = {
       {
         ...veilleeA,
         pad: 0.035,
-        leads: [{ instrument: 'harpe', line: VEILLEE_A, gain: 0.6 }],
+        leads: [{ instrument: 'harpe', line: VEILLEE_A, gain: 0.32 }],
       },
       {
         ...veilleeB,
         pad: 0.045,
         leads: [
           { instrument: 'flute', line: VEILLEE_B, gain: 0.12 },
-          { instrument: 'harpe', line: VEILLEE_B, gain: 0.4, octave: -1 },
+          { instrument: 'harpe', line: VEILLEE_B, gain: 0.24, octave: -1 },
         ],
       },
       // Une respiration : le luth seul, avant que le chant revienne.
@@ -251,7 +251,7 @@ export const PIECES: Record<Track, Piece> = {
       { ...marcheC, leads: [{ instrument: 'cor', line: MARCHE_C, gain: 0.13 }] },
       // Une partie dure dix minutes et plus : une section sans chant laisse souffler.
       { ...marcheA, pad: 0.03 },
-      { ...marcheA, leads: [{ instrument: 'harpe', line: MARCHE_A, gain: 0.6 }] },
+      { ...marcheA, leads: [{ instrument: 'harpe', line: MARCHE_A, gain: 0.32 }] },
       { ...marcheB, leads: [{ instrument: 'vielle', line: MARCHE_B, gain: 0.11, octave: -1 }] },
     ],
   },
@@ -285,7 +285,7 @@ export const PIECES: Record<Track, Piece> = {
             line: 'D4:1 D4:1 D4:1 F#4:3 A4:2 | B4:3 A4:1 B4:4 | D5:8',
             gain: 0.16,
           },
-          { instrument: 'harpe', line: 'r:16 D5:1 F#5:1 A5:1 D6:5', gain: 0.5 },
+          { instrument: 'harpe', line: 'r:16 D5:1 F#5:1 A5:1 D6:5', gain: 0.28 },
         ],
         drums: { grosse: 'x..x....', tambour: 'xxx.x...' },
       },

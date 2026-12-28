@@ -20,62 +20,80 @@ function normalize(s: Signal): Signal {
   return s;
 }
 
-/**
- * Corde pincee (Karplus-Strong) : un grain de bruit qui tourne dans un retard
- * d'une periode, adouci a chaque tour. `bright` (0..1) : l'eclat de l'attaque.
- * `ring` : secondes pour perdre 60 dB.
- */
-export function pluck(hz: number, rate: number, bright: number, ring: number): Signal {
-  // Le filtre moyenneur retarde d'un demi-echantillon ; la partie fractionnaire
-  // du retard passe par une interpolation, sans quoi l'aigu sonne faux.
-  const period = rate / hz - 0.5;
-  const n = Math.floor(period);
-  const frac = period - n;
-  const line = new Float32Array(n + 1);
-  let low = 0;
-  for (let i = 0; i <= n; i++) {
-    low += (Math.random() * 2 - 1 - low) * (0.15 + 0.85 * bright);
-    line[i] = low;
-  }
-  const out = new Float32Array(Math.floor(rate * Math.min(ring, 3)));
-  const loss = 0.001 ** (1 / (hz * ring));
-  let prev = 0;
-  let mean = 0;
-  for (let i = 0; i < out.length; i++) {
-    const k = i % (n + 1);
-    const cur = line[k] ?? 0;
-    // `line[k + 1]` est l'echantillon d'une periode ENTIERE `n` plus tot.
-    const next = line[(k + 1) % (n + 1)] ?? 0;
-    const delayed = next + (cur - next) * frac;
-    line[k] = loss * 0.5 * (delayed + prev);
-    prev = delayed;
-    // Le grain de depart n'est pas centre : sans ce filtre, un « poc » continu.
-    mean += (delayed - mean) * 0.002;
-    out[i] = (delayed - mean) * Math.min(1, (out.length - i) / (rate * 0.05));
-  }
-  return normalize(out);
+/** Un instrument a cordes pincees : la corde, le doigt, la caisse. */
+export interface Strings {
+  /** Desaccord de la deuxieme corde du choeur, en centiemes de demi-ton ; 0 : corde seule. */
+  course: number;
+  /** Endroit du pincement, en part de la corde : pres du bout, plus nasillard. */
+  position: number;
+  /** Rondeur du doigt : plus haut, moins d'aigus a l'attaque. */
+  softness: number;
+  /** Amortissement (1/s) : de toute la corde, puis de plus par partiel. */
+  damp: number;
+  dampPartial: number;
+  /** Secondes gardees en memoire. */
+  length: number;
+  /** Resonances de la caisse : [Hz, amortissement en 1/s, part]. L'air, puis la table. */
+  body: readonly (readonly [number, number, number])[];
 }
 
-/** La caisse du luth : [resonance en Hz, amortissement en 1/s, part]. L'air, puis la table. */
-const LUTE_BODY = [
-  [125, 70, 0.3],
-  [235, 90, 0.4],
-  [410, 130, 0.4],
-  [690, 220, 0.35],
-] as const;
+export const LUTE: Strings = {
+  course: 3.5,
+  position: 0.21,
+  softness: 0.05,
+  damp: 2.2,
+  dampPartial: 0.9,
+  length: 1.8,
+  body: [
+    [125, 70, 0.3],
+    [235, 90, 0.4],
+    [410, 130, 0.4],
+    [690, 220, 0.35],
+  ],
+};
+
+/** Pincee vers le milieu, une seule corde qui sonne longtemps sur une grande table. */
+export const HARP: Strings = {
+  course: 0,
+  position: 0.38,
+  softness: 0.09,
+  damp: 0.9,
+  dampPartial: 0.55,
+  length: 2.8,
+  body: [
+    [180, 60, 0.3],
+    [340, 90, 0.35],
+    [620, 160, 0.3],
+  ],
+};
+
+/** Une contrebasse au doigt : ronde, courte, grosse caisse. */
+export const BASS: Strings = {
+  course: 0,
+  position: 0.27,
+  softness: 0.16,
+  damp: 2.4,
+  dampPartial: 0.8,
+  length: 1.6,
+  body: [
+    [62, 30, 0.3],
+    [110, 45, 0.4],
+    [220, 90, 0.35],
+  ],
+};
 
 /**
- * Luth : un choeur de deux cordes de boyau, pincees au doigt, sur une caisse.
- * Partiel par partiel : le boyau etouffe vite les aigus (une corde qui les
- * garde sonne metallique), et l'endroit du pincement en creuse certains. Deux
- * appels ne rendent pas la meme note : ni la meme force, ni le meme endroit.
+ * Corde pincee sur sa caisse, partiel par partiel : le boyau etouffe vite les
+ * aigus (une corde qui les garde sonne metallique), et l'endroit du pincement
+ * en creuse certains. Deux appels ne rendent pas la meme note : ni la meme
+ * force, ni le meme endroit.
  */
-export function lute(hz: number, rate: number): Signal {
-  const out = new Float32Array(Math.floor(rate * 1.8));
-  const position = 0.17 + Math.random() * 0.08;
-  const softness = 0.035 + Math.random() * 0.03;
+export function pluck(hz: number, rate: number, s: Strings): Signal {
+  const out = new Float32Array(Math.floor(rate * s.length));
+  const position = s.position * (0.85 + Math.random() * 0.3);
+  const softness = s.softness * (0.8 + Math.random() * 0.4);
   // Un choeur n'est jamais parfaitement accorde : le battement fait vivre la note.
-  for (const cents of [0, 2.5 + Math.random() * 2]) {
+  for (const cents of s.course ? [0, s.course * (0.7 + Math.random() * 0.6)] : [0]) {
     const root = hz * 2 ** (cents / 1200);
     const late = cents === 0 ? 0 : Math.floor(rate * 0.004);
     for (let n = 1; n <= 30; n++) {
@@ -84,7 +102,7 @@ export function lute(hz: number, rate: number): Signal {
         break;
       }
       const amp = (Math.sin(Math.PI * n * position) / Math.sqrt(n)) * Math.exp(-softness * n);
-      const decay = 2.2 + hz / 160 + n * 0.9 + (f / 1000) ** 2 * 2.5;
+      const decay = s.damp + hz / 160 + n * s.dampPartial + (f / 1000) ** 2 * 2.5;
       ring(out, late, (2 * Math.PI * f) / rate, Math.exp(-decay / rate), amp);
     }
   }
@@ -97,7 +115,7 @@ export function lute(hz: number, rate: number): Signal {
     dry[i] = (out[i] ?? 0) * Math.min(1, t / 0.0025) + low * 0.35 * Math.exp(-t * 260);
   }
   out.set(dry);
-  for (const [f, damp, share] of LUTE_BODY) {
+  for (const [f, damp, share] of s.body) {
     const r = Math.exp(-damp / rate);
     const a = 2 * r * Math.cos((2 * Math.PI * f) / rate);
     // Gain ramene a 1 a la resonance, sans quoi une note du registre ecraserait les autres.

@@ -5,7 +5,7 @@
  * par le navigateur hors du fil du jeu.
  */
 
-import { bell, drum, hall, lute, noise, pluck } from './samples';
+import { BASS, bell, drum, HARP, hall, LUTE, noise, pluck, type Strings } from './samples';
 import type { Instrument } from './score';
 
 export const hzOf = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
@@ -100,15 +100,13 @@ export class Band {
   ): void {
     switch (instrument) {
       case 'luth':
-        // Trois prises en rotation : la meme note repetee a l'identique trahit la machine.
-        this.#take = (this.#take + 1) % 3;
-        this.#string(strip, `luth${this.#take}-`, midi, t, gain, lute);
+        this.#string(strip, instrument, LUTE, midi, t, gain);
         break;
       case 'harpe':
-        this.#string(strip, instrument, midi, t, gain, (hz, r) => pluck(hz, r, 0.8, 2.6));
+        this.#string(strip, instrument, HARP, midi, t, gain);
         break;
       case 'basse':
-        this.#string(strip, instrument, midi, t, gain, (hz, r) => pluck(hz, r, 0.12, 1.4));
+        this.#string(strip, instrument, BASS, midi, t, gain);
         break;
       case 'cloche':
         this.#sample(strip, `cloche${midi}`, (r) => bell(hzOf(midi), r, 1.6), t, gain, 1);
@@ -153,17 +151,19 @@ export class Band {
 
   #string(
     strip: AudioNode,
-    key: string,
+    name: Instrument,
+    strings: Strings,
     midi: number,
     t: number,
     gain: number,
-    make: (hz: number, rate: number) => Float32Array<ArrayBuffer>,
   ): void {
     const base = Math.round(midi / PITCH_STEP) * PITCH_STEP;
+    // Trois prises en rotation : la meme note repetee a l'identique trahit la machine.
+    this.#take = (this.#take + 1) % 3;
     this.#sample(
       strip,
-      `${key}${base}`,
-      (r) => make(hzOf(base), r),
+      `${name}${this.#take}-${base}`,
+      (r) => pluck(hzOf(base), r, strings),
       t,
       gain,
       2 ** ((midi - base) / 12),
