@@ -342,6 +342,32 @@ describe('EffectsRenderer — les armes', () => {
   });
 });
 
+describe('EffectsRenderer — la Cloche', () => {
+  it('l onde se dessine autour de son tireur, pas au point de tir', () => {
+    const onde = {
+      x: 800,
+      y: 450,
+      bornTick: 0,
+      speed: 460,
+      maxRadius: 170,
+      damage: 15,
+      element: 0,
+      by: 1,
+      struck: new Set<number>(),
+      tint: 0,
+      bornMs: 1000,
+    };
+    const joueur = (x: number) => [{ id: 1, x, y: 450, hp: 100 }];
+    const vide = posed(ready(), frame({ players: joueur(800) }), 1200);
+    expect(posed(ready(), frame({ ondes: [onde], players: joueur(800) }), 1200)).toBeGreaterThan(
+      vide,
+    );
+    // Le tireur est loin hors du champ : l'onde l'est avec lui.
+    const loin = posed(ready(), frame({ players: joueur(90_000) }), 1200);
+    expect(posed(ready(), frame({ ondes: [onde], players: joueur(90_000) }), 1200)).toBe(loin);
+  });
+});
+
 describe('EffectsRenderer — les attaques des ennemis', () => {
   const foes = (over: Partial<NonNullable<EffectsFrame['foes']>> = {}): Partial<EffectsFrame> => ({
     foes: {

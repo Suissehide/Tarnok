@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_SPEED, PROJECTILE_CAPACITY, TICK_HZ } from './constants';
 import { armedWeapon, critOf, MIN_DAMAGE_FACTOR, shotDamage, strikeCrit } from './firing';
 import { Loadout, moveSpeedOf } from './loadout';
-import { ONDE_ECHO_TICKS, type Onde, ondeBand, ondeIsOver } from './onde-frappe';
+import { ONDE_ECHO_TICKS, type Onde, ondeIsAlive, ondeIsOver } from './onde-frappe';
 import { PASSIVES } from './passives';
 import { Projectiles } from './projectiles';
 import {
@@ -130,8 +130,9 @@ describe('les nouveaux aspects', () => {
       damage: 1,
       element: 0,
       by: 1,
+      struck: new Set(),
     };
-    expect(ondeBand(o, 0)).toBeNull();
+    expect(ondeIsAlive(o, 0)).toBe(false);
     expect(ondeIsOver(o, 0)).toBe(false);
     expect(ondeIsOver(o, ONDE_ECHO_TICKS)).toBe(false);
     expect(ondeIsOver(o, ONDE_ECHO_TICKS + 60)).toBe(true);

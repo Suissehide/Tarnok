@@ -25,11 +25,11 @@ import {
 import { ELEMENT, elementOf } from '@shared/elements';
 import { type Horde, leavesDrop } from '@shared/horde';
 import { linkedNeighbours } from '@shared/links';
-import { type Onde, ondeBand } from '@shared/onde-frappe';
+import { type Onde, ondeIsAlive, ondeRadiusAt, ondeStrikes } from '@shared/onde-frappe';
 import { type Anchor, distanceToSegmentSquared, type Projectiles } from '@shared/projectiles';
 import { packElementPair, packZoneKind, zoneElement } from '@shared/protocol';
 import { REACTION, reactionForPair } from '@shared/reactions';
-import { NEUTRE_MARQUE_AMP } from '@shared/weapons';
+import { anchorOf, NEUTRE_MARQUE_AMP } from '@shared/weapons';
 import { type Ground, wallBetween } from '@shared/worldmap';
 import type { ZoneField } from '@shared/zones';
 
@@ -1352,9 +1352,8 @@ export function resolveHalos(
 }
 
 /**
- * L'onde : chaque onde vivante frappe les ennemis de la bande qu'elle balaie a
- * ce tick (`ondeBand`) — chacun une fois par onde, sans ensemble a tenir,
- * puisque les bandes de deux ticks se touchent sans se recouvrir.
+ * L'onde : chaque onde vivante frappe les ennemis qu'elle rattrape a ce tick
+ * (`ondeStrikes`), chacun une fois par onde. Elle suit son tireur : `anchor`.
  *
  * Meme discipline que `resolveHalos` : `appliquerDegats`, une seule marque
  * (le plus proche VIVANT parmi ceux touches a ce tick), morts et orbes
@@ -1369,32 +1368,29 @@ export function resolveOndes(
   reactions?: Reactions,
   venins?: Venins,
   dealt?: Dealt,
+  anchor?: Anchor,
 ): number[] {
   if (ondes.length === 0) {
     return [];
   }
   const dead = new Set<number>();
   for (const onde of ondes) {
-    const band = ondeBand(onde, tick);
-    if (band === null) {
+    if (!ondeIsAlive(onde, tick)) {
       continue;
     }
-    const in2 = band.inner < 0 ? -1 : band.inner * band.inner;
-    const out2 = band.outer * band.outer;
+    const centre = anchorOf(onde, anchor);
+    const radius = ondeRadiusAt(onde, tick);
     let bestSlot = -1;
-    let bestDist2 = Number.POSITIVE_INFINITY;
+    let bestDist = Number.POSITIVE_INFINITY;
     for (let i = 0; i < horde.count; i++) {
-      const dx = (horde.x[i] ?? 0) - onde.x;
-      const dy = (horde.y[i] ?? 0) - onde.y;
-      const d2 = dx * dx + dy * dy;
-      // Comparees au carre : `(inner, outer]` comme `ondeStrikes`, sans racine.
-      if (d2 <= in2 || d2 > out2) {
+      const dist = Math.hypot((horde.x[i] ?? 0) - centre.x, (horde.y[i] ?? 0) - centre.y);
+      if (!ondeStrikes(onde, radius, dist, horde.entityIdAt(i))) {
         continue;
       }
       credit(dealt, onde.by, appliquerDegats(horde, i, onde.damage, zones, tick, dead));
       poison(horde, i, onde.damage, { venins, part: onde.venom ?? 0 }, dead);
-      if (d2 < bestDist2 && !dead.has(horde.entityIdAt(i))) {
-        bestDist2 = d2;
+      if (dist < bestDist && !dead.has(horde.entityIdAt(i))) {
+        bestDist = dist;
         bestSlot = i;
       }
     }

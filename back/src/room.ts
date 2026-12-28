@@ -93,6 +93,7 @@ import {
   frappeDueTick,
   frappeIsDue,
   frappeTargets,
+  ONDE_ECHO_DAMAGE,
   ONDE_ECHO_TICKS,
   type Onde,
   ondeIsOver,
@@ -127,11 +128,11 @@ import {
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
 import { FORMATION, type WaveOrder } from '@shared/waves';
 import {
+  anchorOf,
   BASE_WEAPON_ID,
   beamAims,
   beamRange,
   type Guard,
-  guardCenter,
   guardIsAlive,
   guardPulsesAt,
   UPGRADE_KINDS,
@@ -1844,6 +1845,7 @@ export class Room {
       this.#reactions,
       this.#venins,
       this.#dealt,
+      this.#anchor,
     );
     if (this.#ondes.length > 0) {
       this.#ondes = this.#ondes.filter((o) => !ondeIsOver(o, this.#tick + 1));
@@ -2595,7 +2597,7 @@ export class Room {
    * sont eteintes.
    *
    * ⚠️ **Elle alimente `#haloPulses`, elle ne resout rien** : une invocation
-   * frappe comme un halo centre sur son invocateur (`guardCenter`).
+   * frappe comme un halo centre sur son invocateur (`anchorOf`).
    */
   #pulseGuards(tick: number): void {
     if (this.#guards.length === 0) {
@@ -2606,7 +2608,7 @@ export class Room {
         continue;
       }
       // Le centre SUIT l'invocateur : l'aura brule autour de lui.
-      const centre = guardCenter(guard, this.#anchor);
+      const centre = anchorOf(guard, this.#anchor);
       this.#haloPulses.push({
         x: centre.x,
         y: centre.y,
@@ -2724,8 +2726,8 @@ export class Room {
       return;
     }
     if (weapon.kind === 'onde') {
-      // Centre fige au point de tir ; `resolveOndes` la fait frapper des ce
-      // tick, bande `[0, 0]`. Les anneaux suivants naissent plus tard.
+      // `resolveOndes` la fait frapper des ce tick, rayon nul, puis suivre son
+      // tireur. Les anneaux suivants naissent plus tard, affaiblis.
       for (let k = 0; k < weapon.projectileCount; k++) {
         this.#ondes.push({
           x: p.x,
@@ -2733,7 +2735,8 @@ export class Room {
           bornTick: tick + k * ONDE_ECHO_TICKS,
           speed: weapon.projectileSpeed,
           maxRadius: weapon.blastRadius,
-          damage,
+          damage: k === 0 ? damage : damage * ONDE_ECHO_DAMAGE,
+          struck: new Set(),
           element: weapon.element,
           by: p.id,
           venom: weapon.venom,
