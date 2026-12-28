@@ -445,6 +445,44 @@ TRAILS = {'t0': t_dague, 't1': t_moulin, 't2': t_arbalete, 't6': t_crocs, 't7': 
           't16': t_croissant, 't17': t_rune, 't18': t_plumes}
 
 
+# --- Le rayon du Sceptre : ses huit images pleines dans la planche d'origine -----
+
+RAY = [(0, 1728, 118), (0, 1847, 118), (0, 1966, 118), (0, 2313, 110),
+       (264, 2531, 102), (675, 2739, 94), (0, 3023, 86), (0, 3196, 76)]
+RAY_W = 1284
+RAY_TIP = 120
+
+
+def ray(sheet, u):
+    """Le trait s'arretait net et cachait la horde : trois aiguilles au bout, un coeur translucide."""
+    x, y, height = RAY[u]
+    src = np.array(sheet.crop((x, y, x + RAY_W, y + height)))
+    out = src.copy()
+    out[:, -RAY_TIP:] = 0
+    mid = (height - 1) / 2
+    rows = (np.arange(height) - mid) / mid
+    # (centre, epaisseur, longueur) : les deux eclats de cote, puis la pointe par-dessus.
+    for c, w, length in ((-.5, .5, .6 + .05 * (u % 3)), (.5, .5, .72 - .05 * (u % 2)), (0, 1., 1.)):
+        n = int(RAY_TIP * length)
+        for i in range(n):
+            q = i / n
+            half = w * (1 - q)
+            if half * mid < 1:
+                break
+            v = (rows - c * (1 + .3 * q)) / half
+            take = np.clip(np.round(mid + v * mid), 0, height - 1).astype(int)
+            # Sa propre colonne, resserree : rien ne casse a la jointure.
+            col = src[take, min(RAY_W - RAY_TIP + i, RAY_W - 6)]
+            put = (np.abs(v) <= 1) & (col[:, 3] > 0)
+            out[put, RAY_W - RAY_TIP + i] = col[put]
+    # Le blanc du coeur s'efface le plus, le bleu et le lisere tiennent la forme.
+    light = out[..., :3].mean(axis=2)
+    out[..., 3] = out[..., 3] * np.interp(light, [60, 130, 185, 250], [.8, .66, .54, .46])
+    # Un blanc pur a demi efface vire au beige sur l'herbe : on lui retire du rouge.
+    out[..., 0] = out[..., 0] * np.interp(light, [185, 250], [1, .8])
+    return out
+
+
 def main():
     sheet = Image.open(FX / 'armes.png').convert('RGBA')
     meta = json.loads((FX / 'armes.json').read_text())
@@ -472,6 +510,8 @@ def main():
             x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
             assert x0 > 0 and y0 > 0 and x1 < N and y1 < N, f'image {n} coupee par le bord'
             cuts.append((clip, len(clip['b']) - 1, px[y0:y1, x0:x1], int(x0) - N // 2, int(y0) - N // 2))
+    for u in range(len(RAY)):
+        cuts.append((meta['fx']['ray'], u, ray(sheet, u), 26, -RAY[u][2] // 2))
     cuts.sort(key=lambda c: -c[2].shape[0])
     x, y, row, places = 0, BASE_H + 1, 0, []
     for *_, img, _, _ in cuts:
