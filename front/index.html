@@ -222,6 +222,20 @@
         </div>
       </section>
 
+      <!-- Salon introuvable, plein ou ferme (`ui/refusal.ts`) : remplace la salle d'attente. -->
+      <section id="refusal" class="ui-screen z-40 hidden">
+        <div class="ui-canvas">
+          <canvas data-scene="menu" class="fin"></canvas>
+          <div class="nuage" style="left: -80px; top: 70px"></div>
+          <div class="nuage nuage--2" style="right: -150px; top: 820px; animation-duration: 70s"></div>
+          <div class="k k-papier absolute" style="left: 50%; top: 50%; translate: -50% -50%; width: 760px; padding: 40px 48px; text-align: center">
+            <h2 id="refusal-title" class="titre" style="font-size: 64px"></h2>
+            <p id="refusal-text" role="alert" style="font-size: 27px; margin: 12px 0 30px"></p>
+            <button id="refusal-back" type="button" class="btn"><span>Retour à l’accueil</span></button>
+          </div>
+        </div>
+      </section>
+
       <!-- 07 · Options : seulement ce qui marche (`ui/settings.ts`). -->
       <section id="options-screen" class="ui-screen z-40 hidden">
         <div class="ui-canvas">
