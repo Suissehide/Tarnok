@@ -289,6 +289,10 @@ export class Stage {
         world.addChild(this.#projectiles.shadows);
       }
       layer.attach(world);
+      // Le coffre du porteur, par-dessus la foule qui l'entoure.
+      if (layer === this.#horde) {
+        world.addChild(this.#behaviors.chests);
+      }
       // Les joueurs et les arbres (puis leurs fantomes) juste au-dessus du
       // noir : eclaires dans la nuit, mais SOUS les pings et les chiffres,
       // qui se lisent et qu'un tronc ne doit pas cacher.
