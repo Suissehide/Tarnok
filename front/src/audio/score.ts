@@ -138,7 +138,7 @@ export function barNotes(piece: Piece, bar: number): Note[] | null {
         out.push({ instrument, midi: tone(Number(c)) + shift, at, len: 2, gain: gain * accent });
       }
     });
-  motif(section.luth, 'luth', 0, 0.28);
+  motif(section.luth, 'luth', 0, 0.19);
   motif(section.basse, 'basse', -12, 0.42);
   if (section.pad) {
     for (const rank of [0, 1, 2]) {
