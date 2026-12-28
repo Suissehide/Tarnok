@@ -22,23 +22,25 @@ export const RARITY = {
 export const RARITY_MULTIPLIERS: readonly number[] = [1, 2, 1, 1];
 
 /**
- * Le poids de chaque rarete au tirage, en pourcents (72 / 20 / 6 / 2).
+ * Le poids de chaque rarete au tirage, en pourcents (74 / 20 / 4,5 / 1,5).
  *
- * ⚠️ **Un reglage de playtest, pas un invariant.**
+ * ⚠️ **Un reglage de playtest, pas un invariant.** Epique et legendaire
+ * valaient 6 et 2 : Leo les veut un peu plus rares (28/12/2026). Niveaux,
+ * coffres et evenements tirent tous ici.
  */
-export const RARITY_WEIGHTS: readonly number[] = [72, 20, 6, 2];
+export const RARITY_WEIGHTS: readonly number[] = [74, 20, 4.5, 1.5];
 
 /**
  * Le plancher de rarete d'un COFFRE : toutes ses cartes sont au moins rares.
- * Le tirage RENORMALISE au-dessus du plancher (20/28 rare, 6/28 epique, 2/28
- * legendaire) : un `Math.max(plancher, tirage)` laisserait la legendaire a 2 %
+ * Le tirage RENORMALISE au-dessus du plancher (20/26 rare, 4,5/26 epique,
+ * 1,5/26 legendaire) : un `Math.max(plancher, tirage)` laisserait la legendaire a 1,5 %
  * et oterait au coffre sa raison d'etre un evenement.
  */
 export const CHEST_RARITY_FLOOR: number = RARITY.RARE;
 
 /**
  * Le plancher d'un etalage d'EVENEMENT (etape 14, §5.2) : toutes ses cartes
- * sont des cartes de REGLE, epiques ou legendaires — {6, 2} renormalise, soit
+ * sont des cartes de REGLE, epiques ou legendaires — {4,5, 1,5} renormalise, soit
  * 75 % / 25 % par emplacement, un seul `rng()`. Aucune arme : elles plafonnent
  * a rare. Pas « tout legendaire » : ce seraient toujours les trois memes
  * pactes, tous payants.

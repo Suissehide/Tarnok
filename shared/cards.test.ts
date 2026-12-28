@@ -24,7 +24,7 @@ function equipe(...loadouts: Loadout[]): Map<number, Loadout> {
 
 /**
  * Toutes les cartes que `buildPool` peut produire, hors cartes de palier, qui
- * n'ont que les 8 % d'emplacements epiques et legendaires.
+ * n'ont que les 6 % d'emplacements epiques et legendaires.
  */
 const TAILLE_DU_POOL = WEAPONS.length + PASSIVES.filter((p) => !p.tier).length;
 
@@ -220,7 +220,7 @@ describe('drawSpread — rien que personne ne peut prendre', () => {
 
   it('chaque carte d arme porte un aspect valide, et tous finissent par sortir', () => {
     const vus = new Set<number>();
-    for (let seed = 1; seed <= 100; seed++) {
+    for (let seed = 1; seed <= 300; seed++) {
       for (const c of drawSpread(equipe(new Loadout()), makeRandom(seed))) {
         if (c.nature === CARD.WEAPON) {
           // Seulement un aspect que CETTE arme propose.
@@ -480,9 +480,9 @@ describe('etape 13 : un palier, un pool', () => {
    * epique.
    */
   it('pool de palier epuise : l etalage sort quand meme au complet', () => {
-    // ⚠️ **Un `rng` CONSTANT, pas un mock.** Avec les poids {72, 20, 6, 2},
-    // les bandes CUMULEES sont [0, 72) commune, [72, 92) rare, [92, 98)
-    // epique, [98, 100) legendaire : `rollRarity` lit `0,95 x 100 = 95`, donc
+    // ⚠️ **Un `rng` CONSTANT, pas un mock.** Avec les poids {74, 20, 4,5, 1,5},
+    // les bandes CUMULEES sont [0, 74) commune, [74, 94) rare, [94, 98,5)
+    // epique, [98,5, 100) legendaire : `rollRarity` lit `0,95 x 100 = 95`, donc
     // chaque emplacement tire epique, a chaque fois, et le pool des epiques
     // s'epuise avant la fin de l'etalage.
     const toujoursEpique = (): number => 0.95;
@@ -504,7 +504,7 @@ describe('etape 13 : un palier, un pool', () => {
    * incomplet.
    */
   it('deux crans d un coup : legendaire epuise, puis epique epuise, on finit en rare', () => {
-    // 0,99 x 100 = 99, dans la bande legendaire cumulee [98, 100).
+    // 0,99 x 100 = 99, dans la bande legendaire cumulee [98,5, 100).
     const toujoursLegendaire = (): number => 0.99;
     // Assez d'emplacements pour vider les deux paliers : plus qu'un salon n'en a.
     const loadouts = equipe(...Array.from({ length: 12 }, () => new Loadout()));
@@ -635,6 +635,6 @@ describe('etape 14 : drawSpread au plancher d un evenement — la remontee', () 
         }
       }
     }
-    expect(fnv1a(JSON.stringify(rows))).toBe(1_234_438_146);
+    expect(fnv1a(JSON.stringify(rows))).toBe(2_995_629_497);
   });
 });

@@ -13,10 +13,10 @@ import {
 } from './rarity';
 
 describe('etape 10 : la rarete', () => {
-  it('quatre raretes, dans l ordre du fil, x1 x2 x1 x1, a 72 / 20 / 6 / 2', () => {
+  it('quatre raretes, dans l ordre du fil, x1 x2 x1 x1, a 74 / 20 / 4,5 / 1,5', () => {
     expect(RARITY).toEqual({ COMMUNE: 0, RARE: 1, EPIQUE: 2, LEGENDAIRE: 3 });
     expect(RARITY_MULTIPLIERS).toEqual([1, 2, 1, 1]);
-    expect(RARITY_WEIGHTS).toEqual([72, 20, 6, 2]);
+    expect(RARITY_WEIGHTS).toEqual([74, 20, 4.5, 1.5]);
   });
 
   it('sur un rng scripte, chaque rarete sort', () => {
@@ -35,10 +35,10 @@ describe('etape 10 : la rarete', () => {
       const r = rollRarity(rng);
       vus[r] = (vus[r] ?? 0) + 1;
     }
-    expect((vus[0] ?? 0) / N).toBeCloseTo(0.72, 1);
+    expect((vus[0] ?? 0) / N).toBeCloseTo(0.74, 1);
     expect((vus[1] ?? 0) / N).toBeCloseTo(0.2, 1);
-    expect((vus[2] ?? 0) / N).toBeGreaterThan(0.04);
-    expect((vus[2] ?? 0) / N).toBeLessThan(0.08);
+    expect((vus[2] ?? 0) / N).toBeGreaterThan(0.03);
+    expect((vus[2] ?? 0) / N).toBeLessThan(0.06);
   });
 
   /** ⚠️ 3 n'est pas hors table (c'est LEGENDAIRE) : la sonde hors table est 200. */
@@ -64,24 +64,24 @@ describe('etape 11 : le plancher de rarete', () => {
    * meme code -> meme suite), pas que cette suite particuliere est
    * intemporelle : changer les poids change la suite, et il faut la relever.
    */
-  it('sans plancher, le rng donne une suite reproductible (relevee a l etape 13)', () => {
+  it('sans plancher, le rng donne une suite reproductible (relevee le 28/12/2026)', () => {
     const r = makeRandom(0x11_0a_0001);
     expect(Array.from({ length: 40 }, () => rollRarity(r))).toEqual([
-      0, 0, 0, 0, 1, 0, 3, 0, 1, 0, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      0, 0, 0, 1, 1, 0, 0, 0, 0,
+      0, 0, 0, 0, 1, 0, 3, 0, 1, 0, 2, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 1, 0, 0, 0, 0, 0,
     ]);
   });
 
   /**
    * Au plancher rare, le tirage renormalise sur TROIS paliers
-   * (rare/epique/legendaire = 20/6/2 = 28). Frontieres : rare en dessous de
-   * 20/28 ≈ 0,7143, epique en dessous de 26/28 ≈ 0,9286, legendaire au-dela.
+   * (rare/epique/legendaire = 20/4,5/1,5 = 26). Frontieres : rare en dessous de
+   * 20/26 ≈ 0,7692, epique en dessous de 24,5/26 ≈ 0,9423, legendaire au-dela.
    */
   it('au plancher rare, sur un rng scripte : rare, puis epique, puis legendaire', () => {
     expect(rollRarity(() => 0, RARITY.RARE)).toBe(RARITY.RARE);
-    expect(rollRarity(() => 0.7, RARITY.RARE)).toBe(RARITY.RARE);
-    expect(rollRarity(() => 0.72, RARITY.RARE)).toBe(RARITY.EPIQUE);
-    expect(rollRarity(() => 0.93, RARITY.RARE)).toBe(RARITY.LEGENDAIRE);
+    expect(rollRarity(() => 0.76, RARITY.RARE)).toBe(RARITY.RARE);
+    expect(rollRarity(() => 0.78, RARITY.RARE)).toBe(RARITY.EPIQUE);
+    expect(rollRarity(() => 0.95, RARITY.RARE)).toBe(RARITY.LEGENDAIRE);
     expect(rollRarity(() => 0.999_999, RARITY.RARE)).toBe(RARITY.LEGENDAIRE);
   });
 
@@ -94,9 +94,9 @@ describe('etape 11 : le plancher de rarete', () => {
       vus[r] = (vus[r] ?? 0) + 1;
     }
     expect(vus[RARITY.COMMUNE]).toBe(0);
-    expect((vus[RARITY.RARE] ?? 0) / N).toBeCloseTo(20 / 28, 1);
-    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(6 / 28, 1);
-    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(2 / 28, 1);
+    expect((vus[RARITY.RARE] ?? 0) / N).toBeCloseTo(20 / 26, 1);
+    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(4.5 / 26, 1);
+    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(1.5 / 26, 1);
   });
 });
 
@@ -135,14 +135,14 @@ describe('etape 13 : quatre paliers', () => {
       const r = rollRarity(rng);
       vus[r] = (vus[r] ?? 0) + 1;
     }
-    expect((vus[RARITY.COMMUNE] ?? 0) / N).toBeCloseTo(0.72, 2);
+    expect((vus[RARITY.COMMUNE] ?? 0) / N).toBeCloseTo(0.74, 2);
     expect((vus[RARITY.RARE] ?? 0) / N).toBeCloseTo(0.2, 2);
-    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(0.06, 2);
-    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(0.02, 2);
+    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(0.045, 2);
+    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(0.015, 2);
   });
 
-  /** Le plancher du coffre renormalise sur {20, 6, 2} = 28. */
-  it('au plancher du coffre : 71 % rare, 21 % epique, 7 % legendaire', () => {
+  /** Le plancher du coffre renormalise sur {20, 4,5, 1,5} = 26. */
+  it('au plancher du coffre : 77 % rare, 17 % epique, 6 % legendaire', () => {
     const rng = makeRandom(0x13_0a_0002);
     const vus = [0, 0, 0, 0];
     const N = 100_000;
@@ -151,9 +151,9 @@ describe('etape 13 : quatre paliers', () => {
       vus[r] = (vus[r] ?? 0) + 1;
     }
     expect(vus[RARITY.COMMUNE]).toBe(0);
-    expect((vus[RARITY.RARE] ?? 0) / N).toBeCloseTo(20 / 28, 2);
-    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(6 / 28, 2);
-    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(2 / 28, 2);
+    expect((vus[RARITY.RARE] ?? 0) / N).toBeCloseTo(20 / 26, 2);
+    expect((vus[RARITY.EPIQUE] ?? 0) / N).toBeCloseTo(4.5 / 26, 2);
+    expect((vus[RARITY.LEGENDAIRE] ?? 0) / N).toBeCloseTo(1.5 / 26, 2);
   });
 });
 
