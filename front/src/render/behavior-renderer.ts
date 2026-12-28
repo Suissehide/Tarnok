@@ -2,10 +2,10 @@ import {
   archetypeOf,
   BOSS_ARCHETYPES,
   chestOpenTicks,
+  KAMIKAZE_FUSE_S,
   KAMIKAZE_RADIUS,
   NECRO_RADIUS,
   SHAMAN_AURA_RADIUS,
-  SHOT_RADIUS,
 } from '@shared/archetypes';
 import type { EnemyShot } from '@shared/enemy-shots';
 import {
@@ -50,6 +50,8 @@ export interface BehaviorShape {
   angle?: number;
   /** Le coffre du porteur : ouvert, il est a decouvert. */
   open?: boolean;
+  /** Le kamikaze : l'avancement de sa meche, de 0 a 1 ; absent tant qu'elle est eteinte. */
+  fuse?: number;
 }
 
 /**
@@ -103,6 +105,8 @@ export function drawChest(g: Graphics, x: number, y: number, scale: number, open
   g.rect(x - k / 2, y - k / 2, k, k).fill(CHEST_BROWN);
 }
 
+const NO_FUSE: ReadonlyMap<number, number> = new Map();
+
 /**
  * Les formes a dessiner, dans le cadre `view` (et sa marge). PURE : la horde,
  * les explosions, l'horloge — c'est elle que les tests lisent.
@@ -112,6 +116,7 @@ export function behaviorShapes(
   blasts: readonly BlastFlash[],
   view: Rectangle,
   nowMs: number,
+  fuses: ReadonlyMap<number, number> = NO_FUSE,
   tick = 0,
 ): BehaviorShape[] {
   const out: BehaviorShape[] = [];
@@ -141,7 +146,9 @@ export function behaviorShapes(
       continue;
     }
     if (behavior === 'kamikaze') {
-      out.push({ kind: 'kamikaze', x, y, radius: KAMIKAZE_RADIUS, alpha: 1 });
+      const left = fuses.get(horde.entityIdAt(i));
+      const fuse = left === undefined ? {} : { fuse: 1 - Math.max(0, left) / KAMIKAZE_FUSE_S };
+      out.push({ kind: 'kamikaze', x, y, radius: KAMIKAZE_RADIUS, alpha: 1, ...fuse });
     } else if (behavior === 'chaman') {
       out.push({ kind: 'chaman', x, y, radius: SHAMAN_AURA_RADIUS, alpha: 1 });
     } else if (behavior === 'necro') {
@@ -347,17 +354,18 @@ function drawCart(g: Graphics, s: EventShape): void {
  * tirs. `frame` : le cote d'une image ; `spin` : le projectile tourne en vol
  * (os, gland) plutot que de pointer sa direction (harpon, dessine a -45°).
  */
-const SHOT_SHEETS: Readonly<Record<string, { path: string; frame: number; spin: boolean }>> = {
-  gnoll: { path: 'Monsters/Gnoll/Gnoll_Bone.png', frame: 64, spin: true },
+const SHOT_SHEETS: Readonly<
+  Record<string, { path: string; frame: number; spin: boolean; scale: number }>
+> = {
+  gnoll: { path: 'Monsters/Gnoll/Gnoll_Bone.png', frame: 64, spin: true, scale: 1 },
   'slingshot-gnome': {
     path: 'Monsters/Slingshot Gnome/Acorn_Projectile.png',
     frame: 64,
     spin: true,
+    scale: 0.5,
   },
-  'harpoon-shark': { path: 'Monsters/Harpoon Shark/Harpoon.png', frame: 64, spin: false },
+  'harpoon-shark': { path: 'Monsters/Harpoon Shark/Harpoon.png', frame: 64, spin: false, scale: 1 },
 };
-/** `content` : le diametre du dessin au plus fort, mesure sur la planche (64 px sur 192). */
-const EXPLOSION = { path: 'Particle FX/Explosion_01.png', frame: 192, content: 64 };
 const HEX_CAST = { path: 'Monsters/Hex Shaman/Hex Shaman_Explosion.png', frame: 128 };
 /** Le sort de transformation du pack : la bouffee qui releve un mort. */
 const RAISE = {
@@ -397,7 +405,7 @@ export class BehaviorRenderer {
    */
   load(): void {
     this.#ready = true;
-    const all = [...Object.values(SHOT_SHEETS), EXPLOSION, HEX_CAST, RAISE, COIN];
+    const all = [...Object.values(SHOT_SHEETS), HEX_CAST, RAISE, COIN];
     for (const sheet of all) {
       framesOf(`${this.assetsBase}/${encodeURI(sheet.path)}`, sheet.frame)
         .then((frames) => this.#frames.set(sheet.path, frames))
@@ -437,42 +445,41 @@ export class BehaviorRenderer {
     nowMs: number,
     event: EventView | null = null,
     players: readonly { id: number; x: number; y: number; hp: number }[] = [],
+    fuses: ReadonlyMap<number, number> = NO_FUSE,
     tick = 0,
   ): void {
     const g = this.#graphics;
     g.clear();
     this.#used = 0;
     // Les tirs ennemis : le projectile du pack de chaque tireur ; une bille
-    // rouge cerclee de noir tant que sa planche n'est pas chargee.
+    // rouge cerclee de noir tant que sa planche n'est pas chargee. L'eclat de
+    // glace d'un boss est dessine avec son sillage (`fx/foes.ts`).
     for (const t of shots) {
       const sheet = SHOT_SHEETS[archetypeOf(t.archetype).name];
+      if (BOSS_ARCHETYPES.includes(t.archetype)) {
+        continue;
+      }
       const sp = sheet ? this.#sprite(sheet.path, Math.floor(nowMs / 90)) : null;
-      if (sp && sheet) {
+      if (sheet && sp) {
         sp.position.set(t.x, t.y);
-        sp.scale.set(0.7);
+        sp.scale.set(sheet.scale);
         sp.rotation = sheet.spin ? 0 : Math.atan2(t.uy, t.ux) + Math.PI / 4;
-      } else if (BOSS_ARCHETYPES.includes(t.archetype)) {
-        // L'eclat de glace d'une salve : un losange allonge dans son sens.
-        const [fx, fy] = [t.ux * SHOT_RADIUS * 2, t.uy * SHOT_RADIUS * 2];
-        const [sx, sy] = [-t.uy * SHOT_RADIUS, t.ux * SHOT_RADIUS];
-        g.poly([t.x + fx, t.y + fy, t.x + sx, t.y + sy, t.x - fx, t.y - fy, t.x - sx, t.y - sy])
-          .fill(0xbfeaff)
-          .stroke({ color: 0x1c4a7a, width: 2 });
       } else {
-        g.circle(t.x, t.y, SHOT_RADIUS).fill(0xff4a3d).stroke({ color: 0x1a0f0a, width: 2 });
+        g.circle(t.x, t.y, t.radius).fill(0xff4a3d).stroke({ color: 0x1a0f0a, width: 2 });
       }
     }
-    const pulse = 0.5 + 0.5 * Math.sin(nowMs / 140);
     const hexT = (nowMs % HEX_PERIOD_MS) / HEX_CAST_MS;
-    for (const s of behaviorShapes(horde, blasts, view, nowMs, tick)) {
+    for (const s of behaviorShapes(horde, blasts, view, nowMs, fuses, tick)) {
       if (s.kind === 'kamikaze') {
-        // Le rayon EXACT de l'explosion, rouge et qui bat : on sait ou ne pas etre.
-        g.circle(s.x, s.y, s.radius).fill({ color: 0xff3b2f, alpha: 0.07 + 0.05 * pulse });
-        g.circle(s.x, s.y, s.radius).stroke({
-          color: 0xff3b2f,
-          width: 3,
-          alpha: 0.5 + 0.4 * pulse,
-        });
+        // Le rayon EXACT de l'explosion. Meche eteinte : un fil discret, il
+        // explosera s'il meurt. Allumee : le disque gagne le bord, puis ca saute.
+        const lit = s.fuse !== undefined;
+        g.circle(s.x, s.y, s.radius)
+          .fill({ color: 0xff3b2f, alpha: lit ? 0.16 : 0.04 })
+          .stroke({ color: 0xff3b2f, width: lit ? 4 : 2, alpha: lit ? 0.95 : 0.35 });
+        if (s.fuse) {
+          g.circle(s.x, s.y, s.radius * s.fuse).fill({ color: 0xff3b2f, alpha: 0.28 });
+        }
       } else if (s.kind === 'chaman') {
         // L'aura : un voile violet calme, qui dit « tuez-moi d'abord ».
         g.circle(s.x, s.y, s.radius).fill({ color: 0xa66bff, alpha: 0.08 });
@@ -511,6 +518,7 @@ export class BehaviorRenderer {
       } else if (s.kind === 'coffre') {
         // Ferme : un anneau d'acier, il encaisse. Ouvert : l'or bat, c'est le
         // moment de frapper.
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs / 140);
         const color = s.open ? COIN_TINT : STEEL;
         g.circle(s.x, s.y, s.radius).fill({ color, alpha: s.open ? 0.25 + 0.25 * pulse : 0.12 });
         g.circle(s.x, s.y, s.radius).stroke({ color, width: s.open ? 6 : 4 });
@@ -530,24 +538,14 @@ export class BehaviorRenderer {
           g.circle(s.x, s.y, s.radius).fill({ color: 0x7cf08a, alpha: 0.5 * s.alpha });
         }
       } else {
-        // L'explosion du pack, etiree au rayon reel ; le disque en repli.
-        const n = this.#frames.get(EXPLOSION.path)?.length ?? 0;
+        // L'eclair couvre EXACTEMENT la zone touchee, le premier quart ; la
+        // deflagration elle-meme est dans `fx/foes.ts`.
         const t = 1 - s.alpha;
-        const sp = n > 0 ? this.#sprite(EXPLOSION.path, Math.min(n - 1, Math.floor(t * n))) : null;
-        // Un eclair qui couvre EXACTEMENT la zone touchee, le premier quart :
-        // l'explosion du pack seule se lit mal.
         if (t < 0.25) {
           g.circle(s.x, s.y, KAMIKAZE_RADIUS).fill({
             color: 0xffb347,
             alpha: 0.45 * (1 - t / 0.25),
           });
-        }
-        if (sp) {
-          sp.position.set(s.x, s.y);
-          sp.scale.set((KAMIKAZE_RADIUS * 2) / EXPLOSION.content);
-        } else {
-          g.circle(s.x, s.y, s.radius).fill({ color: 0xffa21f, alpha: 0.55 * s.alpha });
-          g.circle(s.x, s.y, s.radius).stroke({ color: 0xfff0b0, width: 5, alpha: s.alpha });
         }
       }
     }

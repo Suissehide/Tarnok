@@ -436,9 +436,11 @@ export class Stage {
     timeMs: number,
     event: EventView | null = null,
     players: readonly { id: number; x: number; y: number; hp: number }[] = [],
+    fuses?: ReadonlyMap<number, number>,
     tick = 0,
   ): void {
-    this.#behaviors.draw(horde, blasts, shots, this.viewRect(), timeMs, event, players, tick);
+    const view = this.viewRect();
+    this.#behaviors.draw(horde, blasts, shots, view, timeMs, event, players, fuses, tick);
   }
 
   /** `tick` decide quelles marques sont encore vivantes, `timeMs` les anime — voir `MarkRingRenderer.draw`. */

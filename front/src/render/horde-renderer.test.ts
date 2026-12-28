@@ -40,6 +40,7 @@ import {
   selectClip,
   sortByDepth,
   spriteScale,
+  targetFacing,
 } from './horde-renderer';
 
 /**
@@ -213,6 +214,31 @@ describe('BODY_SCALE — un corps plus grand que sa hitbox, mais borne', () => {
  *   par permutation, un creneau peut changer d'identite et produire un `dx`
  *   de plusieurs centaines de pixels) ; on conserve aussi le sens precedent.
  */
+describe('targetFacing tourne un monstre arrete vers sa cible', () => {
+  it('arrete, il regarde sa cible ; en marche ou pour un boss, son deplacement decide', () => {
+    const horde = new Horde(4);
+    horde.spawn({
+      waveId: 1,
+      spawnTick: 0,
+      seed: 1,
+      archetype: archetypeIdOf('harpoon-shark'),
+      formation: FORMATION.POINT,
+      anchorX: 1000,
+      anchorY: 1000,
+      count: 1,
+    });
+    horde.x[0] = 1000;
+    horde.aimX = [1200];
+    expect(targetFacing(horde, 0)).toBeNull();
+    horde.stopped[0] = 1;
+    expect(targetFacing(horde, 0)).toBe(1);
+    horde.aimX = [800];
+    expect(targetFacing(horde, 0)).toBe(-1);
+    horde.archetype[0] = BOSS_ARCHETYPE;
+    expect(targetFacing(horde, 0)).toBeNull();
+  });
+});
+
 describe('facingScaleX deduit le sens du sprite du seul deplacement horizontal', () => {
   const plausible = (FACING_DEAD_ZONE_PX + FACING_MAX_STEP_PX) / 2;
 

@@ -237,7 +237,7 @@ export type Role = 'nuee' | 'troupe' | 'brute' | 'colosse';
  * les morts annoncees — donc aucun ne coute un octet sur le fil.
  *
  * - `bond` : avance par bonds, une ruee puis une pause (`leapFactor`) ;
- * - `kamikaze` : explose a sa mort, et se fait exploser au contact ;
+ * - `kamikaze` : explose a sa mort ; au contact, il allume sa meche (`KAMIKAZE_FUSE_S`) ;
  * - `chaman` : les monstres dans son aura encaissent moitie moins ;
  * - `aucun` : marche droit vers sa cible.
  * - `porteur` : le porteur de coffre — marche sur l'equipe coffre ferme, puis
@@ -267,14 +267,71 @@ export const LEAP_DASH_TICKS = 9;
 export const LEAP_DASH_SPEED = 2.3;
 export const LEAP_PAUSE_SPEED = 0.1;
 
+/** Le tir d'un tireur : ce qui le distingue des autres. */
+export interface ShotDef {
+  /** Il s'arrete a cette distance de son joueur, au lieu du contact. */
+  range: number;
+  /** D'une visee a la suivante, en ticks, phase par identite (`shotPhase`). */
+  period: number;
+  /** La visee, en secondes : la direction est FIGEE des son debut, et annoncee au sol. */
+  windup: number;
+  speed: number;
+  /** Secondes de vol. */
+  life: number;
+  radius: number;
+  damage: number;
+  /** Les projectiles d'un tir, ecartes de `spread` radians l'un de l'autre. */
+  count: number;
+  spread: number;
+}
+
 /**
- * Le tireur s'arrete a `SHOOTER_RANGE` du joueur (au lieu du contact) et tire
- * tous les `SHOOTER_PERIOD_TICKS`, phase par identite — voir `EnemyShots`.
+ * Les tireurs, par nom. Trois esquives : l'os est gros et lent, on le contourne ;
+ * les glands partent en eventail, on passe entre eux ; le harpon file en ligne
+ * droite, on quitte sa ligne pendant la longue visee.
+ *
+ * ⚠️ **Aucun ne blesse plus par seconde que l'ancien tir commun** (7 toutes les
+ * 54 ticks) : un tiers des degats recus en solo venaient deja des tirs. Garde par
+ * `comportements.test.ts`.
  */
-export const SHOOTER_RANGE = 300;
-export const SHOOTER_PERIOD_TICKS = 54;
+export const SHOTS: Readonly<Record<string, ShotDef>> = {
+  gnoll: {
+    range: 300,
+    period: 66,
+    windup: 0.5,
+    speed: 210,
+    life: 2,
+    radius: 11,
+    damage: 8,
+    count: 1,
+    spread: 0,
+  },
+  'slingshot-gnome': {
+    range: 250,
+    period: 60,
+    windup: 0.35,
+    speed: 270,
+    life: 1.3,
+    radius: 6,
+    damage: 5,
+    count: 3,
+    spread: 0.3,
+  },
+  'harpoon-shark': {
+    range: 380,
+    period: 96,
+    windup: 0.8,
+    speed: 620,
+    life: 0.8,
+    radius: 8,
+    damage: 12,
+    count: 1,
+    spread: 0,
+  },
+};
+
+/** L'eclat d'une salve de boss (`ATTACK.SALVE`). */
 export const SHOT_SPEED = 260;
-export const SHOT_LIFETIME_S = 1.6;
 export const SHOT_RADIUS = 7;
 export const SHOT_DAMAGE = 7;
 
@@ -314,6 +371,7 @@ export const CHEST_CLOSED_TICKS = 90;
  */
 export const CHEST_RING_TICKS: readonly number[] = [20, 30, 40];
 export const CHEST_RING_SHOTS = 10;
+export const CHEST_RING_LIFE_S = 1.6;
 
 /**
  * Depuis combien de ticks le coffre est ouvert au tick `tick`, `-1` s'il est
@@ -368,6 +426,13 @@ export const GUARD_RING_RADIUS = 95;
 export const GUARD_BODY = 30;
 /** Au-dela de cette distance de sa place, il suit le flowfield (le decor). */
 export const GUARD_HOMING_RANGE = 260;
+
+/**
+ * La meche : au contact, le kamikaze s'arrete et brule ce temps, en secondes,
+ * avant d'exploser. A `PLAYER_SPEED`, de quoi quitter `KAMIKAZE_RADIUS` depuis
+ * son centre, reaction comprise. Abattu, il explose sans attendre.
+ */
+export const KAMIKAZE_FUSE_S = 0.75;
 
 /** Le rayon de l'explosion d'un kamikaze, en px monde : c'est aussi le cercle d'alerte dessine. */
 export const KAMIKAZE_RADIUS = 110;
@@ -685,6 +750,16 @@ export function archetypeOf(id: number): Archetype {
     throw new Error(`archetype inconnu : ${id}`);
   }
   return found;
+}
+
+/** Les tirs de `SHOTS`, ranges par identifiant d'archetype. */
+const SHOT_BY_ID: readonly (ShotDef | undefined)[] = ARCHETYPES.map((a) =>
+  a.behavior === 'tir' ? SHOTS[a.name] : undefined,
+);
+
+/** Le tir de cet archetype ; `undefined` s'il ne tire pas. */
+export function shotOf(archetype: number): ShotDef | undefined {
+  return SHOT_BY_ID[archetype];
 }
 
 /** L'identifiant d'un archetype par son nom (les petits du diviseur, du necromancien). */

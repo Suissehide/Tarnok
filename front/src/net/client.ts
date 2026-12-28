@@ -38,7 +38,7 @@ import {
 } from '@shared/constants';
 import { type Decoy, substituteDecoys } from '@shared/decoys';
 import { ELEMENT } from '@shared/elements';
-import { EnemyShots } from '@shared/enemy-shots';
+import { type EnemyShot, EnemyShots, Fuses } from '@shared/enemy-shots';
 import {
   CarrierClock,
   EVENT_KIND,
@@ -274,6 +274,14 @@ export interface BlastFlash {
   /** `releve` : un mort qui se releve sous le sort du necromancien. Absent : une explosion. */
   kind?: 'releve';
 }
+
+/** Un tir ennemi qui vient de finir : son dernier etat, et l'instant. */
+export interface ShotFlash {
+  shot: EnemyShot;
+  bornMs: number;
+}
+/** Duree d'un impact de tir ennemi a l'ecran, en ms. */
+export const SHOT_FLASH_MS = 500;
 
 /** Duree de l'explosion a l'ecran, en ms. */
 export const BLAST_FLASH_MS = 450;
@@ -1457,6 +1465,10 @@ export class GameClient {
   blastFlashes: BlastFlash[] = [];
   /** Les tirs des tireurs, derives de la horde — voir `EnemyShots`. */
   readonly shots = new EnemyShots();
+  /** Les impacts de ces tirs, en cours d'affichage. */
+  shotFlashes: ShotFlash[] = [];
+  /** Les meches des kamikazes au contact — voir `Fuses`. */
+  readonly fuses = new Fuses();
   /**
    * Flashs de chaine de Foudre, derives des collisions locales comme
    * `hitFlashes` : semes une fois par `#seedChainFlash`, jamais rederives.
@@ -3436,7 +3448,9 @@ export class GameClient {
     // Les tirs des tireurs : meme derivation que le serveur, au tick PRESENT
     // seulement (voir `EnemyShots`). Un tir qui atteint un joueur du dernier
     // snapshot s'efface — les degats, eux, viennent du serveur.
+    this.shots.onEnd = (shot) => this.shotFlashes.push({ shot, bornMs: nowMs });
     this.shots.step(this.horde, tick, dt * scale, this.#bossCharge);
+    this.fuses.step(this.horde, dt * scale);
     this.shots.hits(this.#buffer.latest()?.players ?? [], CONTACT_RADIUS / 2);
     // Teinte elementaire, moitie « zones » — voir `#markInZones`. Place ici,
     // apres le deplacement, comme `Room.step` place `markInZones` apres avoir
@@ -3560,6 +3574,7 @@ export class GameClient {
     this.damageNumbers.expire(nowMs);
     this.reactionFlashes.expire(nowMs);
     this.blastFlashes = this.blastFlashes.filter((b) => nowMs - b.bornMs < flashLifeMs(b));
+    this.shotFlashes = this.shotFlashes.filter((s) => nowMs - s.bornMs < SHOT_FLASH_MS);
     this.chainFlashes.expire(nowMs);
 
     // Instantane pour le rejeu : DOIT etre pris a chaque tick, gel ou

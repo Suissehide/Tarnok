@@ -2,6 +2,7 @@ import {
   ARCHETYPES,
   CHEST_CLOSED_TICKS,
   CHEST_PERIOD_TICKS,
+  KAMIKAZE_FUSE_S,
   KAMIKAZE_RADIUS,
   SHAMAN_AURA_RADIUS,
 } from '@shared/archetypes';
@@ -67,6 +68,17 @@ describe('behaviorShapes', () => {
     ]);
   });
 
+  it('la meche d un kamikaze avance de 0 a 1, et n existe pas tant qu elle est eteinte', () => {
+    const horde = hordeAt([{ x: 100, y: 100, behavior: 'kamikaze' }]);
+    const view = new Rectangle(0, 0, 800, 600);
+    const meche = (left: number) =>
+      behaviorShapes(horde, [], view, 0, new Map([[horde.entityIdAt(0), left]]))[0]?.fuse;
+    expect(behaviorShapes(horde, [], view, 0)[0]?.fuse).toBeUndefined();
+    expect(meche(KAMIKAZE_FUSE_S)).toBe(0);
+    expect(meche(KAMIKAZE_FUSE_S / 2)).toBeCloseTo(0.5);
+    expect(meche(-0.01)).toBe(1);
+  });
+
   it('fait vivre une explosion BLAST_FLASH_MS, en s eteignant', () => {
     const blasts = [{ x: 5, y: 5, bornMs: 1000 }];
     const view = new Rectangle(0, 0, 800, 600);
@@ -100,7 +112,7 @@ describe('etape 11 : l or du porteur', () => {
 
   it('le coffre s ouvre et se referme au tick de la horde', () => {
     const horde = hordeAt([{ x: 100, y: 100, behavior: 'porteur' }]);
-    const ouvert = (tick: number) => behaviorShapes(horde, [], view, 0, tick)[0]?.open;
+    const ouvert = (tick: number) => behaviorShapes(horde, [], view, 0, undefined, tick)[0]?.open;
     expect(ouvert(CHEST_CLOSED_TICKS - 1)).toBe(false);
     expect(ouvert(CHEST_CLOSED_TICKS)).toBe(true);
     expect(ouvert(CHEST_PERIOD_TICKS)).toBe(false);

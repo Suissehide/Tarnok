@@ -1,4 +1,6 @@
 import { type AbilityUsed, VERB_IDS } from '@shared/abilities';
+import { archetypeIdOf, SHOTS, type ShotDef } from '@shared/archetypes';
+import { ATTACK, FROST_TICKS, makeBossCharge } from '@shared/boss';
 import { TICK_HZ } from '@shared/constants';
 import { ELEMENT } from '@shared/elements';
 import { Horde } from '@shared/horde';
@@ -21,6 +23,7 @@ import {
   VEIL_FLOOR,
   veilOf,
 } from './effects-renderer';
+import { BOOM_TICKS } from './foes';
 import { REVIVED_TICKS } from './moments';
 import { BURST_TICKS, reactionBurst, reactionZone } from './reactions';
 import { blastTicks } from './weapons';
@@ -333,5 +336,51 @@ describe('EffectsRenderer — les armes', () => {
       [11, 860],
       [4, 800],
     ]);
+  });
+});
+
+describe('EffectsRenderer — les attaques des ennemis', () => {
+  const foes = (over: Partial<NonNullable<EffectsFrame['foes']>> = {}): Partial<EffectsFrame> => ({
+    foes: {
+      shots: [],
+      aims: [],
+      impacts: [],
+      blasts: [],
+      fuses: new Map(),
+      charge: null,
+      ...over,
+    },
+  });
+  const rien = posed(ready(), frame(foes()), 1000);
+
+  it('une explosion de kamikaze dure plus que son flash, une seule fois, puis s eteint', () => {
+    const fx = ready();
+    const blasts = [{ x: 800, y: 450, bornMs: 1000 }];
+    expect(posed(fx, frame(foes({ blasts })), 1100)).toBeGreaterThan(rien);
+    const deuxieme = posed(fx, frame(foes({ blasts })), 1100);
+    // Le client a oublie son flash : la scene continue, a l'identique.
+    expect(posed(fx, frame(foes()), 1100)).toBe(deuxieme);
+    expect(posed(fx, frame(foes()), 1001 + (BOOM_TICKS * 1000) / TICK_HZ)).toBe(rien);
+  });
+
+  it('le sol gele se voit tant qu il ralentit, et pas avant le coup', () => {
+    const fx = ready();
+    const charge = makeBossCharge(1, 800, 450, 900, 450, 100, ATTACK.GIVRE);
+    const a = (tick: number): number => posed(fx, frame({ ...foes({ charge }), tick }), 1000);
+    expect(a(charge.startTick - 1)).toBe(rien);
+    expect(a(charge.startTick + 12)).toBeGreaterThan(rien);
+    expect(a(charge.endTick + FROST_TICKS - 5)).toBeGreaterThan(rien);
+    expect(a(charge.endTick + FROST_TICKS)).toBe(rien);
+  });
+
+  it('un tir de boss est un eclat, un impact seme sa matiere', () => {
+    const { speed, radius, damage } = SHOTS.gnoll as ShotDef;
+    const shot = { x: 800, y: 450, ux: 1, uy: 0, life: 1, speed, radius, damage };
+    const glace = { ...shot, archetype: archetypeIdOf('minotaur') };
+    const os = { ...shot, archetype: archetypeIdOf('gnoll') };
+    expect(posed(ready(), frame(foes({ shots: [glace] })), 1000)).toBe(rien + 1);
+    expect(posed(ready(), frame(foes({ shots: [os] })), 1000)).toBe(rien);
+    const impacts = [{ shot: os, bornMs: 900 }];
+    expect(posed(ready(), frame(foes({ impacts })), 1000)).toBeGreaterThan(rien);
   });
 });
