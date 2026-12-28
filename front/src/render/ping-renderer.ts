@@ -193,7 +193,7 @@ export class PingRenderer {
       const a = edgeArrow(w, h, sp.x, sp.y, MARGIN);
       if (a) {
         drawArrow(s, a, 1.2, COIN_TINT, 1);
-        drawChest(s, a.x - Math.cos(a.angle) * 26, a.y - Math.sin(a.angle) * 26, 0.6);
+        drawChest(s, a.x - Math.cos(a.angle) * 46, a.y - Math.sin(a.angle) * 46, 1);
       }
     }
     // Etape 14 et 16 : chaque cible d'evenement hors champ — sceau, forge,
