@@ -21,6 +21,7 @@ import {
   MAX_BLASTS,
   MAX_BURSTS,
   MAX_IMPACTS,
+  marked,
   raisable,
   VEIL_FLOOR,
   veilOf,
@@ -395,9 +396,12 @@ describe('EffectsRenderer — les attaques des ennemis', () => {
     pose(2, 'gnome', NECRO_RADIUS / 2);
     pose(3, 'gnome', NECRO_RADIUS + 60);
     pose(4, 'troll', -NECRO_RADIUS / 2);
-    const marques = raisable(horde, [{ x: 800, y: 450 }], VIEW);
+    const centre = [{ x: 800, y: 450 }];
+    const marques = marked(horde, centre, NECRO_RADIUS, VIEW, raisable);
     expect(marques.map((m) => m.x)).toEqual([800 + NECRO_RADIUS / 2]);
-    expect(raisable(horde, [], VIEW)).toEqual([]);
+    expect(marked(horde, [], NECRO_RADIUS, VIEW)).toEqual([]);
+    // L'aura du chaman, elle, couvre tout le monde, boss compris.
+    expect(marked(horde, centre, NECRO_RADIUS, VIEW)).toHaveLength(3);
   });
 
   it('un mort releve se voit, le temps de sa releve', () => {

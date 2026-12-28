@@ -244,7 +244,7 @@ export function graveRing(pen: Pen, x: number, y: number, r: number, t: number):
   }
 }
 
-/** Au-dela, les monstres d'une terre des morts ne portent plus leur marque. */
+/** Au-dela, les monstres d'une zone ne portent plus leur marque. */
 export const MARKS_DRAWN = 24;
 /** Deux marques ne se posent pas plus pres, en px. */
 export const MARK_SPACING = 34;
@@ -253,6 +253,33 @@ export const MARK_SPACING = 34;
 export function deathMark(pen: Pen, x: number, y: number, t: number): void {
   const top = y - 52 + 2.5 * Math.sin(t / 11);
   skull(pen, x, top, 13, 'haut');
+}
+
+/** L'aura du chaman couvre ce monstre-la : un petit ecu violet au-dessus de lui. */
+export function wardMark(pen: Pen, x: number, y: number, t: number): void {
+  const top = y - 54 + 2.5 * Math.sin(t / 11);
+  const shield = (r: number, color: number): void =>
+    pen.poly(
+      [
+        [-1, -0.8],
+        [0, -1.05],
+        [1, -0.8],
+        [0.9, 0.3],
+        [0, 1.25],
+        [-0.9, 0.3],
+      ].flatMap(([dx = 0, dy = 0]) => [x + dx * r, top + dy * r]),
+      color,
+      'haut',
+    );
+  shield(11, tone('violet', 1));
+  shield(9, INK);
+  shield(7, tone('violet', 2));
+  // La moitie eclairee, comme sur un ecu bombe.
+  pen.poly(
+    [x, top - 7.3, x - 7, top - 5.6, x - 6.3, top + 2.1, x, top + 8.7],
+    tone('violet', 1),
+    'haut',
+  );
 }
 
 /** Duree de la releve, en ticks : celle de `RAISE_FLASH_MS`. */
