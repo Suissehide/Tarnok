@@ -34,6 +34,35 @@ const CULL_PX = 192;
 /** Images par seconde des arbres, de l'ecume et des moutons. */
 export const FPS = 9;
 
+/** Opacite d'un arbre qui couvre un joueur ou un monstre. */
+export const COVER_ALPHA = 0.4;
+/** Duree caracteristique du fondu, en ms : pas de clignotement au passage d'une horde. */
+const COVER_FADE_MS = 90;
+/** Demi-largeur du feuillage plus celle d'un corps, en px. */
+const COVER_HALF_WIDTH = 50;
+/** La horde se dessine SOUS les arbres : un monstre juste devant le tronc est couvert aussi. */
+const COVER_FRONT = 24;
+
+/**
+ * Un corps est-il sous le feuillage de cet arbre ? `tree.y` est son pied,
+ * `height` sa hauteur dessinee. `bodies` alterne x et y.
+ *
+ * ponytail: arbres a l'ecran x corps a l'ecran ; une grille si le profil le montre.
+ */
+export function covers(
+  tree: { x: number; y: number; height: number },
+  bodies: readonly number[],
+): boolean {
+  for (let i = 0; i < bodies.length; i += 2) {
+    const dx = (bodies[i] ?? 0) - tree.x;
+    const dy = (bodies[i + 1] ?? 0) - tree.y;
+    if (Math.abs(dx) < COVER_HALF_WIDTH && dy < COVER_FRONT && dy > -tree.height) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const TILESETS = [1, 2, 3, 4, 5].map((i) => `Terrain/Tileset/Tilemap_color${i}.png`);
 const STAIRS = 'Terrain/Ground/Tilemap_Elevation.png';
 const FOAM = 'Terrain/Tileset/Water%20Foam.png';
@@ -186,6 +215,7 @@ interface Chunk {
   y: number;
   layers: Container[];
   tall: Sprite[];
+  trees: { sprite: Sprite; x: number; y: number; height: number }[];
   moving: Moving[];
   visible: boolean;
 }
@@ -196,8 +226,15 @@ export interface Terrain {
   ground: Container;
   /** Les objets hauts, a trier avec les joueurs par la hauteur de leurs pieds (`zIndex`). */
   tall: Sprite[];
-  /** Montre les morceaux a l'ecran, cache les autres, avance leurs animations. */
-  update(view: { x: number; y: number; width: number; height: number }, timeMs: number): void;
+  /**
+   * Montre les morceaux a l'ecran, cache les autres, avance leurs animations,
+   * et estompe les arbres qui couvrent un des `bodies` (x et y alternes).
+   */
+  update(
+    view: { x: number; y: number; width: number; height: number },
+    timeMs: number,
+    bodies: readonly number[],
+  ): void;
 }
 
 /** Les calques du sol, du fond vers le dessus. Chaque etage a son ombre, puis ses tuiles. */
@@ -242,7 +279,7 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
     const key = (y + 1) * wide + x + 1;
     let c = chunks.get(key);
     if (!c) {
-      c = { x, y, layers: [], tall: [], moving: [], visible: false };
+      c = { x, y, layers: [], tall: [], trees: [], moving: [], visible: false };
       chunks.set(key, c);
     }
     return c;
@@ -323,16 +360,22 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
       s.visible = false;
       chunk.tall.push(s);
       tall.push(s);
+      if (/^t\d$/.test(p.name)) {
+        chunk.trees.push({ sprite: s, x: p.x, y: p.y, height: PROPS[p.name][2] * p.scale });
+      }
     } else {
       put(chunk, p.layer === 'water' ? Z.Water : depth - 1, s);
     }
   }
 
   let lastFrame = -1;
+  let lastMs = 0;
   return {
     ground,
     tall,
-    update(view, timeMs) {
+    update(view, timeMs, bodies) {
+      const ease = 1 - Math.exp(-Math.max(0, timeMs - lastMs) / COVER_FADE_MS);
+      lastMs = timeMs;
       const frame = Math.floor((timeMs / 1000) * FPS);
       const px = CHUNK * TILE;
       for (const c of chunks.values()) {
@@ -352,6 +395,11 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
           }
           for (const s of c.tall) {
             s.visible = visible;
+          }
+        }
+        if (visible) {
+          for (const t of c.trees) {
+            t.sprite.alpha += ((covers(t, bodies) ? COVER_ALPHA : 1) - t.sprite.alpha) * ease;
           }
         }
         if (visible && frame !== lastFrame) {

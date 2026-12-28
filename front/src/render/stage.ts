@@ -1,6 +1,7 @@
 import type { BossCharge } from '@shared/boss';
 import { LEVEL_XP_BASE, MAP_SIZE, SHIELD_POOL, TICK_HZ } from '@shared/constants';
 import type { EnemyShot } from '@shared/enemy-shots';
+import { EVENT_KIND } from '@shared/evenements';
 import type { Horde } from '@shared/horde';
 import type { Projectiles } from '@shared/projectiles';
 import { Application, Container, Graphics, Rectangle } from 'pixi.js';
@@ -110,6 +111,10 @@ export class Stage {
   };
   /** La carte en tuiles, une fois construite : `draw` lui dit ce qui est a l'ecran. */
   #terrain: Terrain | null = null;
+  /** Ce que `#bodiesIn` lit : la horde et le noir de cette image, dessines avant `draw`. */
+  #lastHorde: Horde | null = null;
+  #noir = false;
+  readonly #bodies: number[] = [];
   /** Garde `drawObstacles` idempotent : la carte est statique, une seule construction suffit. */
   #obstaclesDrawn = false;
   /** La grille de fond : masquee des que la carte en tuiles la recouvre. */
@@ -320,7 +325,31 @@ export class Stage {
     );
 
     this.#centerOn(state);
-    this.#terrain?.update(this.viewRect(), performance.now());
+    this.#terrain?.update(this.viewRect(), performance.now(), this.#bodiesIn(state.players));
+  }
+
+  /**
+   * Les corps a l'ecran, x et y alternes, pour estomper les arbres au-dessus.
+   * Pendant le noir, les joueurs seuls : un arbre qui s'efface trahirait la
+   * horde que le voile cache.
+   */
+  #bodiesIn(players: RenderState['players']): readonly number[] {
+    const out = this.#bodies;
+    out.length = 0;
+    for (const p of players) {
+      out.push(p.x, p.y);
+    }
+    const horde = this.#noir ? null : this.#lastHorde;
+    const v = this.viewRect();
+    for (let i = 0; horde && i < horde.count; i++) {
+      const x = horde.x[i] ?? 0;
+      const y = horde.y[i] ?? 0;
+      // La marge : un monstre hors de l'ecran peut toucher un arbre qui y entre.
+      if (x > v.x - 64 && x < v.x + v.width + 64 && y > v.y - 64 && y < v.y + v.height + 192) {
+        out.push(x, y);
+      }
+    }
+    return out;
   }
 
   /**
@@ -408,6 +437,7 @@ export class Stage {
    * est le cas courant — voir `clipFrameIndex`.
    */
   drawHorde(horde: Horde, timeMs: number, heldEntityId: number | null): void {
+    this.#lastHorde = horde;
     this.#horde.draw(horde, this.viewRect(), timeMs, heldEntityId);
   }
 
@@ -510,6 +540,7 @@ export class Stage {
     players: readonly { id: number; x: number; y: number; hp: number }[],
     nowMs: number,
   ): void {
+    this.#noir = event?.kind === EVENT_KIND.NOIR;
     this.#darkness.draw(event, players, this.viewRect(), nowMs);
   }
 
