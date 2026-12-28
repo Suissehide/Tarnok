@@ -48,6 +48,7 @@ import {
   paintAbility,
   paintAllies,
   paintHud,
+  paintItemHelp,
   paintWeapons,
 } from './ui/hud';
 import { iconUrl, unitSprite } from './ui/icons';
@@ -327,6 +328,7 @@ const summaryElements: SummaryElements = {
   actors: el('summary-actors'),
   players: el('summary-players'),
   wheel: el('summary-wheel'),
+  replay: el('summary-replay-label'),
 };
 
 const keyboard = new Keyboard();
@@ -1041,12 +1043,14 @@ function join(code: string, rejoining = false, replaying = false): void {
       // Le menu Echap montre la partie en cours (ecran 06) : il se lit par-dessus
       // un monde qui continue, donc il se repeint a chaque image.
       if (paused) {
+        el('pause-allies').classList.toggle('hidden', state.players.length < 2);
         el('pause-time').textContent = formatTimer(client.hordeTick);
         el('pause-kills').textContent = formatGold(client.kills);
         el('pause-gold').textContent = formatGold(client.gold);
         el('pause-level').textContent = `${client.level}`;
         const id = client.localId;
         paintWeapons(el('pause-weapons'), id === null ? null : client.loadoutOf(id), 68, true);
+        paintItemHelp(el('pause-items'), el('pause-item-help'));
       }
     },
     updateDraft: (): void => draftScreen.update(),

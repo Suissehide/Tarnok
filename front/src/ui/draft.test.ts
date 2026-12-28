@@ -24,6 +24,7 @@ import {
   type DraftSource,
   magnitudeLabel,
   malusLabel,
+  passiveTitle,
   playerColor,
   RARITY_NAMES,
   rarityLabel,
@@ -326,6 +327,14 @@ describe('magnitudeLabel — une valeur sans unite ne veut rien dire', () => {
     }
     expect(contagion.magnitude).toBe(0);
     expect(magnitudeLabel(contagion)).toBe('');
+  });
+
+  it('chaque passif dit ce qu il fait, sur sa carte comme dans son infobulle', () => {
+    for (const p of PASSIVES) {
+      const { text } = cardDetail({ nature: CARD.PASSIVE, refId: p.id });
+      expect(text, p.name).not.toBe('');
+      expect(passiveTitle(p, 1), p.name).toContain(text);
+    }
   });
 
   it.each([
