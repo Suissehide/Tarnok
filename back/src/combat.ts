@@ -1,5 +1,6 @@
 import {
   archetypeOf,
+  chestOpenTicks,
   KAMIKAZE_MONSTER_DAMAGE,
   KAMIKAZE_PLAYER_DAMAGE,
   KAMIKAZE_RADIUS,
@@ -500,7 +501,9 @@ function applyElement(
  * `brut x amp x (1 - armure)` ne doit jamais depasser `brut x amp`.
  */
 export function armureA(horde: Horde, slot: number, zones: ZoneField, tick: number): number {
-  const base = archetypeOf(horde.archetype[slot] ?? 0).armor;
+  const arch = archetypeOf(horde.archetype[slot] ?? 0);
+  // Le porteur ne se couvre que coffre ferme.
+  const base = arch.behavior === 'porteur' && chestOpenTicks(tick) >= 0 ? 0 : arch.armor;
   const reduction = zones.armorReductionAt(horde.x[slot] ?? 0, horde.y[slot] ?? 0, tick);
   const armure = Math.max(0, base - reduction);
   // L'aura du chaman se COMBINE a l'armure (elle ne s'additionne pas) : sous

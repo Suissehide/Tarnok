@@ -162,6 +162,7 @@ export interface FrameStage {
     event: EventView | null,
     players: readonly { id: number; x: number; y: number; hp: number }[],
     fuses?: ReadonlyMap<number, number>,
+    tick?: number,
   ): void;
   /**
    * Les anneaux de marque, sous les pieds des ennemis marques. Ils
@@ -335,6 +336,7 @@ export function composeFrame(
     client.event ?? null,
     state.players,
     client.fuses?.left,
+    client.hordeTick,
   );
   stage.drawMarks(client.horde, client.hordeTick, now);
   // ⚠️ **L'animation d'attaque ne part qu'au DASH**. `stopped` vaut

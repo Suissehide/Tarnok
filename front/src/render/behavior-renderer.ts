@@ -1,5 +1,7 @@
 import {
   archetypeOf,
+  BOSS_ARCHETYPES,
+  chestOpenTicks,
   KAMIKAZE_FUSE_S,
   KAMIKAZE_RADIUS,
   NECRO_RADIUS,
@@ -46,18 +48,22 @@ export interface BehaviorShape {
   alpha: number;
   /** Le bouclier : son cap, en radians. */
   angle?: number;
+  /** Le coffre du porteur : ouvert, il est a decouvert. */
+  open?: boolean;
   /** Le kamikaze : l'avancement de sa meche, de 0 a 1 ; absent tant qu'elle est eteinte. */
   fuse?: number;
 }
 
 /**
- * Le porteur de coffre : un anneau dore sous ses pieds — ce
- * rayon —, et un coffre au-dessus. Le corps reste celui d'un voleur (le
+ * Le porteur de coffre : un anneau sous ses pieds — ce rayon —, acier coffre
+ * ferme, or coffre ouvert, et le coffre au-dessus. Le corps reste celui d'un voleur (le
  * `ParticleContainer` ne televerse pas la couleur) : l'or est AUTOUR.
  */
 export const PORTEUR_RING_RADIUS = 46;
 /** Hauteur du coffre au-dessus du porteur, en px monde. */
 const CHEST_LIFT = 60;
+/** L'acier de l'arc du porte-bouclier : « ca encaisse », ici aussi. */
+const STEEL = 0xd9e3f0;
 /** Le brun du contour, du couvercle et de la serrure. */
 export const CHEST_BROWN = 0x5a3a1a;
 /** La proie de la chasse (etape 16, §9.2) : un anneau ROUGE sous ses pieds, en permanence. */
@@ -71,13 +77,25 @@ const TOTEM_GREY = 0x8a8f99;
 /**
  * Un petit coffre procedural centre sur (x, y) : 22 x 15 px a l'echelle 1,
  * dore, contoure de brun, couvercle au tiers haut, serrure au centre. Aucun
- * fichier d'image. Partage avec la fleche de bord (`PingRenderer`).
+ * fichier d'image. Partage avec la fleche de bord (`PingRenderer`). `open` : le
+ * couvercle leve, le fond sombre.
  */
-export function drawChest(g: Graphics, x: number, y: number, scale: number): void {
+export function drawChest(g: Graphics, x: number, y: number, scale: number, open = false): void {
   const w = 22 * scale;
   const h = 15 * scale;
   const left = x - w / 2;
   const top = y - h / 2;
+  if (open) {
+    const lid = top - h * 0.55;
+    g.rect(left, lid, w, h / 3)
+      .fill(COIN_TINT)
+      .stroke({ color: CHEST_BROWN, width: 2 });
+    g.rect(left, lid + h / 3, w, top - lid).fill(0x1a0f0a);
+    g.rect(left, top + h / 3, w, (h * 2) / 3)
+      .fill(COIN_TINT)
+      .stroke({ color: CHEST_BROWN, width: 2 });
+    return;
+  }
   g.rect(left, top, w, h).fill(COIN_TINT).stroke({ color: CHEST_BROWN, width: 2 });
   // `moveTo` d'abord : sans lui, Pixi relierait le couvercle a la forme precedente.
   g.moveTo(left, top + h / 3)
@@ -99,6 +117,7 @@ export function behaviorShapes(
   view: Rectangle,
   nowMs: number,
   fuses: ReadonlyMap<number, number> = NO_FUSE,
+  tick = 0,
 ): BehaviorShape[] {
   const out: BehaviorShape[] = [];
   const marge = SHAMAN_AURA_RADIUS;
@@ -138,9 +157,10 @@ export function behaviorShapes(
       const angle = Math.atan2(horde.vy[i] ?? 0, horde.vx[i] ?? 0);
       out.push({ kind: 'bouclier', x, y, radius: 30, alpha: 1, angle });
     } else if (behavior === 'porteur') {
-      // En permanence, a l'arret comme en fuite : c'est ce qui le distingue
-      // d'un voleur ordinaire d'un coup d'oeil, avec sa taille.
-      out.push({ kind: 'coffre', x, y, radius: PORTEUR_RING_RADIUS, alpha: 1 });
+      // En permanence : c'est ce qui le distingue d'un voleur ordinaire d'un
+      // coup d'oeil, avec sa taille.
+      const open = chestOpenTicks(tick) >= 0;
+      out.push({ kind: 'coffre', x, y, radius: PORTEUR_RING_RADIUS, alpha: 1, open });
     } else if (behavior === 'proie') {
       // En permanence, comme l'anneau du porteur : la cible de la chasse se lit d'un coup d'oeil.
       out.push({ kind: 'proie', x, y, radius: PROIE_RING_RADIUS, alpha: 1 });
@@ -421,6 +441,7 @@ export class BehaviorRenderer {
     event: EventView | null = null,
     players: readonly { id: number; x: number; y: number; hp: number }[] = [],
     fuses: ReadonlyMap<number, number> = NO_FUSE,
+    tick = 0,
   ): void {
     const g = this.#graphics;
     g.clear();
@@ -430,11 +451,11 @@ export class BehaviorRenderer {
     // glace d'un boss est dessine avec son sillage (`fx/foes.ts`).
     for (const t of shots) {
       const sheet = SHOT_SHEETS[archetypeOf(t.archetype).name];
-      if (!sheet) {
+      if (BOSS_ARCHETYPES.includes(t.archetype)) {
         continue;
       }
-      const sp = this.#sprite(sheet.path, Math.floor(nowMs / 90));
-      if (sp) {
+      const sp = sheet ? this.#sprite(sheet.path, Math.floor(nowMs / 90)) : null;
+      if (sheet && sp) {
         sp.position.set(t.x, t.y);
         sp.scale.set(sheet.scale);
         sp.rotation = sheet.spin ? 0 : Math.atan2(t.uy, t.ux) + Math.PI / 4;
@@ -443,7 +464,7 @@ export class BehaviorRenderer {
       }
     }
     const hexT = (nowMs % HEX_PERIOD_MS) / HEX_CAST_MS;
-    for (const s of behaviorShapes(horde, blasts, view, nowMs, fuses)) {
+    for (const s of behaviorShapes(horde, blasts, view, nowMs, fuses, tick)) {
       if (s.kind === 'kamikaze') {
         // Le rayon EXACT de l'explosion. Meche eteinte : un fil discret, il
         // explosera s'il meurt. Allumee : le disque gagne le bord, puis ca saute.
@@ -476,7 +497,7 @@ export class BehaviorRenderer {
         // precedente — le long trait blanc vu en jeu.
         g.moveTo(s.x + Math.cos(a - 0.9) * s.radius, s.y + Math.sin(a - 0.9) * s.radius);
         g.arc(s.x, s.y, s.radius, a - 0.9, a + 0.9).stroke({
-          color: 0xd9e3f0,
+          color: STEEL,
           width: 5,
           alpha: 0.85,
         });
@@ -490,10 +511,13 @@ export class BehaviorRenderer {
           g.circle(s.x, s.y, s.radius).fill(0xffd34d).stroke({ color: 0x1a0f0a, width: 2 });
         }
       } else if (s.kind === 'coffre') {
-        // L'anneau dore sous ses pieds, rempli a 20 %, puis le coffre au-dessus.
-        g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: 0.2 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 4 });
-        drawChest(g, s.x, s.y - CHEST_LIFT, 1);
+        // Ferme : un anneau d'acier, il encaisse. Ouvert : l'or bat, c'est le
+        // moment de frapper.
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs / 140);
+        const color = s.open ? COIN_TINT : STEEL;
+        g.circle(s.x, s.y, s.radius).fill({ color, alpha: s.open ? 0.25 + 0.25 * pulse : 0.12 });
+        g.circle(s.x, s.y, s.radius).stroke({ color, width: s.open ? 6 : 4 });
+        drawChest(g, s.x, s.y - CHEST_LIFT, s.open ? 1.5 : 1.2, s.open);
       } else if (s.kind === 'proie') {
         g.circle(s.x, s.y, s.radius).fill({ color: PROIE_RED, alpha: 0.15 });
         g.circle(s.x, s.y, s.radius).stroke({ color: PROIE_RED, width: 4 });

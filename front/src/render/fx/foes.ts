@@ -79,6 +79,7 @@ const MATTER: Readonly<Record<string, Matter>> = {
   gnoll: { ramp: 'chaux', bits: ['cha'], size: 0.42 },
   'slingshot-gnome': { ramp: 'encens', bits: ['gpo'], size: 0.32 },
   'harpoon-shark': { ramp: 'acier', bits: ['roc'], size: 0.36 },
+  porteur: { ramp: 'or', bits: ['cha'], size: 0.36 },
 };
 /** Un tir de boss (la salve) est de glace. */
 const matterOf = (s: EnemyShot): Matter => MATTER[archetypeOf(s.archetype).name] ?? ICE;

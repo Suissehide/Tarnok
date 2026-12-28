@@ -902,8 +902,9 @@ const WEAPON_DEFS: readonly (Omit<
     //
     // ⚠️ **Un MORTIER** (`motion: 'mortier'`). Il vole au-dessus de la horde
     // sans toucher personne (`collide` l'ignore) et saute en fin de course,
-    // par le souffle de fin de course : on ne vise pas une cible, on vise un
-    // POINT. Le rendu le monte en cloche (`MORTAR_APEX_PX`) au-dessus de son
+    // par le souffle de fin de course. Il regle son jet sur le premier ennemi
+    // vise (`lobbedWeapon`) : a portee fixe, il tombait derriere la horde et
+    // tuait quatre fois moins que l'arme mediane (`bench:armes`). Le rendu le monte en cloche (`MORTAR_APEX_PX`) au-dessus de son
     // ombre.
     name: 'Marmite de sorcière',
     perks: [UPGRADE.ZONE, UPGRADE.SALVO, UPGRADE.VENOM],

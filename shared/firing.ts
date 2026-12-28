@@ -1,8 +1,10 @@
-import { COLOSSUS_HP_STEP, CRIT_CHANCE, CRIT_MULTIPLIER } from './constants';
+import { COLOSSUS_HP_STEP, CRIT_CHANCE, CRIT_MULTIPLIER, TICK_HZ } from './constants';
+import type { Horde } from './horde';
 import type { Loadout } from './loadout';
 import type { Crit } from './projectiles';
 import { hashRoll } from './random';
 import {
+  beamRange,
   cooldownWithBonus,
   DAMAGE_PER_UPGRADE,
   FIRE_RATE_PER_UPGRADE,
@@ -115,6 +117,56 @@ export function aimPoint(
     return { x, y };
   }
   return { x: x + (aimX / n) * distance, y: y + (aimY / n) * distance };
+}
+
+/** Duree de vol minimale d'un mortier, en ticks : de tout pres, la cloche se voit encore. */
+export const MORTAR_MIN_TICKS = 8;
+
+/**
+ * Le mortier regle son jet : il tombe sur le premier ennemi de la direction
+ * visee, au lieu de toujours finir a sa portee, derriere la horde qui arrive.
+ * Personne dans l'axe (a un souffle pres) : portee pleine. Les autres armes
+ * ressortent telles quelles.
+ *
+ * ⚠️ **Lit la horde, donc approche cote client**, comme les cibles d'une
+ * frappe : le point de chute dessine suit la replication, les degats restent
+ * au serveur.
+ */
+export function lobbedWeapon(
+  weapon: Weapon,
+  horde: Horde,
+  x: number,
+  y: number,
+  aimX: number,
+  aimY: number,
+): Weapon {
+  const n = Math.hypot(aimX, aimY);
+  if (weapon.motion !== 'mortier' || n === 0) {
+    return weapon;
+  }
+  const range = beamRange(weapon);
+  let distance = range;
+  for (let i = 0; i < horde.count; i++) {
+    const dx = (horde.x[i] ?? 0) - x;
+    const dy = (horde.y[i] ?? 0) - y;
+    const along = (dx * aimX + dy * aimY) / n;
+    const aside = Math.abs(dx * aimY - dy * aimX) / n;
+    if (along > 0 && along < distance && aside < weapon.blastRadius) {
+      distance = along;
+    }
+  }
+  if (distance === range) {
+    return weapon;
+  }
+  const ticks = Math.max(
+    MORTAR_MIN_TICKS,
+    Math.round((weapon.projectileLifeTicks * distance) / range),
+  );
+  return {
+    ...weapon,
+    projectileLifeTicks: ticks,
+    projectileSpeed: (distance * TICK_HZ) / ticks,
+  };
 }
 
 /**

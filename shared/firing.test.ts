@@ -7,12 +7,17 @@ import {
   critOf,
   fireCooldown,
   lastFireAfterCarry,
+  lobbedWeapon,
+  MORTAR_MIN_TICKS,
   shotDamage,
   weaponUpgrades,
 } from './firing';
+import { Horde } from './horde';
 import { Loadout } from './loadout';
 import { PASSIVES, type PassiveKind } from './passives';
+import { FORMATION } from './waves';
 import {
+  beamRange,
   cooldownWithBonus,
   DAMAGE_PER_UPGRADE,
   effectRadius,
@@ -214,5 +219,53 @@ describe('etape 16 : la recharge et la reprise apres un port de relique', () => 
   it('lastFireAfterCarry : jamais tire (-Infinity), la premiere salve est `from`', () => {
     expect(lastFireAfterCarry(Number.NEGATIVE_INFINITY, 40, 41, 4)).toBe(40);
     expect(lastFireAfterCarry(Number.NEGATIVE_INFINITY, 40, 40, 4)).toBe(Number.NEGATIVE_INFINITY);
+  });
+});
+
+describe('lobbedWeapon — le mortier tombe sur l ennemi vise', () => {
+  const marmite = arme((w) => w.motion === 'mortier', 'mortier');
+  const portee = beamRange(marmite);
+
+  function horde(...points: [number, number][]): Horde {
+    const h = new Horde(8);
+    for (const [i, [x, y]] of points.entries()) {
+      h.spawn({
+        waveId: i + 1,
+        spawnTick: 0,
+        seed: 1,
+        archetype: 0,
+        formation: FORMATION.SCATTER,
+        anchorX: x,
+        anchorY: y,
+        count: 1,
+      });
+      h.x[h.count - 1] = x;
+      h.y[h.count - 1] = y;
+    }
+    return h;
+  }
+
+  it('sur le premier de l axe, pas sur celui de derriere, de cote ou dans le dos', () => {
+    const h = horde([300, 0], [200, 5], [100, marmite.blastRadius + 20], [-50, 0]);
+    // Visee quantifiee, jamais unitaire.
+    expect(beamRange(lobbedWeapon(marmite, h, 0, 0, 127, 0))).toBeCloseTo(200, 3);
+  });
+
+  it('a sa portee quand l axe est vide ou l ennemi trop loin', () => {
+    expect(lobbedWeapon(marmite, horde(), 0, 0, 127, 0)).toBe(marmite);
+    expect(lobbedWeapon(marmite, horde([portee + 50, 0]), 0, 0, 127, 0)).toBe(marmite);
+  });
+
+  it('de tout pres, garde sa cloche et tombe quand meme juste', () => {
+    const w = lobbedWeapon(marmite, horde([0, 30]), 0, 0, 0, 90);
+    expect(w.projectileLifeTicks).toBe(MORTAR_MIN_TICKS);
+    expect(beamRange(w)).toBeCloseTo(30, 3);
+  });
+
+  it('ne touche a aucune autre arme', () => {
+    const h = horde([100, 0]);
+    for (const w of WEAPONS.filter((x) => x.motion !== 'mortier')) {
+      expect(lobbedWeapon(w, h, 0, 0, 127, 0), w.name).toBe(w);
+    }
   });
 });

@@ -445,6 +445,7 @@ describe('composeFrame — chaque calque recoit son appel', () => {
       client.event,
       state.players,
       client.fuses.left,
+      client.hordeTick,
     ]);
   });
 
