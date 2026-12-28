@@ -9,7 +9,7 @@
     <style>
       #boot { position: fixed; inset: 0; z-index: 999; background: #47aba9; }
       #boot.hidden { display: none; }
-      #boot > * { visibility: var(--boot, hidden); }
+      #boot:not(.pret) > * { visibility: hidden; }
     </style>
     <link rel="icon" type="image/png" href="/tinyswords/UI%20Elements/UI%20Elements/Icons/Icon_05.png" />
   </head>
