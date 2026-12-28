@@ -55,7 +55,7 @@ export function loadingProgress(s: LoadingState): LoadingView {
 export const TIPS: readonly string[] = [
   'Deux éléments différents sur le même ennemi déclenchent une réaction. Combinez vos armes avec celles de l’équipe.',
   'Une arme neutre ne réagit pas, mais elle frappe plus fort les ennemis déjà marqués par un allié.',
-  'Les arbres, les rochers et les falaises bloquent la horde… et la charge du boss.',
+  'Les rochers et les falaises bloquent la horde… et la charge du boss.',
   'Un cercle rouge autour du boss : sortez-en. Un cercle bleu gèle le sol et vous ralentit.',
   'L’or ramassé n’est à vous qu’une fois la partie extraite. Mourir en garde une petite part.',
   'Appuyez sur Espace pour le verbe de votre classe : il vise votre curseur.',

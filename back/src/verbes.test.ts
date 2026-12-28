@@ -159,22 +159,22 @@ describe('etape 8 tache 5 : Rempart', () => {
 });
 
 /**
- * Un joueur en (1500, 2200), un monstre a droite en (2100, 2200), le verbe
- * vise (3100, 2200). Rend le deplacement horizontal du monstre au bout de
+ * Un joueur en (1500, 2050), un monstre a droite en (2100, 2050), le verbe
+ * vise (3100, 2050). Rend le deplacement horizontal du monstre au bout de
  * trois secondes : negatif s'il marche vers le joueur, positif vers le leurre.
  */
 function deriveDuMonstre(classe: number): number {
   const room = new Room(1);
   room.join(1, undefined, undefined, classe);
-  room.debugPlace(1, 1500, 2200);
+  room.debugPlace(1, 1500, 2050);
   for (let i = 0; i < TICK_HZ; i++) {
     room.step(DT);
   }
-  room.useAbility(1, 3100, 2200);
-  monstreSur(room, 900_010, 2100, 2200);
+  room.useAbility(1, 3100, 2050);
+  monstreSur(room, 900_010, 2100, 2050);
   const depart = room.horde.x[room.horde.count - 1] ?? 0;
   for (let i = 0; i < 3 * TICK_HZ; i++) {
-    room.debugPlace(1, 1500, 2200);
+    room.debugPlace(1, 1500, 2050);
     room.step(DT);
   }
   return (room.horde.x[room.horde.count - 1] ?? 0) - depart;

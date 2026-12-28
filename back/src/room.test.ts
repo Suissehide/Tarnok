@@ -4467,10 +4467,10 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('refait mal a la charge suivante, au meme joueur', () => {
     const room = new Room(0xc0de_5b16);
     room.join(1);
-    room.debugPlace(1, 2600, 3600); // du sol plat a 600 px de chaque cote
+    room.debugPlace(1, 2600, 3000); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const ancre = positionOf(room, 1);
-    // ⚠️ Un cote DEGAGE : le boss qui charge bute sur un arbre ou un rocher
+    // ⚠️ Un cote DEGAGE : le boss qui charge bute sur un rocher ou une ruine
     // de la carte, et un obstacle entre lui et le joueur le
     // protegerait — c'est voulu, mais ce n'est pas ce que ce test mesure.
     const probe = new FlowField(MAP_SIZE, FLOWFIELD_CELL);
