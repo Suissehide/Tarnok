@@ -7,6 +7,7 @@ import {
 import {
   archetypeIdOf,
   archetypeOf,
+  BOSS_ARCHETYPES,
   NECRO_CHILD,
   PORTEUR_ARCHETYPE,
   PROIE_ARCHETYPE,
@@ -275,8 +276,13 @@ export interface BlastFlash {
   x: number;
   y: number;
   bornMs: number;
-  /** `releve` : un mort qui se releve sous le sort du necromancien. Absent : une explosion. */
-  kind?: 'releve';
+  /**
+   * `releve` : un mort qui se releve sous le sort du necromancien. `boss` : un
+   * boss qui s'effondre. Absent : une explosion.
+   */
+  kind?: 'releve' | 'boss';
+  /** Le boss tombe : `HordeRenderer.drawFallen` en montre le corps. */
+  boss?: { id: number; archetype: number };
 }
 
 /** Un tir ennemi qui vient de finir : son dernier etat, et l'instant. */
@@ -381,9 +387,14 @@ interface EventMirror {
 
 /** Duree de la releve (necromancien), voir `raise` dans `fx/foes.ts`. */
 export const RAISE_FLASH_MS = 800;
+/** Duree de la chute d'un boss, voir `bossFall` dans `fx/foes.ts`. */
+export const BOSS_FALL_MS = 1600;
 
 /** Combien de temps cet eclat reste a l'ecran. */
 export function flashLifeMs(b: BlastFlash): number {
+  if (b.kind === 'boss') {
+    return BOSS_FALL_MS;
+  }
   return b.kind === 'releve' ? RAISE_FLASH_MS : BLAST_FLASH_MS;
 }
 
@@ -4490,12 +4501,15 @@ export class GameClient {
       if (slot >= 0) {
         this.orbs.spawn(id, this.horde.x[slot] ?? 0, this.horde.y[slot] ?? 0, tick);
         // Un kamikaze qui meurt explose : le serveur l'a deja resolu, le client
-        // n'en montre que l'eclair, a la position d'AVANT `kill`.
-        if (archetypeOf(this.horde.archetype[slot] ?? 0).behavior === 'kamikaze') {
+        // n'en montre que l'eclair, a la position d'AVANT `kill`. Un boss s'effondre.
+        const archetype = this.horde.archetype[slot] ?? 0;
+        const isBoss = BOSS_ARCHETYPES.includes(archetype);
+        if (isBoss || archetypeOf(archetype).behavior === 'kamikaze') {
           this.blastFlashes.push({
             x: this.horde.x[slot] ?? 0,
             y: this.horde.y[slot] ?? 0,
             bornMs: performance.now(),
+            ...(isBoss ? { kind: 'boss' as const, boss: { id, archetype } } : {}),
           });
         }
       }

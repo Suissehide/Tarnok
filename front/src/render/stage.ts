@@ -534,6 +534,7 @@ export class Stage {
   ): void {
     const view = this.viewRect();
     this.#behaviors.draw(horde, blasts, shots, view, timeMs, fuses, tick);
+    this.#horde.drawFallen(blasts, timeMs, this.comfort.flashes ? 1 : 0.15);
   }
 
   /** `tick` decide quelles marques sont encore vivantes, `timeMs` les anime — voir `MarkRingRenderer.draw`. */

@@ -172,6 +172,51 @@ export function boom(pen: Pen, x: number, y: number, r: number, u: number): void
   during(u, 0, 18, (k) => spray(pen, ['roc', 'cha'], 10, x, y, r, 46, k, { seed: 3, s: 0.6 }));
 }
 
+/** Le tick ou le corps d'un boss cede, et celui ou il n'en reste rien. */
+const BOSS_FALL_BREAK = 18;
+const BOSS_FALL_GONE = 28;
+
+/** Le corps d'un boss qui tombe : il tremble, blanchit, puis s'affaisse sur ses pieds. */
+export function bossFallPose(u: number): {
+  dx: number;
+  sx: number;
+  sy: number;
+  alpha: number;
+  /** 0 a 1 : une seule montee, jamais un clignotement. */
+  white: number;
+} {
+  const k = clamp01((u - BOSS_FALL_BREAK) / (BOSS_FALL_GONE - BOSS_FALL_BREAK));
+  const shudder = u < BOSS_FALL_BREAK ? 2 + Math.floor(u / 6) : 0;
+  return {
+    dx: Math.floor(u / 2) % 2 ? shudder : -shudder,
+    sx: 1 + 0.3 * k,
+    sy: 1 - 0.85 * k * k,
+    alpha: 1 - clamp01((k - 0.5) * 2),
+    white: clamp01(u / BOSS_FALL_BREAK),
+  };
+}
+
+/** Un boss tombe : de la poussiere lui echappe, puis le choc, la couronne de fumee et les debris. */
+export function bossFall(pen: Pen, x: number, y: number, u: number): void {
+  pen.centerY = y;
+  const feet = y + 58;
+  for (let i = 0; i < 6; i++) {
+    const [px, py] = [x + (h1(i, 3) - 0.5) * 150, y + (h1(3, i) - 0.5) * 130];
+    during(u, i * 3, 14, (k) => puff(pen, 'fumee', px, py, k, 1.1, { a: i, plane: 'haut' }));
+  }
+  const v = u - BOSS_FALL_BREAK;
+  if (v < 0) {
+    return;
+  }
+  if (v < 10) {
+    pen.glow(x, feet - 30, 230, 0xffe27a, 0.5 * (1 - v / 10));
+  }
+  during(v, 0, 16, (k) => shock(pen, x, feet, 190 * easeOut(k), 11 * (1 - k), k, 'or', 0.6));
+  during(v, 1, 26, (k) => puffRing(pen, 'fumee', 14, x, feet, 150, k, 1.7));
+  during(v, 5, 24, (k) => puffRing(pen, 'fumee', 7, x, feet - 20, 70, k, 2));
+  during(v, 0, 24, (k) => spray(pen, ['roc', 'cha'], 14, x, feet, 160, 90, k, { seed: 5 }));
+}
+
 /** Des braises violettes tournent sur le bord de l'aura et montent. */
 export function auraMotes(pen: Pen, x: number, y: number, r: number, t: number): void {
   pen.centerY = y;

@@ -51,6 +51,7 @@ import {
   auraMotes,
   BOOM_TICKS,
   boom,
+  bossFall,
   bossStrike,
   deathMark,
   fuseSpark,
@@ -531,7 +532,7 @@ export class EffectsRenderer {
   #observeBooms({ foes }: EffectsFrame, nowMs: number): void {
     this.#booms = this.#booms.filter((b) => nowMs - b.bornMs < BOOM_TICKS * MS_PER_TICK);
     for (const b of foes?.blasts ?? []) {
-      if (b.kind !== 'releve' && !this.#booms.includes(b)) {
+      if (b.kind === undefined && !this.#booms.includes(b)) {
         this.#booms.push(b);
       }
     }
@@ -579,6 +580,8 @@ export class EffectsRenderer {
       if (b.kind === 'releve' && visible(b.x, b.y, view)) {
         const from = necros.find((n) => Math.hypot(n.x - b.x, n.y - b.y) < NECRO_RADIUS * 1.2);
         raise(pen, b.x, b.y, from ?? null, age(b.bornMs));
+      } else if (b.kind === 'boss' && visible(b.x, b.y, view, 300)) {
+        bossFall(pen, b.x, b.y, age(b.bornMs));
       }
     }
     for (const [id, left] of foes.fuses) {
