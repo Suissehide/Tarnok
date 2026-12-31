@@ -1297,7 +1297,7 @@
   /* Étal : un comptoir, sept objets, une étiquette chacun. */
   .etal {
     left: 60px;
-    top: 446px;
+    top: 410px;
     width: 1800px;
     height: 176px;
     background: url("../assets/ui/etal.png");
@@ -1307,15 +1307,17 @@
   .objets {
     left: 76px;
     right: 76px;
-    top: 212px;
+    top: 176px;
     justify-content: center;
     gap: 4px;
     align-items: flex-start;
   }
   .obj {
     position: relative;
-    width: 250px;
-    height: 630px;
+    /* Large quand l'etal est court : la ligne verte y tient d'un trait. Sept cartes le remplissent. */
+    flex: 1 1 0;
+    max-width: 372px;
+    height: 676px;
     display: block;
     --rr: var(--r0);
     isolation: isolate;
@@ -1331,7 +1333,7 @@
   }
   .obj .pose {
     position: absolute;
-    left: 33px;
+    left: calc(50% - 92px);
     top: 92px;
     width: 184px;
     height: 184px;
@@ -1343,7 +1345,7 @@
   .obj::before {
     content: "";
     position: absolute;
-    left: 45px;
+    left: calc(50% - 80px);
     top: 262px;
     width: 160px;
     height: 24px;
@@ -1365,17 +1367,17 @@
   .obj[data-mine="true"]::after {
     content: "";
     position: absolute;
-    left: -15px;
-    top: -96px;
+    left: calc(50% - 140px);
+    top: -56px;
     width: 280px;
-    height: 374px;
+    height: 334px;
     z-index: 0;
     background: linear-gradient(rgb(255 240 164 / 0.06), rgb(255 226 122 / 0.62));
     clip-path: polygon(36% 0, 64% 0, 100% 100%, 0 100%);
   }
   .gloire {
     position: absolute;
-    left: -15px;
+    left: calc(50% - 140px);
     top: 44px;
     width: 280px;
     height: 280px;
@@ -1422,10 +1424,14 @@
   .etiq {
     position: absolute;
     left: 5px;
+    right: 5px;
     top: 356px;
-    width: 240px;
-    height: 268px;
-    background: url("../assets/ui/etiquette.png");
+    height: 314px;
+    /* Le papier s'etire sans deformer ses bords ; les aplats dessous bouchent les jointures, visibles une fois l'etiquette penchee. */
+    background:
+      linear-gradient(#efe1c6 0 0) 50% 50% / calc(100% - 52px) calc(100% - 28px) no-repeat,
+      linear-gradient(#efe1c6 0 0) 50% 50% / calc(100% - 28px) calc(100% - 72px) no-repeat;
+    border-image: url("../assets/ui/etiquette.png") 40 32 32 fill / 40px 32px 32px repeat;
     image-rendering: pixelated;
     padding: 40px 22px 30px;
     display: flex;
@@ -1435,6 +1441,13 @@
     transform-origin: 50% 20px;
     transition: rotate 120ms steps(3);
     z-index: 2;
+  }
+  .etiq::before {
+    content: url("../assets/ui/etiquette-anneau.png");
+    position: absolute;
+    left: calc(50% - 15px);
+    top: 7px;
+    line-height: 0;
   }
   .obj:nth-child(odd) .etiq {
     rotate: -1.2deg;
@@ -2101,7 +2114,7 @@
   }
   .obj[data-state="lost"] .draft-card__cendre {
     display: block;
-    left: calc(60px + 40px * var(--c));
+    left: calc(50% - 65px + 40px * var(--c));
     top: 380px;
     animation: cendre 800ms steps(10) calc(120ms * var(--c)) forwards;
   }
@@ -2355,6 +2368,11 @@
   .etiq .pile {
     font: 700 24px / 1.1 var(--texte);
     color: #2d6f3a;
+    margin: 0 -10px;
+  }
+  /* Un bonus ne se coupe pas : la ligne casse entre deux. */
+  .etiq .pile span {
+    display: inline-block;
   }
   .nature {
     margin-top: auto;

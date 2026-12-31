@@ -656,7 +656,13 @@ export class DraftScreen {
       const name = span('nom draft-card__name');
       name.textContent = cardName(card);
       const stacks = span('pile draft-card__stacks');
-      stacks.textContent = stacksLabel(card, this.#source);
+      for (const [i, part] of stacksLabel(card, this.#source)
+        .split(/(?<=,) /)
+        .entries()) {
+        const bonus = document.createElement('span');
+        bonus.textContent = part;
+        stacks.append(i > 0 ? ' ' : '', bonus);
+      }
       const detail = span('des draft-card__detail');
       const { text, color } = cardDetail(card);
       detail.textContent = text;
