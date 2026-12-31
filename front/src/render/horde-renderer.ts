@@ -487,7 +487,10 @@ export class HordeRenderer {
     )) as AtlasManifest;
     // `Texture.from` est synchrone : elle ne telecharge rien. Il faut passer
     // par `Assets.load` pour recuperer l'atlas depuis son URL.
-    const atlas = await Assets.load<Texture>(`${this.assetsBase}/derived/${manifest.image}`);
+    // Le manifeste nomme le PNG, que lisent les versions deja deployees : le
+    // WebP sans perte est le meme atlas, pose a cote.
+    const image = manifest.image.replace(/\.png$/, '.webp');
+    const atlas = await Assets.load<Texture>(`${this.assetsBase}/derived/${image}`);
     this.adoptAtlas(manifest, atlas);
   }
 

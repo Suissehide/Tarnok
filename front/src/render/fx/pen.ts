@@ -17,9 +17,9 @@ import { type Ramp, SHEETS, type Sheet, tone } from './particles';
  * par px monde. Les fumees, les feux et les explosions viennent du pack.
  */
 
-/** Un sprite de la forge : `assets/fx/forge.png`. */
+/** Un sprite de la forge : `assets/fx/forge.webp`. */
 export type Sprite = keyof typeof forgeMeta;
-/** Une tache au sol : `assets/fx/sols.png`. */
+/** Une tache au sol : `assets/fx/sols.webp`. */
 export type Soil = keyof (typeof solsMeta)['sols'];
 
 /**
@@ -64,7 +64,7 @@ export interface Pen {
   pose(name: Sprite, frame: number, x: number, y: number, o?: PoseOptions): void;
   /** Une image d'une feuille de fumee ou de feu, par son centre. */
   fx(sheet: Sheet, ramp: Ramp, frame: number, x: number, y: number, o?: PoseOptions): void;
-  /** Un morceau de `armes.png`. */
+  /** Un morceau de `armes.webp`. */
   strip(strip: Strip, x: number, y: number, o?: PoseOptions): void;
   /** Une tache au sol, de rayon `r`. */
   soil(kind: Soil, x: number, y: number, r: number, o?: SoilOptions): void;
@@ -87,7 +87,7 @@ export interface Pen {
   oval(x: number, y: number, rx: number, ry: number, color: number, plane?: Plane): void;
   /** Une icone du jeu (le sceau d'une reaction, une arme), `size` px de cote. */
   icon(name: string, x: number, y: number, size: number, angle?: number): void;
-  /** Le rempart, son anneau et ses etendards : dessines a part (`rempart.png`). */
+  /** Le rempart, son anneau et ses etendards : dessines a part (`rempart.webp`). */
   rampart(
     part: 'anneau' | 'lueur' | 'use',
     frame: number,

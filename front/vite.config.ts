@@ -8,6 +8,7 @@ const TINYSWORDS_DIR = fileURLToPath(new URL('../assets/tinyswords', import.meta
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.json': 'application/json',
 };

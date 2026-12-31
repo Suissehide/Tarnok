@@ -6,7 +6,7 @@ import { ASSETS_BASE } from '../../ui/config';
  *
  * ⚠️ **Reteintes AU CHARGEMENT, jamais dans le depot** : une feuille reteinte
  * reste une image du pack, et le depot est public. Sans le pack, il manque les
- * fumees ; les formes dessinees (`armes.png`) restent.
+ * fumees ; les formes dessinees (`armes.webp`) restent.
  */
 
 /** `[fichier, cote d'une image, nombre d'images, palette source]`. Une palette vide : la feuille garde ses couleurs. */
