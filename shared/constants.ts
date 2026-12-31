@@ -523,9 +523,9 @@ export const PALIER_HP_SCALE = 1.25;
  * monstres la suivent, pietaille legere comprise, le boss et le porteur aussi.
  *
  * ⚠️ **Le niveau, pas le temps ni le palier** (etape 15, decision de Leo). Le
- * niveau suit deja le temps par l'experience, et la rampe de vagues
- * (`waveCountBounds`) l'utilise deja : une seule horloge pour la horde. Une
- * equipe qui ne monte plus est deja en train de perdre.
+ * niveau suit deja le temps par l'experience. Le NOMBRE d'ennemis, lui, suit le
+ * temps (`waveCountBounds`, `waveSlot`). Une equipe qui ne monte plus est deja
+ * en train de perdre.
  *
  * ⚠️ **Rien d'inne ne monte chez le joueur** : sa puissance vient des cartes
  * seules (Risk of Rain : l'accumulation fait la puissance), dont les cartes

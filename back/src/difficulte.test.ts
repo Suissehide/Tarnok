@@ -5,37 +5,42 @@ import { decodeSnapshot } from '@shared/protocol';
 import { describe, expect, it } from 'vitest';
 
 import { Room } from './room';
-import { RAMP_LEVELS } from './wave-director';
 
 const DT = 1 / TICK_HZ;
 
 /**
- * La difficulte suit le NIVEAU de l'equipe et son NOMBRE de joueurs, mesuree
- * au salon : `WaveDirector` est garde par `wave-director.test.ts`, ce fichier
- * garde le CABLAGE — `Room` lui passe-t-il vraiment son niveau et ses joueurs ?
+ * Les vagues suivent le TEMPS et le NOMBRE de joueurs, mesurees au salon :
+ * `WaveDirector` est garde par `wave-director.test.ts`, ce fichier garde le
+ * CABLAGE — `Room` lui passe-t-il vraiment ses joueurs ?
  */
-function premiereVague(joueurs: number, level: number): number {
+function effectif(joueurs: number, level: number, vagues: number): number {
   const room = new Room(7);
   for (let id = 1; id <= joueurs; id++) {
     room.join(id);
   }
   room.debugSetLevel(level);
-  for (let i = 0; i < 20 * TICK_HZ; i++) {
-    room.step(DT);
-    if (room.horde.count > 0) {
-      return room.horde.count;
+  let total = 0;
+  let vues = 0;
+  for (let i = 0; i < 60 * TICK_HZ && vues < vagues; i++) {
+    for (let id = 1; id <= joueurs; id++) {
+      room.debugSetHp(id, room.maxHpOf(id));
     }
+    room.step(DT);
+    const ordres = room.drainWaveOrders();
+    total += ordres.reduce((n, o) => n + o.count, 0);
+    vues += ordres.length > 0 ? 1 : 0;
   }
-  throw new Error('aucune vague en vingt secondes');
+  expect(vues).toBe(vagues);
+  return total;
 }
 
-describe('le salon passe son niveau et ses joueurs au directeur de vagues', () => {
-  it('a joueurs egaux, une equipe de plus haut niveau recoit une vague plus grande', () => {
-    expect(premiereVague(1, RAMP_LEVELS)).toBeGreaterThan(premiereVague(1, 1));
+describe('le salon passe ses joueurs au directeur de vagues', () => {
+  it('monter de niveau ne grossit pas la premiere vague', () => {
+    expect(effectif(1, 10, 1)).toBe(effectif(1, 2, 1));
   });
 
-  it('a niveau egal, quatre joueurs recoivent une vague plus grande qu un seul', () => {
-    expect(premiereVague(4, RAMP_LEVELS)).toBeGreaterThan(premiereVague(1, RAMP_LEVELS));
+  it('quatre joueurs recoivent plus d ennemis qu un seul', () => {
+    expect(effectif(4, 10, 5)).toBeGreaterThan(effectif(1, 10, 5));
   });
 });
 
