@@ -1,6 +1,7 @@
 import { chargeWindsUpAt } from '@shared/boss';
 import type { AccountStats } from '@shared/challenges';
 import { classOf } from '@shared/classes';
+import { maxShieldOf } from '@shared/loadout';
 import { type LobbyMessage, NO_WEAPON } from '@shared/protocol';
 import { bonusesOf } from '@shared/shop';
 import { weaponOf } from '@shared/weapons';
@@ -1031,7 +1032,13 @@ function join(code: string, rejoining = false, replaying = false): void {
     updateHud: (state: RenderState): void => {
       paintHud(
         hudElements,
-        hudInfo(state, client.level, client.hordeTick, client.isFrozen),
+        hudInfo(
+          state,
+          client.level,
+          client.hordeTick,
+          client.isFrozen,
+          state.localId === null ? 0 : maxShieldOf(client.loadoutOf(state.localId)),
+        ),
         client.lateDeaths,
         state.synergy,
         // La colonne des passifs lit le miroir d'inventaires du client.

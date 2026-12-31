@@ -911,6 +911,7 @@ export function applyReactions(
   reactions: Reactions,
   echoOf: (playerId: number) => number = () => 0,
   scale = 1,
+  fractureOf: (playerId: number) => number = () => 0,
 ): number[] {
   for (const t of triggers) {
     postZone(zones, t, tick, reactions);
@@ -1001,6 +1002,14 @@ export function applyReactions(
     } else {
       damageInRadius(horde, t.x, t.y, REACTION_RADIUS, REACTION_DAMAGE * echo, zones, tick, dead);
     }
+    // Fracture : l'ennemi qui reagit, et lui seul.
+    const fracture = fractureOf(t.by) * scale;
+    if (fracture > 0 && t.entityId !== undefined && !dead.has(t.entityId)) {
+      const slot = horde.slotOf(t.entityId);
+      if (slot >= 0) {
+        appliquerDegats(horde, slot, fracture, zones, tick, dead);
+      }
+    }
   }
   if (dead.size === 0) {
     return [];
@@ -1020,6 +1029,17 @@ export function applyReactions(
   }
   horde.kill(deadIds);
   return deadIds;
+}
+
+/** Assez pour tuer n'importe qui, armure comprise. */
+const COUP_DE_GRACE = Number.MAX_SAFE_INTEGER;
+
+/** Ce que les aspects d'arme changent a l'impact, selon l'ennemi — `Room` lit l'inventaire. */
+export interface Touche {
+  /** Ce que cet impact multiplie. Appele UNE fois par impact : il le compte. */
+  factor(by: number, weaponId: number, slot: number): number;
+  /** Cet ennemi, apres le coup, est-il assez bas pour etre acheve ? */
+  executes(by: number, weaponId: number, slot: number): boolean;
 }
 
 /**
@@ -1057,6 +1077,7 @@ export function resolveProjectileDamage(
   // Sans elle, ils se rabattent sur leur point d'emission.
   anchor?: Anchor,
   dealt?: Dealt,
+  touche?: Touche,
 ): number[] {
   // Un projectile ne laisse rien au sol : il MARQUE ce qu'il touche, et ce
   // sont les reactions qui posent les champs.
@@ -1133,7 +1154,12 @@ export function resolveProjectileDamage(
       // ⚠️ **Le critique MULTIPLIE, il ne remplace pas** : il se compose avec
       // l'amplification du neutre et celle des flaques. Son tirage date de
       // l'EMISSION (`Projectiles.critAt`) : le client a deja affiche le meme.
-      const coup = damage * ampNeutre * projectiles.critFactorAt(projectileSlot);
+      const weaponId = projectiles.weaponAt(projectileSlot);
+      const coup =
+        damage *
+        ampNeutre *
+        projectiles.critFactorAt(projectileSlot) *
+        (touche?.factor(by, weaponId, slot) ?? 1);
       const venom = { venins, part: projectiles.venomAt(projectileSlot) };
       const blastRadius = projectiles.blastRadiusAt(projectileSlot);
       if (blastRadius > 0) {
@@ -1169,6 +1195,9 @@ export function resolveProjectileDamage(
         const brut = deFace ? coup * (1 - SHIELD_BLOCK) : coup;
         credit(dealt, by, appliquerDegats(horde, slot, brut, zones, tick, dead));
         poison(horde, slot, coup, venom, dead);
+      }
+      if (!dead.has(entityId) && touche?.executes(by, weaponId, slot)) {
+        credit(dealt, by, appliquerDegats(horde, slot, COUP_DE_GRACE, zones, tick, dead));
       }
       if (dead.has(entityId)) {
         // ⚠️ **Un ennemi qui meurt (de cet impact ou d'une explosion du meme

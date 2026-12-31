@@ -41,6 +41,13 @@ export const PASSIVE_KINDS = [
   'thorns',
   // Serveur seul : la part des degats rendue en PV (`Room#stealLife`).
   'lifesteal',
+  // Serveur seul : la reserve de bouclier (`maxShieldOf`), le soin apres un coup
+  // (`Room#regenerateShield`), le soin par reaction (`Room.step`) et les degats
+  // de plus a l'ennemi qui reagit (`applyReactions`).
+  'shield',
+  'secondWind',
+  'transfusion',
+  'fracture',
   // Partage avec la boutique : le rayon de ramassage, porte par le snapshot.
   'pickupRadius',
   // Partage avec la boutique (`BonusKind`) et le combat (`p.armor`). Une
@@ -343,6 +350,42 @@ const PASSIVE_DEFS: readonly Omit<Passive, 'id'>[] = [
     label: 'Vol de vie',
     kind: 'lifesteal',
     magnitude: 0.03,
+  },
+  // ---- Mecaniques reprises de Risk of Rain 2 (demande de Leo, 28/12/2026) ---
+  // Aucune ne monte les degats des armes : ceux-la vont dans `Weapon.perks`.
+  {
+    // Points de bouclier par carte : un coup de contact (`CONTACT_DAMAGE`). Se
+    // recharge comme celui de Transcendance (`SHIELD_CALM_TICKS`), a laquelle
+    // il s'ajoute.
+    name: 'egide',
+    label: 'Égide',
+    kind: 'shield',
+    magnitude: 8,
+  },
+  {
+    // PV rendus par carte quand `SECOND_WIND_TICKS` passent apres un coup sans
+    // en reprendre un autre.
+    name: 'second-souffle',
+    label: 'Second souffle',
+    kind: 'secondWind',
+    magnitude: 4,
+  },
+  {
+    // PV rendus par carte a chaque reaction que le porteur declenche.
+    name: 'transfusion',
+    label: 'Transfusion',
+    kind: 'transfusion',
+    magnitude: 1,
+  },
+  {
+    // Degats en plus, par carte, a l'ennemi qui reagit et a lui seul ; ils
+    // suivent les PV des monstres (`levelHpScale`). Deux fois `REACTION_DAMAGE` :
+    // Echo touche toute la zone, celle-ci vise les robustes.
+    name: 'fracture',
+    label: 'Fracture',
+    kind: 'fracture',
+    magnitude: 120,
+    tier: 'epique',
   },
 ];
 

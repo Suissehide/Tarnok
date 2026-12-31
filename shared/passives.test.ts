@@ -12,8 +12,8 @@ describe('PASSIVES', () => {
   // ⚠️ **Chaque palier a son propre pool au tirage** : le compte par
   // palier n'est pas de la cosmetique, un palier vide ferait redescendre tous
   // ses emplacements.
-  it('compte dix passifs ordinaires, et repartit les cartes de palier par tier', () => {
-    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(10);
+  it('compte treize passifs ordinaires, et repartit les cartes de palier par tier', () => {
+    expect(PASSIVES.filter((p) => !p.tier)).toHaveLength(13);
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',
@@ -21,6 +21,7 @@ describe('PASSIVES', () => {
       'pestilence',
       'rebond',
       'represailles',
+      'fracture',
     ]);
     expect(PASSIVES.filter((p) => p.tier === 'legendaire').map((p) => p.name)).toEqual([
       'transcendance',
@@ -60,7 +61,7 @@ describe('etape 13 : le catalogue des paliers', () => {
     expect(PASSIVE_KINDS).not.toContain('harvest');
   });
 
-  it('six epiques, cinq legendaires', () => {
+  it('sept epiques, cinq legendaires', () => {
     expect(PASSIVES.filter((p) => p.tier === 'epique').map((p) => p.name)).toEqual([
       'echo',
       'colosse',
@@ -68,6 +69,7 @@ describe('etape 13 : le catalogue des paliers', () => {
       'pestilence',
       'rebond',
       'represailles',
+      'fracture',
     ]);
     expect(PASSIVES.filter((p) => p.tier === 'legendaire').map((p) => p.name)).toEqual([
       'transcendance',

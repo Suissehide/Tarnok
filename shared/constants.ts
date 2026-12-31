@@ -781,6 +781,9 @@ export const SHIELD_CALM_TICKS = 90;
 /** Points rendus par seconde une fois le calme atteint. Molette de playtest. */
 export const SHIELD_REGEN_PER_SEC = 20;
 
+/** Ticks sans nouveau coup avant que Second souffle soigne (2 s). Molette de playtest. */
+export const SECOND_WIND_TICKS = 2 * TICK_HZ;
+
 /**
  * Le plafond de PV que Transcendance impose, a la place de `PLAYER_MAX_HP`
  * plus les cartes et les achats.

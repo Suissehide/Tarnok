@@ -109,6 +109,7 @@ import {
   zoneElement,
 } from '@shared/protocol';
 import { BONUS_ZERO, type BonusKind } from '@shared/shop';
+import { Touches } from '@shared/touche';
 import { FORMATION } from '@shared/waves';
 import {
   anchorOf,
@@ -1363,6 +1364,8 @@ export class GameClient {
   #hitCount = 0;
   /** Ennemis touches par un projectile a venin -> tick ou l'effet visuel s'eteint. Cosmetique. */
   readonly #poisoned = new Map<number, number>();
+  /** Les coups portes a chaque ennemi, pour le chiffre des aspects qui en dependent. */
+  readonly #touches = new Touches();
 
   /**
    * Des bulles vertes sur les ennemis empoisonnes, une toutes les
@@ -1402,6 +1405,22 @@ export class GameClient {
     if (venom) {
       this.#poisoned.set(this.horde.entityIdAt(slot), tick + POISON_VISUAL_TICKS);
     }
+  }
+
+  /** Ce que les aspects de l'arme ajoutent a cet impact, compte comme `Room#touche`. */
+  #touchFactor(projectileSlot: number, slot: number, tick: number): number {
+    const by = this.projectiles.ownerAt(projectileSlot);
+    const from = this.#anchor(by);
+    if (!from) {
+      return 1;
+    }
+    const distance = Math.hypot(
+      (this.horde.x[slot] ?? 0) - from.x,
+      (this.horde.y[slot] ?? 0) - from.y,
+    );
+    const weaponId = this.projectiles.weaponAt(projectileSlot);
+    const id = this.horde.entityIdAt(slot);
+    return this.#touches.factor(this.loadoutOf(by), weaponId, by, id, tick, distance);
   }
 
   /** `#poisonLocally` pour tout ce qu'un souffle ou une pulsation couvre. */
@@ -3538,7 +3557,9 @@ export class GameClient {
         this.damageNumbers.spawn(
           this.horde.x[slot] ?? 0,
           this.horde.y[slot] ?? 0,
-          this.projectiles.damageAt(projectileSlot) * this.projectiles.critFactorAt(projectileSlot),
+          this.projectiles.damageAt(projectileSlot) *
+            this.projectiles.critFactorAt(projectileSlot) *
+            this.#touchFactor(projectileSlot, slot, tick),
           critique,
           element,
           nowMs,
@@ -4328,6 +4349,7 @@ export class GameClient {
           // `resolveProjectileDamage` au salon (voir `back/src/combat.ts`).
           this.#spawnOrbs(batch.ids, t);
           this.horde.kill(batch.ids);
+          this.#touches.forget(batch.ids);
           this.#forgetChargeOf(batch.ids);
           // ⚠️ Reecrire le creneau de la mort lui-meme : un rejeu suivant qui
           // le restaurerait y retrouverait sinon les victimes vivantes.
@@ -4342,6 +4364,7 @@ export class GameClient {
       this.#spawnOrbs(batch.ids, batch.tick);
       this.#lateDeaths += batch.ids.length;
       this.horde.kill(batch.ids);
+      this.#touches.forget(batch.ids);
       this.#forgetChargeOf(batch.ids);
     }
     // Tri stable : a tick egal, l'ordre d'arrivee, celui du salon. Les pas
