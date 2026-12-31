@@ -285,6 +285,8 @@ const ATTACK_KINDS: ReadonlySet<PassiveKind> = new Set<PassiveKind>([
   'critDamage',
   'salvo',
   'zone',
+  // Se joue en frappant ; et il laisse la page Survie tenir en huit fiches.
+  'lifesteal',
 ]);
 
 export interface BonusPage {
