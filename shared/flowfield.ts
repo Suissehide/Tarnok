@@ -68,7 +68,10 @@ export class FlowField {
   readonly dirX: Float32Array;
   readonly dirY: Float32Array;
   readonly blocked: Uint8Array;
-  /** Les cotes fermes de chaque cellule (`WALL`, `shared/worldmap.ts`). Tout a 0 : aucun relief. */
+  /**
+   * Les cotes fermes de chaque cellule (`WALL`, `shared/worldmap.ts`). Tout a 0 :
+   * aucun relief. ⚠️ S'ecrit par `setWalls` seulement, qui numerote les acces.
+   */
   readonly walls: Uint8Array;
 
   #revision = 0;
@@ -101,6 +104,8 @@ export class FlowField {
   readonly #detour: Route;
   /** L'acces de chaque cote est (`2 * i`) et sud (`2 * i + 1`), de 1 a n, ou 0. */
   readonly #accessOf: Int32Array;
+  /** Nombre d'acces de la carte. */
+  #accesses = 0;
   /** Le peage de chaque acces, par numero. Vide ou `[0]` : aucun acces. */
   #tolls: number[] = [];
   /** Cellules dont le plus court chemin passe par chacune. */
@@ -133,6 +138,18 @@ export class FlowField {
 
   block(cx: number, cy: number): void {
     this.blocked[cy * this.cols + cx] = 1;
+  }
+
+  /**
+   * Pose le relief, ou l'efface. Les acces se numerotent ici, une fois par carte
+   * et non a chaque `update` : le relief ne bouge pas en cours de partie.
+   */
+  setWalls(walls?: Uint8Array): void {
+    this.walls.fill(0);
+    if (walls) {
+      this.walls.set(walls);
+    }
+    this.#accesses = this.#numberAccesses();
   }
 
   /**
@@ -371,7 +388,7 @@ export class FlowField {
       return;
     }
 
-    this.#tolls = new Array<number>(this.#numberAccesses() + 1).fill(0);
+    this.#tolls = new Array<number>(this.#accesses + 1).fill(0);
     const reached = this.#trace(this, start);
     if (this.#tolls.length > 1) {
       this.#setTolls(reached);
