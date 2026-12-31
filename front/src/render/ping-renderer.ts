@@ -1,7 +1,7 @@
 import { PING_INTENTS, PING_LIFE_TICKS } from '@shared/ping';
 import { type Container, Graphics } from 'pixi.js';
 
-import type { ActivePing, EventView } from '../net/client';
+import type { ActivePing } from '../net/client';
 import { drawChest } from './behavior-renderer';
 import { COIN_TINT } from './orb-renderer';
 
@@ -150,7 +150,6 @@ export class PingRenderer {
     w: number,
     h: number,
     porteur: { x: number; y: number } | null = null,
-    event: EventView | null = null,
   ): void {
     const g = this.#world;
     const s = this.#screen;
@@ -194,19 +193,6 @@ export class PingRenderer {
       if (a) {
         drawArrow(s, a, 1.2, COIN_TINT, 1);
         drawChest(s, a.x - Math.cos(a.angle) * 46, a.y - Math.sin(a.angle) * 46, 1);
-      }
-    }
-    // Etape 14 et 16 : chaque cible d'evenement hors champ — sceau, forge,
-    // chariot, totem, relique ou autel, proie, porteur de lanterne
-    // (`eventTargets`, calculees par le client) —, une fleche or au bord, sur
-    // le modele exact du porteur. Dans le champ, rien : le sol suffit.
-    if (event) {
-      for (const c of event.targets) {
-        const sp = toScreen(c.x, c.y);
-        const a = edgeArrow(w, h, sp.x, sp.y, MARGIN);
-        if (a) {
-          drawArrow(s, a, 1.2, COIN_TINT, 1);
-        }
       }
     }
   }

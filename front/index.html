@@ -364,8 +364,8 @@
               <div id="hud-freeze" class="annonce ol hidden">Niveau supérieur — pause…</div>
               <div id="hud-fantome" class="annonce ol hidden"></div>
               <div id="hud-porteur" class="annonce ol hidden">Un porteur de coffre est apparu !</div>
-              <div id="hud-evenement" class="annonce ol hidden"></div>
-              <div id="hud-evenement-etat" class="ol hidden" style="font-size: 22px; font-weight: 700; white-space: nowrap"></div>
+              <!-- L'evenement : l'annonce, puis la consigne en direct, puis le resultat (`ui/event-panel.ts`). -->
+              <div id="hud-event" class="evt hidden" aria-live="polite"></div>
             </div>
 
             <div class="col absolute" style="right: 216px; top: 0; gap: 2px; align-items: flex-end">

@@ -49,7 +49,7 @@ interface Site {
 
 /** Le pied est au nord du point : le joueur se tient devant la porte. */
 const SITES: Readonly<Record<number, Site>> = {
-  [EVENT_KIND.SCEAUX]: { parts: [['guet', 0, -20]], width: 64 },
+  [EVENT_KIND.SCEAUX]: { parts: [['guet', 0, -70]], width: 64 },
   [EVENT_KIND.FORGE]: { parts: [['caserne', 0, -24]], width: 96 },
   [EVENT_KIND.CONVOI]: {
     parts: [

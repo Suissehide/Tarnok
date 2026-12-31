@@ -188,11 +188,6 @@ export interface EventShape {
   hp?: number;
 }
 
-/** Le brun du chariot, sous le contour `CHEST_BROWN`. */
-const CART_BROWN = 0x7a4e2a;
-/** L'orange de la forge. */
-const FORGE_ORANGE = 0xff8a3d;
-
 /**
  * Les formes d'un evenement dans le cadre `view` (et sa marge). PURE : c'est
  * elle que les tests lisent. Le convoi montre le CHARIOT (interpole) et son
@@ -292,49 +287,6 @@ export function eventShapes(
   return out;
 }
 
-/** L'anneau de progression autour d'une zone : un arc or, depuis midi, dans le sens horaire. */
-function progressRing(g: Graphics, s: EventShape): void {
-  const p = s.progress ?? 0;
-  if (p <= 0) {
-    return;
-  }
-  const r = s.radius + 10;
-  const debut = -Math.PI / 2;
-  // `moveTo` d'abord : sans lui, Pixi relierait l'arc a la forme precedente.
-  g.moveTo(s.x + Math.cos(debut) * r, s.y + Math.sin(debut) * r);
-  g.arc(s.x, s.y, r, debut, debut + Math.PI * 2 * p).stroke({ color: COIN_TINT, width: 6 });
-}
-
-/** Un cercle pointille or a 25 % : l'escorte du chariot, la defense du totem. */
-function dashedCircle(g: Graphics, x: number, y: number, r: number): void {
-  for (let k = 0; k < 24; k += 2) {
-    const a0 = (k * Math.PI * 2) / 24;
-    const a1 = ((k + 1) * Math.PI * 2) / 24;
-    g.moveTo(x + Math.cos(a0) * r, y + Math.sin(a0) * r);
-    g.arc(x, y, r, a0, a1).stroke({ color: COIN_TINT, width: 2, alpha: 0.25 });
-  }
-}
-
-/** Une barre de PV de 48 x 5 px centree sur `x`, haut a `top` : verte, or, rouge. */
-function hpBar(g: Graphics, x: number, top: number, fraction: number): void {
-  const hp = Math.min(1, Math.max(0, fraction));
-  g.rect(x - 24, top, 48, 5).fill(0x1a0f0a);
-  g.rect(x - 24, top, 48 * hp, 5).fill(hp > 0.5 ? 0x5bd16a : hp > 0.25 ? COIN_TINT : 0xff3b2f);
-}
-
-/** Le chariot : l'escorte en pointille, les roues, la caisse, un coffre dessus, sa barre de PV. */
-function drawCart(g: Graphics, s: EventShape): void {
-  const { x, y } = s;
-  dashedCircle(g, x, y, s.radius);
-  g.circle(x - 14, y + 15, 8).fill(CHEST_BROWN);
-  g.circle(x + 14, y + 15, 8).fill(CHEST_BROWN);
-  g.rect(x - 24, y - 15, 48, 30)
-    .fill(CART_BROWN)
-    .stroke({ color: CHEST_BROWN, width: 2 });
-  drawChest(g, x, y - 36, 1);
-  hpBar(g, x, y - 60, s.hp ?? 1);
-}
-
 /**
  * Les planches du pack que ces effets jouent, par nom d'archetype pour les
  * tirs. `frame` : le cote d'une image ; `spin` : le projectile tourne en vol
@@ -431,8 +383,6 @@ export class BehaviorRenderer {
     shots: readonly EnemyShot[],
     view: Rectangle,
     nowMs: number,
-    event: EventView | null = null,
-    players: readonly { id: number; x: number; y: number; hp: number }[] = [],
     fuses: ReadonlyMap<number, number> = NO_FUSE,
     tick = 0,
   ): void {
@@ -528,39 +478,6 @@ export class BehaviorRenderer {
             alpha: 0.45 * (1 - t / 0.25),
           });
         }
-      }
-    }
-    // Etape 14 : l'evenement au sol, en Graphics procedural — aucun fichier
-    // d'image. L'or du porteur : « dore » veut dire « recompense » partout.
-    for (const s of eventShapes(event, players, view)) {
-      if (s.kind === 'sceau') {
-        g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: s.occupied ? 0.35 : 0.12 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: s.occupied ? 5 : 3 });
-        progressRing(g, s);
-      } else if (s.kind === 'forge') {
-        g.circle(s.x, s.y, s.radius).fill({ color: FORGE_ORANGE, alpha: 0.2 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
-        progressRing(g, s);
-      } else if (s.kind === 'chariot') {
-        drawCart(g, s);
-      } else if (s.kind === 'totem') {
-        dashedCircle(g, s.x, s.y, s.radius);
-        progressRing(g, s);
-        // La tour elle-meme : `EventBuildings`. Ses PV au-dessus de ses creneaux.
-        hpBar(g, s.x, s.y - 94, s.hp ?? 1);
-      } else if (s.kind === 'autel') {
-        g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: 0.12 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
-        progressRing(g, s);
-      } else if (s.kind === 'relique') {
-        g.circle(s.x, s.y, s.radius * 1.8).fill({ color: COIN_TINT, alpha: 0.3 });
-        g.poly([s.x, s.y - s.radius, s.x + s.radius, s.y, s.x, s.y + s.radius, s.x - s.radius, s.y])
-          .fill(COIN_TINT)
-          .stroke({ color: CHEST_BROWN, width: 2 });
-      } else {
-        // L'arrivee, devant le hameau : ou mener le chariot.
-        g.circle(s.x, s.y, s.radius).fill({ color: COIN_TINT, alpha: 0.12 });
-        g.circle(s.x, s.y, s.radius).stroke({ color: COIN_TINT, width: 3 });
       }
     }
     for (let k = this.#used; k < this.#pool.length; k++) {

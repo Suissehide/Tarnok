@@ -24,6 +24,7 @@ import type {
   RenderState,
   ShotFlash,
 } from '../net/client';
+import { type EventBrief, eventBrief } from '../ui/event-guide';
 import type { EffectsFrame } from './fx/effects-renderer';
 
 /**
@@ -159,8 +160,6 @@ export interface FrameStage {
     blasts: readonly BlastFlash[],
     shots: readonly EnemyShot[],
     timeMs: number,
-    event: EventView | null,
-    players: readonly { id: number; x: number; y: number; hp: number }[],
     fuses?: ReadonlyMap<number, number>,
     tick?: number,
   ): void;
@@ -226,6 +225,7 @@ export interface FrameStage {
     timeMs: number,
     porteur: { x: number; y: number } | null,
     event: EventView | null,
+    brief: EventBrief | null,
   ): void;
 }
 
@@ -292,6 +292,10 @@ export function composeFrame(
   dt: number,
 ): RenderState {
   const state = client.update(now, dt);
+  // L'evenement et sa consigne, UNE fois par image : le sol, le repere de bord
+  // et la piste disent la meme chose. Les joueurs sont ceux qu'on DESSINE.
+  const event = client.event ?? null;
+  const brief = event ? eventBrief(event, state.players, state.localId) : null;
   stage.drawEffects(
     {
       zones: client.zones,
@@ -321,20 +325,19 @@ export function composeFrame(
       },
       portalOpen: client.portalOpen ?? false,
       chestOpen: (client.isFrozen ?? false) && (client.draftIsChest ?? false),
+      event,
+      brief,
     },
     now,
   );
   // Juste au-dessus des zones et SOUS tout le reste : c'est un aplat au sol, et
   // le boss doit passer par-dessus le couloir qu'il traverse.
   stage.drawBossCharge(client.bossCharge, client.hordeTick);
-  // Etape 14 : l'evenement au sol, avec les joueurs DESSINES (occupation des sceaux).
   stage.drawBehaviors(
     client.horde,
     client.blastFlashes,
     client.shots.shots,
     now,
-    client.event ?? null,
-    state.players,
     client.fuses?.left,
     client.hordeTick,
   );
@@ -353,7 +356,7 @@ export function composeFrame(
   stage.drawBossBar(client.horde, client.boss);
   // Le noir (etape 16) : apres la barre du boss (la menace disparait sous
   // lui), avant les chiffres.
-  stage.drawDarkness(client.event ?? null, state.players, now);
+  stage.drawDarkness(event, state.players, now);
   // Au-dessus de tout ce qui precede : un chiffre est une LECTURE, et rien ne
   // doit la masquer — voir l'ordre des calques dans `Stage`.
   stage.drawDamageNumbers(client.damageNumbers, now);
@@ -375,7 +378,8 @@ export function composeFrame(
     client.pingClock,
     now,
     client.porteur ?? null,
-    client.event ?? null,
+    event,
+    brief,
   );
   // ⚠️ **APRES `draw`, qui recentre la camera sur le joueur** : la secousse est
   // un decalage par-dessus le cadrage, pas un cadrage concurrent.

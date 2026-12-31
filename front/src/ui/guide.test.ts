@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { CLASSES } from '@shared/classes';
-import { PASSIVES } from '@shared/passives';
+import { PASSIVES, passiveOf } from '@shared/passives';
 import { WEAPONS, weaponOf } from '@shared/weapons';
 import { describe, expect, it } from 'vitest';
 
@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 // logique d'affichage.
 import indexHtml from '../../index.html?raw';
 import { COMBO_IDS } from './combos';
-import { GUIDE_FIRST_TAB, weaponTraits, wireGuide } from './guide';
+import { BONUS_PER_PAGE, bonusPages, GUIDE_FIRST_TAB, weaponTraits, wireGuide } from './guide';
 
 function ecran(): HTMLElement {
   document.body.innerHTML = indexHtml;
@@ -101,5 +101,50 @@ describe('le Guide', () => {
     const grenade = WEAPONS.find((w) => w.kind === 'tir' && w.blastRadius > 0);
     expect(grenade).toBeDefined();
     expect(weaponTraits(weaponOf(grenade?.id ?? 0)).join(' ')).toContain('Explose');
+  });
+});
+
+describe('les pages de bonus', () => {
+  it('chaque bonus est sur UNE page, et aucune page ne deborde', () => {
+    const pages = bonusPages();
+    const ids = pages.flatMap((p) => p.passives.map((x) => x.id));
+    expect([...ids].sort((a, b) => a - b)).toEqual(PASSIVES.map((p) => p.id));
+    for (const p of pages) {
+      expect(p.passives.length).toBeLessThanOrEqual(BONUS_PER_PAGE);
+    }
+  });
+
+  it('un theme trop long se coupe en pages numerotees', () => {
+    const copies = Array.from({ length: BONUS_PER_PAGE + 1 }, (_, id) => ({ ...passiveOf(0), id }));
+    expect(bonusPages(copies).map((p) => [p.title, p.passives.length])).toEqual([
+      ['Survie et ramassage 1', BONUS_PER_PAGE],
+      ['Survie et ramassage 2', 1],
+    ]);
+  });
+
+  it('une legendaire dit toujours son cout, par un malus ou par sa regle', () => {
+    for (const p of PASSIVES.filter((x) => x.tier === 'legendaire')) {
+      expect(p.malus ?? p.rule).toBeTruthy();
+    }
+  });
+
+  it('les fleches tournent les pages, seulement quand l onglet est ouvert', () => {
+    const root = ecran();
+    const titre = (): string =>
+      root.querySelector('.guide-page:not(.hidden) h2')?.textContent ?? '';
+    const touche = (key: string): boolean =>
+      document.dispatchEvent(new KeyboardEvent('keydown', { key }));
+    root.classList.remove('hidden');
+    touche('ArrowRight');
+    expect(titre()).toBe('Attaque');
+    root.querySelector<HTMLElement>('[data-tab="passifs"]')?.click();
+    touche('ArrowRight');
+    expect(titre()).toBe('Survie et ramassage');
+    root.querySelector<HTMLElement>('[aria-label="Page précédente"]')?.click();
+    touche('ArrowLeft');
+    expect(titre()).toBe('Légendaires');
+    expect(root.querySelector('.guide-pages [aria-pressed="true"]')?.textContent).toBe(
+      'Légendaires',
+    );
   });
 });

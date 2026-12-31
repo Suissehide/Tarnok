@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { ActivePing, EventView } from '../net/client';
 import { eventTargets } from '../net/client';
+import { eventBrief } from '../ui/event-guide';
+import { EventMarker } from './event-marker';
 import { COIN_TINT } from './orb-renderer';
 import { allyArrowScale, edgeArrow, livePings, PingRenderer } from './ping-renderer';
 
@@ -122,17 +124,13 @@ describe('etape 11 : la fleche du porteur', () => {
   });
 });
 
-/** Les remplissages OR du calque ECRAN par un `draw` sans ping, sans allie ni porteur. */
-function flechesOr(event: EventView | null): number {
-  const r = new PingRenderer(() => 0xffffff);
-  const ecran = new Container();
-  r.attachScreen(ecran);
-  r.draw([], [], (x, y) => ({ x, y }), 800, 600, null, event);
-  const g = ecran.children[0] as Graphics;
-  return g.context.instructions.filter(
-    (i) =>
-      i.action === 'fill' && (i.data as { style: { color: number } }).style.color === COIN_TINT,
-  ).length;
+/** Combien de reperes d'evenement au bord d'un ecran de 800 x 600, joueur 1 au centre. */
+function flechesOr(event: EventView | null, localId = 1): number {
+  const marker = new EventMarker();
+  const me = { id: 1, x: 400, y: 300, hp: 10 };
+  const brief = event ? eventBrief(event, [me, { id: 2, x: 5000, y: 300, hp: 10 }], localId) : null;
+  marker.draw(brief, event?.targets ?? [], (x, y) => ({ x, y }), 800, 600, 0);
+  return marker.pins;
 }
 
 /** Une vue d'evenement neutre, a completer par genre. */
@@ -238,6 +236,6 @@ describe('etape 16 : les fleches des quatre evenements', () => {
     ];
     const v = { ...base, kind: EVENT_KIND.NOIR, points: [], carrierId: 2 };
     expect(flechesOr({ ...v, targets: eventTargets(v, new Horde(4), joueurs, 1) })).toBe(1);
-    expect(flechesOr({ ...v, targets: eventTargets(v, new Horde(4), joueurs, 2) })).toBe(0);
+    expect(flechesOr({ ...v, targets: eventTargets(v, new Horde(4), joueurs, 2) }, 2)).toBe(0);
   });
 });
