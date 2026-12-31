@@ -31,7 +31,7 @@ export const WATER_COLOR = 0x47aba9;
 const CHUNK = 16;
 /** Marge autour de l'ecran, en px : la hauteur d'un arbre. */
 const CULL_PX = 192;
-/** Images par seconde des arbres, de l'ecume et des moutons. */
+/** Images par seconde des arbres et de l'ecume. */
 export const FPS = 9;
 
 /** Opacite d'un arbre qui couvre un joueur ou un monstre. */
@@ -52,11 +52,12 @@ const COVER_FRONT = 24;
 export function covers(
   tree: { x: number; y: number; height: number },
   bodies: readonly number[],
+  halfWidth = COVER_HALF_WIDTH,
 ): boolean {
   for (let i = 0; i < bodies.length; i += 2) {
     const dx = (bodies[i] ?? 0) - tree.x;
     const dy = (bodies[i + 1] ?? 0) - tree.y;
-    if (Math.abs(dx) < COVER_HALF_WIDTH && dy < COVER_FRONT && dy > -tree.height) {
+    if (Math.abs(dx) < halfWidth && dy < COVER_FRONT && dy > -tree.height) {
       return true;
     }
   }
@@ -196,7 +197,7 @@ function dropRim(img: ImageData): void {
 }
 
 /** Coupe une bande horizontale d'animation en images de `w x h`. */
-function frames(sheet: Texture, w: number, h: number): Texture[] {
+export function frames(sheet: Texture, w: number, h: number): Texture[] {
   return Array.from(
     { length: Math.max(1, Math.floor(sheet.width / w)) },
     (_, i) => new Texture({ source: sheet.source, frame: new Rectangle(i * w, 0, w, h) }),
@@ -229,11 +230,14 @@ export interface Terrain {
   /**
    * Montre les morceaux a l'ecran, cache les autres, avance leurs animations,
    * et estompe les arbres qui couvrent un des `bodies` (x et y alternes).
+   * `shadeAt` assombrit les objets hauts pendant le noir : ils se dessinent
+   * au-dessus du voile, avec les joueurs, et brilleraient en pleine nuit.
    */
   update(
     view: { x: number; y: number; width: number; height: number },
     timeMs: number,
     bodies: readonly number[],
+    shadeAt: (x: number, y: number) => number,
   ): void;
 }
 
@@ -373,7 +377,7 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
   return {
     ground,
     tall,
-    update(view, timeMs, bodies) {
+    update(view, timeMs, bodies, shadeAt) {
       const ease = 1 - Math.exp(-Math.max(0, timeMs - lastMs) / COVER_FADE_MS);
       lastMs = timeMs;
       const frame = Math.floor((timeMs / 1000) * FPS);
@@ -398,6 +402,10 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
           }
         }
         if (visible) {
+          for (const s of c.tall) {
+            // Au pied : l'arbre est eclaire quand son tronc est dans la lumiere.
+            s.tint = 0x010101 * Math.round(255 * (1 - shadeAt(s.x, s.y)));
+          }
           for (const t of c.trees) {
             t.sprite.alpha += ((covers(t, bodies) ? COVER_ALPHA : 1) - t.sprite.alpha) * ease;
           }

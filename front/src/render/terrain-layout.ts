@@ -330,9 +330,6 @@ export function layoutOf(world: WorldMap): Layout {
           add('s2', x + 64, y + 4);
           break;
         default:
-          for (let i = 0; i < 4; i++) {
-            add('mouton', x + 36 + i * 62, y - 20 - 70 * hash01(i, p.x, seed), 0.42);
-          }
           add('b2', x + 20, y);
       }
     }
@@ -353,7 +350,8 @@ export function layoutOf(world: WorldMap): Layout {
           const kinds = TREES[level(x, y)] ?? TREES[0];
           const jx = (hash01(x, y, seed + 8) - 0.5) * 34;
           const jy = hash01(y, x, seed + 9) * 16;
-          add(kinds?.[Math.floor(r * 4)] ?? 't1', X + jx, Y - jy);
+          const taille = TREE_SCALE_MIN + hash01(x, y, seed + 10) * TREE_SCALE_SPAN;
+          add(kinds?.[Math.floor(r * 4)] ?? 't1', X + jx, Y - jy, taille);
           if (r > 0.6) {
             add(pick(BUSHES, r * 39), X + 24 + jx, Y + 5 - jy);
           } else if (r < 0.2) {
@@ -398,6 +396,10 @@ export function layoutOf(world: WorldMap): Layout {
     }
   }
 }
+
+/** Des arbres un peu plus petits ou plus grands que la demi-echelle des unites. */
+const TREE_SCALE_MIN = 0.42;
+const TREE_SCALE_SPAN = 0.17;
 
 /** Les essences par etage : sapins en bas, arbres d'or en haut. */
 const TREES: readonly (readonly PropName[])[] = [

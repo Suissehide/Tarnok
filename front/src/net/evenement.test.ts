@@ -149,11 +149,11 @@ describe('etape 14 : le client tient l evenement', () => {
       targets: [{ x: 4200, y: 3000 }],
     });
     expect(client.eventCount).toBe(1);
-    expect(client.eventBanner).toBe("La forge s'allume !");
+    expect(client.eventResult).toBeNull();
     horloge += EVENT_BANNER_MS - 1;
-    expect(client.eventBanner).toBe("La forge s'allume !");
+    expect(client.eventResult).toBeNull();
     horloge += 1;
-    expect(client.eventBanner).toBeNull();
+    expect(client.eventResult).toBeNull();
   });
 
   it('EVENT_STATE : la progression, et le chariot INTERPOLE sur 200 ms depuis sa position affichee', () => {
@@ -207,13 +207,13 @@ describe('etape 14 : le client tient l evenement', () => {
     socket.emit(ev(CONVOI));
     socket.emit(ev({ type: MSG.EVENT_END, outcome: EVENT_OUTCOME.DETRUIT }));
     expect(client.event).toBeNull();
-    expect(client.eventBanner).toBe('Le convoi est détruit…');
+    expect(client.eventResult?.text).toBe('Le chariot est détruit');
     socket.emit(ev(FORGE));
     socket.emit(ev({ type: MSG.EVENT_END, outcome: EVENT_OUTCOME.EXPIRE }));
-    expect(client.eventBanner).toBe("L'événement s'éteint…");
+    expect(client.eventResult?.text).toBe('Temps écoulé, événement perdu');
     socket.emit(ev(FORGE));
     socket.emit(ev(REUSSI));
-    expect(client.eventBanner).toBe('Réussi — étalage de règles !');
+    expect(client.eventResult?.text).toBe('Événement réussi');
   });
 
   it('RUN_OVER : le client oublie l evenement', () => {
@@ -606,17 +606,10 @@ describe('etape 16 : eventTargets — vers quoi pointent les fleches', () => {
 });
 
 describe('etape 16 : les bandeaux des quatre evenements', () => {
-  it('au depart, un bandeau par genre ; eventCount compte (le son « evenement » en depend)', () => {
-    const textes: Record<number, string> = {
-      [EVENT_KIND.SIEGE]: 'Un totem appelle ses défenseurs !',
-      [EVENT_KIND.RELIQUE]: 'Une relique attend son porteur !',
-      [EVENT_KIND.CHASSE]: 'Des proies rôdent !',
-      [EVENT_KIND.NOIR]: 'La nuit tombe !',
-    };
-    for (const [kind, texte] of Object.entries(textes)) {
+  it('eventCount compte chaque depart (le son « evenement » en depend)', () => {
+    for (const kind of [EVENT_KIND.SIEGE, EVENT_KIND.RELIQUE, EVENT_KIND.CHASSE, EVENT_KIND.NOIR]) {
       const { client, socket } = connecte();
-      socket.emit(ev({ ...FORGE, kind: Number(kind) }));
-      expect(client.eventBanner).toBe(texte);
+      socket.emit(ev({ ...FORGE, kind }));
       expect(client.eventCount).toBe(1);
     }
   });
@@ -626,17 +619,17 @@ describe('etape 16 : les bandeaux des quatre evenements', () => {
       const { client, socket } = connecte();
       socket.emit(ev({ ...FORGE, kind }));
       socket.emit(ev({ type: MSG.EVENT_END, outcome }));
-      return client.eventBanner;
+      return client.eventResult?.text ?? null;
     };
-    expect(fin(EVENT_KIND.SIEGE, EVENT_OUTCOME.DETRUIT)).toBe('Le totem est tombé…');
-    expect(fin(EVENT_KIND.NOIR, EVENT_OUTCOME.DETRUIT)).toBe("La lanterne s'éteint…");
-    expect(fin(EVENT_KIND.CONVOI, EVENT_OUTCOME.DETRUIT)).toBe('Le convoi est détruit…');
-    expect(fin(EVENT_KIND.RELIQUE, EVENT_OUTCOME.EXPIRE)).toBe("L'événement s'éteint…");
-    expect(fin(EVENT_KIND.CHASSE, EVENT_OUTCOME.REUSSI)).toBe('Réussi — étalage de règles !');
+    expect(fin(EVENT_KIND.SIEGE, EVENT_OUTCOME.DETRUIT)).toBe('La tour est détruite');
+    expect(fin(EVENT_KIND.NOIR, EVENT_OUTCOME.DETRUIT)).toBe('Le porteur de la lanterne est mort');
+    expect(fin(EVENT_KIND.CONVOI, EVENT_OUTCOME.DETRUIT)).toBe('Le chariot est détruit');
+    expect(fin(EVENT_KIND.RELIQUE, EVENT_OUTCOME.EXPIRE)).toBe('Temps écoulé, événement perdu');
+    expect(fin(EVENT_KIND.CHASSE, EVENT_OUTCOME.REUSSI)).toBe('Événement réussi');
   });
 
   it('sans miroir (arrive en cours d evenement), le texte de l issue seule', () => {
-    expect(eventEndBanner(null, EVENT_OUTCOME.DETRUIT)).toBe('Le convoi est détruit…');
-    expect(eventEndBanner(null, EVENT_OUTCOME.EXPIRE)).toBe("L'événement s'éteint…");
+    expect(eventEndBanner(null, EVENT_OUTCOME.DETRUIT)).toBe('Le chariot est détruit');
+    expect(eventEndBanner(null, EVENT_OUTCOME.EXPIRE)).toBe('Temps écoulé, événement perdu');
   });
 });

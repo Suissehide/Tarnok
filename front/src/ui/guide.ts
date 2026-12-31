@@ -18,8 +18,8 @@ import { CARD } from '@shared/cards';
 import { CLASSES } from '@shared/classes';
 import { TICK_HZ, WEAPON_SLOTS } from '@shared/constants';
 import { ELEMENT, ELEMENTS, elementOf } from '@shared/elements';
-import { PASSIVES, type PassiveTier } from '@shared/passives';
-import { RARITY_MULTIPLIERS } from '@shared/rarity';
+import { PASSIVES, type Passive, type PassiveKind } from '@shared/passives';
+import { multiplierOf, RARITY, RARITY_MULTIPLIERS } from '@shared/rarity';
 import { WEAPONS, type Weapon, type WeaponKind } from '@shared/weapons';
 
 import { COMBO_IDS, NEUTRE_HELP, reactionHelp } from './combos';
@@ -274,49 +274,141 @@ function weaponSheet(weapon: Weapon): HTMLElement {
   return sheet;
 }
 
-/**
- * Le palier dans la méta : les deux paliers hauts changent une regle plutot
- * que d'empiler un nombre, et le légendaire se paie en plus (une regle qui
- * coute, ou un malus chiffre).
- */
-const META_PAR_PALIER: Readonly<Record<PassiveTier, string>> = {
-  epique: 'Épique',
-  legendaire: 'Légendaire',
-};
+/** Ce qu'une page de bonus tient au plus : deux rangees de quatre fiches. */
+export const BONUS_PER_PAGE = 8;
 
-/** Les bonus : ceux qui s'empilent en haut, ceux qui changent une regle en dessous. */
-export function renderGuidePassives(root: HTMLElement): void {
-  const sheet = (passive: (typeof PASSIVES)[number]): HTMLElement => {
-    const cout = malusLabel(passive);
-    const img = iconImg('bonus-gold', passive.tier ? 72 : 56);
-    img.src = passiveIcon(passive);
-    const row = entry(
-      img,
-      passive.label,
-      [],
-      [passiveEffect(passive), cout].filter((l): l is string => l !== null),
-      passive.tier ? 'fente row guide-regle' : 'guide-bonus',
-    );
-    if (passive.tier) {
-      const palier = el('span', 'rarete', META_PAR_PALIER[passive.tier]);
-      palier.dataset.tier = passive.tier;
-      row.lastElementChild?.append(palier);
-    }
-    row.dataset.passiveId = String(passive.id);
-    return row;
-  };
-  const empiles = el('div', 'guide-grille guide-grille--7');
-  empiles.append(...PASSIVES.filter((p) => !p.tier).map(sheet));
-  const regles = el('div', 'guide-grille guide-grille--4');
-  for (const tier of ['epique', 'legendaire'] as const) {
-    regles.append(...PASSIVES.filter((p) => p.tier === tier).map(sheet));
+/** Ce qui rend les armes plus fortes ; le reste protege, deplace ou ramasse. */
+const ATTACK_KINDS: ReadonlySet<PassiveKind> = new Set<PassiveKind>([
+  'fireRate',
+  'damage',
+  'critChance',
+  'critDamage',
+  'salvo',
+  'zone',
+  // Se joue en frappant ; et il laisse la page Survie tenir en huit fiches.
+  'lifesteal',
+]);
+
+export interface BonusPage {
+  title: string;
+  note: string;
+  passives: readonly Passive[];
+}
+
+/**
+ * Les pages de l'onglet Bonus : deux themes pour ceux qui s'empilent, puis un
+ * palier par page.
+ *
+ * ⚠️ **Un theme trop long se coupe tout seul** (`BONUS_PER_PAGE`) : le catalogue
+ * grandit, et une rangee de trop sortait du parchemin.
+ */
+export function bonusPages(passives: readonly Passive[] = PASSIVES): BonusPage[] {
+  const empile = `Vous pouvez en prendre autant que vous voulez. Une carte rare compte ×${multiplierOf(RARITY.RARE)}.`;
+  const themes: BonusPage[] = [
+    {
+      title: 'Attaque',
+      note: empile,
+      passives: passives.filter((p) => !p.tier && ATTACK_KINDS.has(p.kind)),
+    },
+    {
+      title: 'Survie et ramassage',
+      note: empile,
+      passives: passives.filter((p) => !p.tier && !ATTACK_KINDS.has(p.kind)),
+    },
+    {
+      title: 'Épiques',
+      note: 'Ils changent une règle. Un événement réussi propose des cartes épiques ou légendaires.',
+      passives: passives.filter((p) => p.tier === 'epique'),
+    },
+    {
+      title: 'Légendaires',
+      note: 'Les plus forts, mais chacun a un coût.',
+      passives: passives.filter((p) => p.tier === 'legendaire'),
+    },
+  ];
+  return themes.flatMap((t) => {
+    const n = Math.ceil(t.passives.length / BONUS_PER_PAGE);
+    return Array.from({ length: n }, (_, k) => ({
+      ...t,
+      title: n > 1 ? `${t.title} ${k + 1}` : t.title,
+      passives: t.passives.slice(k * BONUS_PER_PAGE, (k + 1) * BONUS_PER_PAGE),
+    }));
+  });
+}
+
+function bonusSheet(passive: Passive): HTMLElement {
+  const img = iconImg('bonus-gold', passive.tier ? 72 : 56);
+  img.src = passiveIcon(passive);
+  const row = entry(img, passive.label, [], [passiveEffect(passive)], 'fente guide-bonus');
+  const cout = malusLabel(passive);
+  if (cout) {
+    row.lastElementChild?.append(el('span', 'guide-bonus__cout', cout));
   }
-  root.replaceChildren(
-    el('h2', 'titre guide-titre', 'Ils s’empilent, sans plafond'),
-    empiles,
-    el('h2', 'titre guide-titre', 'Ils changent une règle'),
-    regles,
-  );
+  row.dataset.passiveId = String(passive.id);
+  if (passive.tier) {
+    row.dataset.tier = passive.tier;
+  }
+  return row;
+}
+
+/**
+ * Les bonus, page par page. Toutes les pages sont dans le HTML ; une seule se
+ * montre. On tourne aux fleches de l'ecran, a celles du clavier, ou par le nom.
+ */
+export function renderGuidePassives(root: HTMLElement): void {
+  const pages = bonusPages();
+  const feuilles = pages.map((p, k) => {
+    const page = el('div', 'guide-page');
+    page.dataset.page = String(k);
+    const grille = el('div', 'guide-page__grille');
+    grille.style.setProperty('--col', p.passives.length > 6 ? '4' : '3');
+    grille.append(...p.passives.map(bonusSheet));
+    page.append(
+      el('h2', 'titre guide-titre', p.title),
+      el('p', 'guide-page__note', p.note),
+      grille,
+    );
+    return page;
+  });
+
+  let ici = 0;
+  const bouton = (className: string, label: string, onClick: () => void): HTMLButtonElement => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = className;
+    b.append(el('span', '', label));
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const noms = pages.map((p, k) => bouton('btn', p.title, () => show(k)));
+  const avant = bouton('btn guide-pages__fleche', '◀', () => show(ici - 1));
+  avant.setAttribute('aria-label', 'Page précédente');
+  const apres = bouton('btn guide-pages__fleche', '▶', () => show(ici + 1));
+  apres.setAttribute('aria-label', 'Page suivante');
+  const barre = el('nav', 'guide-pages');
+  barre.setAttribute('aria-label', 'Pages des bonus');
+  barre.append(avant, ...noms, apres);
+
+  /** La derniere page ramene a la premiere, et inversement. */
+  function show(k: number): void {
+    ici = (k + pages.length) % pages.length;
+    for (const [n, f] of feuilles.entries()) {
+      f.classList.toggle('hidden', n !== ici);
+    }
+    for (const [n, b] of noms.entries()) {
+      b.setAttribute('aria-pressed', `${n === ici}`);
+    }
+  }
+  document.addEventListener('keydown', (e) => {
+    const pas = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (pas === 0 || root.closest('.hidden')) {
+      return;
+    }
+    e.preventDefault();
+    show(ici + pas);
+  });
+  root.replaceChildren(...feuilles, barre);
+  show(0);
 }
 
 /**

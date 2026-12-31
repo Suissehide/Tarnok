@@ -23,11 +23,15 @@ import type {
   RunOverSummary,
 } from '../net/client';
 import { ASSETS_BASE } from '../ui/config';
+import type { EventBrief } from '../ui/event-guide';
 import { BehaviorRenderer } from './behavior-renderer';
 import { BossBarRenderer } from './boss-bar-renderer';
 import { ChargeRenderer } from './charge-renderer';
 import { DamageNumberRenderer } from './damage-renderer';
 import { DarknessRenderer } from './darkness-renderer';
+import { EventBuildings } from './event-buildings';
+import { EventMarker } from './event-marker';
+import { EventPath, marksAlong, type PathMark } from './event-path';
 import { type EffectsFrame, EffectsRenderer } from './fx/effects-renderer';
 import { HordeRenderer } from './horde-renderer';
 import { MarkRingRenderer } from './mark-renderer';
@@ -47,6 +51,10 @@ import { buildTerrain, type Terrain } from './terrain-renderer';
  * ordre d'affichage, camera commune, et le rectangle de vue qui sert de
  * culling a la horde (`viewRect`).
  */
+
+/** L'ecart entre deux chevrons de la piste, en px, et leur vitesse en px par ms. */
+const TRAIL_STEP = 52;
+const TRAIL_FLOW = 0.045;
 
 /** Un anneau colore par joueur : avec quatre cameras, il faut savoir qui est qui. */
 /** Une couleur par joueur, celle de son unite du pack (`UNIT_COLORS`) : jaune, bleu, rouge, violet. */
@@ -95,12 +103,17 @@ export class Stage {
   readonly #effects = new EffectsRenderer();
   readonly #charge = new ChargeRenderer();
   readonly #behaviors = new BehaviorRenderer(ASSETS_BASE);
+  /** Les batiments des evenements, tries avec les joueurs. */
+  readonly #buildings = new EventBuildings(this.#depth, ASSETS_BASE);
+  #lastEvent: EventView | null = null;
   readonly #marks = new MarkRingRenderer();
   readonly #orbs = new OrbRenderer();
   readonly #projectiles = new ProjectileRenderer();
   readonly #bossBar = new BossBarRenderer();
   readonly #darkness = new DarknessRenderer();
   readonly #damageNumbers = new DamageNumberRenderer();
+  readonly #eventMarker = new EventMarker();
+  readonly #eventPath = new EventPath();
   readonly #pings = new PingRenderer(
     (id) => PLAYER_COLORS[(id - 1) % PLAYER_COLORS.length] ?? 0xffffff,
   );
@@ -112,9 +125,8 @@ export class Stage {
   };
   /** La carte en tuiles, une fois construite : `draw` lui dit ce qui est a l'ecran. */
   #terrain: Terrain | null = null;
-  /** Ce que `#bodiesIn` lit : la horde et le noir de cette image, dessines avant `draw`. */
+  /** Ce que `#bodiesIn` lit : la horde de cette image, dessinee avant `draw`. */
   #lastHorde: Horde | null = null;
-  #noir = false;
   readonly #bodies: number[] = [];
   /** Garde `drawObstacles` idempotent : la carte est statique, une seule construction suffit. */
   #obstaclesDrawn = false;
@@ -164,7 +176,8 @@ export class Stage {
     this.#bossBar,
     // Etape 16 : le noir. APRES la barre du boss (la menace disparait sous
     // lui), AVANT les pings et les chiffres ; les joueurs et les arbres
-    // (`#depth`) et les fleches de bord (ecran) restent au-dessus.
+    // (`#depth`) et les fleches de bord (ecran) restent au-dessus. Les arbres,
+    // eux, s'assombrissent par leur teinte (`shadeAt`).
     this.#darkness,
     // Les pings : une lecture, comme la barre du boss ; juste sous
     // les chiffres de degats, qui restent tout en haut.
@@ -232,6 +245,7 @@ export class Stage {
     // hors de `#shaken` (la secousse ne les fait pas trembler). Ajoutees
     // APRES le monde, elles passent au-dessus de lui.
     this.#pings.attachScreen(this.#app.stage);
+    this.#eventMarker.attachScreen(this.#app.stage);
     this.#world.addChild(this.#grid);
 
     // Les calques du monde : apres la grille, avant les carres des joueurs
@@ -326,13 +340,17 @@ export class Stage {
     );
 
     this.#centerOn(state);
-    this.#terrain?.update(this.viewRect(), performance.now(), this.#bodiesIn(state.players));
+    const bodies = this.#bodiesIn(state.players);
+    this.#terrain?.update(this.viewRect(), performance.now(), bodies, (x, y) =>
+      this.#darkness.shadeAt(x, y),
+    );
+    this.#buildings.update(this.#lastEvent, bodies, performance.now());
   }
 
   /**
    * Les corps a l'ecran, x et y alternes, pour estomper les arbres au-dessus.
-   * Pendant le noir, les joueurs seuls : un arbre qui s'efface trahirait la
-   * horde que le voile cache.
+   * Pendant le noir, seuls les monstres en pleine lumiere comptent : un arbre
+   * qui s'efface trahirait la horde que le voile cache.
    */
   #bodiesIn(players: RenderState['players']): readonly number[] {
     const out = this.#bodies;
@@ -340,13 +358,19 @@ export class Stage {
     for (const p of players) {
       out.push(p.x, p.y);
     }
-    const horde = this.#noir ? null : this.#lastHorde;
+    const horde = this.#lastHorde;
     const v = this.viewRect();
     for (let i = 0; horde && i < horde.count; i++) {
       const x = horde.x[i] ?? 0;
       const y = horde.y[i] ?? 0;
       // La marge : un monstre hors de l'ecran peut toucher un arbre qui y entre.
-      if (x > v.x - 64 && x < v.x + v.width + 64 && y > v.y - 64 && y < v.y + v.height + 192) {
+      if (
+        x > v.x - 64 &&
+        x < v.x + v.width + 64 &&
+        y > v.y - 64 &&
+        y < v.y + v.height + 192 &&
+        this.#darkness.shadeAt(x, y) === 0
+      ) {
         out.push(x, y);
       }
     }
@@ -407,6 +431,8 @@ export class Stage {
       return Promise.resolve();
     }
     this.#obstaclesDrawn = true;
+    this.#buildings.world = map.world;
+    this.#buildings.load();
     // La carte en tuiles (`terrain-renderer.ts`) sous TOUS les calques, index
     // 0. Si une planche manque, l'ancien dessin reprend : index 1, juste
     // au-dessus de la grille, en dessous des orbes/horde/projectiles/flashs et
@@ -442,11 +468,45 @@ export class Stage {
     this.#horde.draw(horde, this.viewRect(), timeMs, heldEntityId);
   }
 
+  /** La place prise par la mini-carte depuis le bas de l'ecran : le repere d'evenement l'evite. */
+  setMinimapSize(px: number): void {
+    this.#eventMarker.mapSize = px;
+  }
+
   /**
    * Les zones au sol, les reactions, les verbes et les moments — un seul
    * appel, parce qu'ils partagent un crayon. Voir `EffectsRenderer`.
    */
-  drawEffects(frame: EffectsFrame, nowMs: number): void {
+  /** La carte praticable, pour la piste des evenements. */
+  setPaths(map: ObstacleMap): void {
+    this.#eventPath.setMap(map.mask, map.world.walls);
+  }
+
+  /**
+   * Les chevrons au sol : du joueur vers son but ; et, quand on escorte le
+   * chariot, du chariot vers l'arrivee — on voit par ou il va passer.
+   */
+  #trailOf(frame: EffectsFrame, nowMs: number): PathMark[] {
+    const { event, brief } = frame;
+    if (!event || !brief) {
+      return [];
+    }
+    const me = frame.players.find((p) => p.id === frame.localId && p.hp > 0);
+    const escort = event.kind === EVENT_KIND.CONVOI && !brief.goal ? event.cart : null;
+    const from = escort ?? me;
+    const to = escort ? event.points[1] : brief.goal;
+    if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) < 150) {
+      return [];
+    }
+    const { points, length } = this.#eventPath.toward(from, to, nowMs);
+    // Comptes depuis le BUT, les chevrons restent poses au sol quand on marche.
+    const flow = (length + nowMs * TRAIL_FLOW) % TRAIL_STEP;
+    return marksAlong(points, flow, TRAIL_STEP);
+  }
+
+  drawEffects(input: EffectsFrame, nowMs: number): void {
+    this.#lastEvent = input.event ?? null;
+    const frame = input.event ? { ...input, trail: this.#trailOf(input, nowMs) } : input;
     this.#effects.draw(frame, this.viewRect(), nowMs, this.comfort.flashes ? 1 : 0.15);
   }
 
@@ -465,13 +525,11 @@ export class Stage {
     blasts: readonly BlastFlash[],
     shots: readonly EnemyShot[],
     timeMs: number,
-    event: EventView | null = null,
-    players: readonly { id: number; x: number; y: number; hp: number }[] = [],
     fuses?: ReadonlyMap<number, number>,
     tick = 0,
   ): void {
     const view = this.viewRect();
-    this.#behaviors.draw(horde, blasts, shots, view, timeMs, event, players, fuses, tick);
+    this.#behaviors.draw(horde, blasts, shots, view, timeMs, fuses, tick);
   }
 
   /** `tick` decide quelles marques sont encore vivantes, `timeMs` les anime — voir `MarkRingRenderer.draw`. */
@@ -543,7 +601,6 @@ export class Stage {
     players: readonly { id: number; x: number; y: number; hp: number }[],
     nowMs: number,
   ): void {
-    this.#noir = event?.kind === EVENT_KIND.NOIR;
     this.#darkness.draw(event, players, this.viewRect(), nowMs);
   }
 
@@ -563,9 +620,10 @@ export class Stage {
     players: readonly { id: number; x: number; y: number }[],
     localId: number | null,
     tick: number,
-    _timeMs: number,
+    timeMs: number,
     porteur: { x: number; y: number } | null = null,
     event: EventView | null = null,
+    brief: EventBrief | null = null,
   ): void {
     const me = players.find((p) => p.id === localId);
     const allies = me
@@ -580,7 +638,14 @@ export class Stage {
       this.#app.screen.width,
       this.#app.screen.height,
       porteur,
-      event,
+    );
+    this.#eventMarker.draw(
+      brief,
+      event?.targets ?? [],
+      (x, y) => this.worldToScreen(x, y),
+      this.#app.screen.width,
+      this.#app.screen.height,
+      timeMs,
     );
   }
 

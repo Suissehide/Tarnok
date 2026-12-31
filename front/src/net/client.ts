@@ -298,7 +298,7 @@ export const BLAST_FLASH_MS = 450;
 export const PORTEUR_BANNER_MS = 4000;
 
 /**
- * Duree du bandeau d'un evenement (etape 14, §7.1), depart ou fin, en
+ * Duree du resultat d'un evenement (etape 14, §7.1), en
  * horloge murale depuis la RECEPTION du message.
  */
 export const EVENT_BANNER_MS = 4000;
@@ -309,29 +309,18 @@ export const EVENT_BANNER_MS = 4000;
  */
 const CART_LERP_MS = (1000 * EVENT_STATE_PERIOD_TICKS) / TICK_HZ;
 
-/** Le bandeau du depart, par genre (`EVENT_KIND`). */
-const EVENT_START_BANNERS: readonly string[] = [
-  "Les sceaux s'éveillent !",
-  "La forge s'allume !",
-  'Un convoi attend son escorte !',
-  'Un totem appelle ses défenseurs !',
-  'Une relique attend son porteur !',
-  'Des proies rôdent !',
-  'La nuit tombe !',
-];
-
 /** Le bandeau de la fin, par issue (`EVENT_OUTCOME`) — le repli sans genre connu. */
 const EVENT_END_BANNERS: readonly string[] = [
-  'Réussi — étalage de règles !',
-  "L'événement s'éteint…",
-  'Le convoi est détruit…',
+  'Événement réussi',
+  'Temps écoulé, événement perdu',
+  'Le chariot est détruit',
 ];
 
 /** « Detruit » se dit selon ce qui l'a ete (etape 16, §9.1). */
 const EVENT_DESTROYED_BANNERS: Readonly<Record<number, string>> = {
-  [EVENT_KIND.CONVOI]: 'Le convoi est détruit…',
-  [EVENT_KIND.SIEGE]: 'Le totem est tombé…',
-  [EVENT_KIND.NOIR]: "La lanterne s'éteint…",
+  [EVENT_KIND.CONVOI]: 'Le chariot est détruit',
+  [EVENT_KIND.SIEGE]: 'La tour est détruite',
+  [EVENT_KIND.NOIR]: 'Le porteur de la lanterne est mort',
 };
 
 /**
@@ -1591,8 +1580,8 @@ export class GameClient {
   #endedRelic: CarrierClock | null = null;
   /** `EVENT_START` recus depuis la connexion : l'audio en deduit quand sonner. */
   #eventCount = 0;
-  /** Le dernier bandeau d'evenement, depart ou fin. */
-  #eventBanner: { text: string; atMs: number } | null = null;
+  /** Le dernier resultat d'evenement. Son depart, lui, se lit sur `event`. */
+  #eventResult: { text: string; success: boolean; atMs: number } | null = null;
   /**
    * Etalages d'evenement dus : un par `EVENT_END` reussi, consommes au
    * `LEVEL_UP` suivant APRES les coffres — la meme priorite fixe que le salon.
@@ -2396,10 +2385,12 @@ export class GameClient {
     return this.#eventCount;
   }
 
-  /** Le texte du bandeau d'evenement pendant `EVENT_BANNER_MS`, sinon `null`. */
-  get eventBanner(): string | null {
-    const b = this.#eventBanner;
-    return b !== null && performance.now() - b.atMs < EVENT_BANNER_MS ? b.text : null;
+  /** Comment l'evenement s'est termine, pendant `EVENT_BANNER_MS`, sinon `null`. */
+  get eventResult(): { text: string; success: boolean } | null {
+    const b = this.#eventResult;
+    return b !== null && performance.now() - b.atMs < EVENT_BANNER_MS
+      ? { text: b.text, success: b.success }
+      : null;
   }
 
   /** Les joueurs a terre, et leur tombe. */
@@ -2578,7 +2569,7 @@ export class GameClient {
         clock: new CarrierClock(),
       };
       this.#eventCount++;
-      this.#eventBanner = { text: EVENT_START_BANNERS[msg.kind] ?? '', atMs: now };
+      this.#eventResult = null;
       return;
     }
     if (msg.type === MSG.EVENT_STATE) {
@@ -2614,7 +2605,11 @@ export class GameClient {
     if (msg.outcome === EVENT_OUTCOME.REUSSI) {
       this.#eventDraftsOwed++;
     }
-    this.#eventBanner = { text: eventEndBanner(kind, msg.outcome), atMs: now };
+    this.#eventResult = {
+      text: eventEndBanner(kind, msg.outcome),
+      success: msg.outcome === EVENT_OUTCOME.REUSSI,
+      atMs: now,
+    };
   }
 
   /** Le chariot a l'instant `now`, entre ses deux derniers etats connus. */
