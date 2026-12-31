@@ -25,18 +25,19 @@ import { describe, expect, it } from 'vitest';
 import {
   APPROACH_MIN_DISTANCE,
   BOSS_GAP_WAVES,
+  CALM_WAVES,
   EVENT_FIRST_WAVE,
   EVENT_MIN_GAP_WAVES,
   EVENT_WAVE_IN_PALIER,
   FORMATION_OF,
+  PEAK_WAVES,
   PORTEUR_MIN_GAP_WAVES,
   PORTEUR_SPAWN_DISTANCE,
   PORTEUR_WAVE_IN_PALIER,
   playerShare,
-  RAMP_LEVELS,
-  WAVE_CYCLE,
   WaveDirector,
   waveCountBounds,
+  waveSlot,
 } from './wave-director';
 
 describe('WaveDirector', () => {
@@ -559,6 +560,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const d = new WaveDirector(seed);
       let creneau = 0;
+      let premier = true;
       let niveau = 1;
       for (let tick = 0; tick < 10 * MINUTE; tick++) {
         const groupe = d.dueWave(tick, QUATRE, QUATRE, niveau);
@@ -567,14 +569,19 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
         }
         if (d.bossWaveId === groupe[0]?.waveId) {
           creneau = 0;
+          premier = false;
           d.bossDefeated();
           continue;
         }
         ordinaires++;
-        const slot = WAVE_CYCLE[creneau % WAVE_CYCLE.length];
+        // L'ecart en cours ne se lit pas de dehors : on prend le plus petit et le
+        // plus grand creneau possibles.
+        const tailles = BOSS_GAP_WAVES.map((g) => waveSlot(creneau, g, d.waveNumber, premier).size);
+        const petit = Math.min(...tailles);
+        const grand = Math.max(...tailles);
         creneau++;
-        const { min, max } = waveCountBounds(niveau, 1, d.waveNumber);
-        const echelle = waveCountScale(d.palier) * (slot?.size ?? 1);
+        const { min, max } = waveCountBounds(d.waveNumber);
+        const echelle = waveCountScale(d.palier);
         // L'effectif de la vague ENTIERE, chaque ordre ramene a son role
         // (la nuee deborde, le colosse vient presque seul).
         const poids = groupe.reduce(
@@ -583,11 +590,11 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
         );
         // Tolerance d'arrondi : un compte d'au moins 1, arrondi, par ordre.
         const marge = groupe.length * 8;
-        expect(poids).toBeGreaterThanOrEqual(min * echelle - marge);
-        expect(poids).toBeLessThanOrEqual(max * echelle + marge);
+        expect(poids).toBeGreaterThanOrEqual(min * echelle * petit - marge);
+        expect(poids).toBeLessThanOrEqual(max * echelle * grand + marge);
         // ⚠️ **La moitie qui compte** : des vagues qui DEPASSENT la borne brute
         // (hors creneau), ce qu'aucune vague du palier 0 ne peut faire.
-        if (d.palier > 0 && poids > max * (slot?.size ?? 1) + marge) {
+        if (d.palier > 0 && poids > max * grand + marge) {
           debordements++;
         }
         niveau = 1 + Math.floor(ordinaires / 3);
@@ -598,7 +605,69 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
     expect(debordements).toBeGreaterThan(0);
   });
 
-  it('suit un cycle : nuee, troupe, pic, repit, puis le boss — et melange les roles', () => {
+  /** L'effectif d'une vague entiere, chaque ordre ramene a son role. */
+  const taille = (g: WaveOrder[]): number =>
+    g.reduce((n, o) => n + o.count / archetypeOf(o.archetype).countFactor, 0);
+
+  it('boss, pic, relache, montee : la pression culmine, retombe, puis remonte', () => {
+    // Moyenne de quarante graines, au rang de chaque vague apres le premier boss.
+    const parRang: number[][] = [];
+    for (let seed = 1; seed <= 40; seed++) {
+      const d = new WaveDirector(seed);
+      let rang = -1;
+      let boss = 0;
+      for (let tick = 0; tick < 6 * MINUTE; tick++) {
+        const g = d.dueWave(tick, QUATRE, QUATRE, 8);
+        if (g.length === 0) {
+          continue;
+        }
+        if (d.bossWaveId === g[0]?.waveId) {
+          boss++;
+          rang = 0;
+          continue;
+        }
+        // Le deuxieme boss : la rampe du debut ne pese presque plus.
+        if (boss === 2) {
+          parRang[rang] = [...(parRang[rang] ?? []), taille(g)];
+        }
+        rang++;
+      }
+    }
+    const moyen = (de: number, a: number): number => {
+      const v = parRang.slice(de, a).flat();
+      return v.reduce((x, y) => x + y, 0) / v.length;
+    };
+    const pic = moyen(0, PEAK_WAVES);
+    const relache = moyen(PEAK_WAVES, PEAK_WAVES + CALM_WAVES);
+    const debut = moyen(PEAK_WAVES + CALM_WAVES, PEAK_WAVES + CALM_WAVES + 2);
+    const fin = moyen(Math.min(...BOSS_GAP_WAVES) - 2, Math.min(...BOSS_GAP_WAVES));
+    expect(pic).toBeGreaterThan(5 * relache);
+    expect(debut).toBeGreaterThan(relache);
+    expect(fin).toBeGreaterThan(debut);
+    expect(pic).toBeGreaterThan(fin);
+  });
+
+  it('chaque ecart de boss laisse une vraie montee, qui finit au meme sommet', () => {
+    for (const gap of BOSS_GAP_WAVES) {
+      const montee = Array.from({ length: gap }, (_, i) => waveSlot(i, gap, 50, false)).filter(
+        (s) => s.phase === 'montee',
+      );
+      expect(montee).toHaveLength(gap - PEAK_WAVES - CALM_WAVES);
+      montee.slice(1).forEach((s, i) => {
+        expect(s.size).toBeGreaterThan(montee[i]?.size ?? 0);
+      });
+      expect(montee.at(-1)?.size).toBeCloseTo(waveSlot(11, 12, 50, false).size);
+    }
+  });
+
+  it('les pics grandissent avec le temps de jeu, jusqu a un plafond', () => {
+    const pic = (vague: number): number => waveSlot(0, 16, vague, false).size;
+    expect(pic(50)).toBeGreaterThan(pic(10));
+    expect(pic(90)).toBeGreaterThan(pic(50));
+    expect(pic(10_000)).toBe(pic(5_000));
+  });
+
+  it('melange les roles, et fait naitre une vague entiere au meme tick', () => {
     const d = new WaveDirector(9);
     const groupes: WaveOrder[][] = [];
     for (let tick = 0; tick < 4 * MINUTE; tick++) {
@@ -610,16 +679,10 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
       }
     }
     const role = (o: WaveOrder | undefined): string => archetypeOf(o?.archetype ?? 0).role;
-    // Les quatre creneaux, dans l'ordre, puis (deux cycles) le boss seul.
     expect(role(groupes[0]?.[0])).toBe('nuee');
     expect(role(groupes[1]?.[0])).toBe('troupe');
-    expect(role(groupes[3]?.[0])).toBe('troupe');
     expect(groupes[WAVES_PER_PALIER]).toHaveLength(1);
     expect(BOSS_ARCHETYPES).toContain(groupes[WAVES_PER_PALIER]?.[0]?.archetype);
-    // Le repit est plus petit que la vague qui le precede.
-    const taille = (g: WaveOrder[] | undefined): number =>
-      (g ?? []).reduce((n, o) => n + o.count / archetypeOf(o.archetype).countFactor, 0);
-    expect(taille(groupes[3])).toBeLessThan(taille(groupes[2]));
     // Les vagues ordinaires MELANGENT : une escorte d'un autre role.
     const melangees = groupes.filter((g) => g.length === 2 && role(g[0]) !== role(g[1]));
     expect(melangees.length).toBeGreaterThan(3);
@@ -632,7 +695,7 @@ describe('le palier structure la run (etape 6a, tache 2)', () => {
   });
 });
 
-describe('la difficulte suit le niveau et le nombre de joueurs', () => {
+describe('la difficulte suit le temps et le nombre de joueurs', () => {
   /** La taille du premier ordre ordinaire d'un directeur neuf, a `players` joueurs et `level`. */
   function premiereVague(players: number, level: number): number {
     const d = new WaveDirector(42);
@@ -646,13 +709,24 @@ describe('la difficulte suit le niveau et le nombre de joueurs', () => {
     throw new Error('aucune vague');
   }
 
+  /** L'effectif cumule des `n` premieres vagues, au niveau 10. */
+  function vagueA(players: number, n: number): number {
+    const d = new WaveDirector(42);
+    const xs = Array.from({ length: players }, (_, i) => 3000 + 100 * i);
+    let total = 0;
+    for (let tick = 1; d.waveNumber < n; tick++) {
+      total += d.dueWave(tick, xs, xs, 10).reduce((t, o) => t + o.count, 0);
+    }
+    return total;
+  }
+
   it('la part monte de 40 % seul a 100 % a quatre, jamais au-dela', () => {
     expect([1, 2, 3, 4].map(playerShare)).toEqual([0.4, 0.6, 0.8, 1]);
     expect(playerShare(0)).toBe(0.4);
   });
 
   it('en haut de la rampe, la meme graine fait une vague plus petite seul qu a quatre', () => {
-    expect(premiereVague(1, RAMP_LEVELS)).toBeLessThan(premiereVague(4, RAMP_LEVELS));
+    expect(vagueA(1, 30)).toBeLessThan(vagueA(4, 30));
   });
 
   it('la premiere vague, reglee au banc pour le joueur seul, ne depend pas du nombre de joueurs', () => {
@@ -660,9 +734,8 @@ describe('la difficulte suit le niveau et le nombre de joueurs', () => {
     expect(waveCountBounds(1, playerShare(1))).toEqual(waveCountBounds(1));
   });
 
-  it('a la meme vague, un niveau plus haut fait une vague plus grande', () => {
-    expect(premiereVague(4, RAMP_LEVELS)).toBeGreaterThan(premiereVague(4, 1));
-    expect(waveCountBounds(RAMP_LEVELS)).toEqual(waveCountBounds(RAMP_LEVELS + 50));
+  it('monter de niveau ne grossit pas les vagues', () => {
+    expect(premiereVague(4, 30)).toBe(premiereVague(4, 2));
   });
 });
 
@@ -734,7 +807,7 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
     expect(PORTEUR_MIN_GAP_WAVES).toBe(50);
     const g = groupes(5, 120, true);
     const numeros = g.flatMap((gr, i) => (gr.some(estPorteur) ? [i + 1] : []));
-    expect(numeros).toEqual([2, 62, 113]);
+    expect(numeros).toEqual([2, 58, 109]);
   });
 
   it('pas de second porteur tant que porteurGone n est pas venu', () => {
@@ -747,7 +820,7 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
    * ORDINAIRES — tick, graine, archetype, effectif ; ni `waveId`, ni la formation
    * et l'ancre, reglees depuis par monstre — est celle d'un directeur sans porteur, avec exactement ce decor.
    * Un porteur qui consommerait un seul `rng()` la ferait mentir. Relevee a
-   * nouveau, `#avecPorteur` coupe, quand les boss ont change d'ecart.
+   * nouveau, `#avecPorteur` coupe, quand le cycle de tension est arrive.
    */
   it('les ordres ordinaires sont bit-identiques a ceux d avant l etape', () => {
     const d = new WaveDirector(5);
@@ -768,8 +841,8 @@ describe('etape 11 : le directeur demande le porteur de coffre', () => {
     }
     // Non-vacuite : des porteurs sont bien sortis pendant la mesure.
     expect(porteurs).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(167);
-    expect(fnv1a(JSON.stringify(rows))).toBe(1_771_759_888);
+    expect(rows).toHaveLength(171);
+    expect(fnv1a(JSON.stringify(rows))).toBe(2_838_797_897);
   });
 
   it('pres d un coin, l ancre peut sortir de la carte, mais le porteur nait dedans', () => {
@@ -862,7 +935,7 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
    * vagues.
    */
   it('une 3e vague de palier : jamais avant la 20e, jamais a moins de 40 vagues', () => {
-    expect(marques(5, 120).map((m) => m.numero)).toEqual([25, 76]);
+    expect(marques(5, 120).map((m) => m.numero)).toEqual([25, 80]);
   });
 
   it('la graine se DERIVE de l ordre principal, par un autre masque que le porteur', () => {
@@ -936,7 +1009,7 @@ describe('etape 14 : le directeur marque les evenements, sans tirage de plus', (
     }
     // Non-vacuite : des evenements sont bien sortis pendant la mesure.
     expect(evenements).toBeGreaterThanOrEqual(2);
-    expect(rows).toHaveLength(169);
-    expect(fnv1a(JSON.stringify(rows))).toBe(2_740_479_235);
+    expect(rows).toHaveLength(173);
+    expect(fnv1a(JSON.stringify(rows))).toBe(3_569_732_512);
   });
 });
