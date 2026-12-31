@@ -65,7 +65,7 @@ export const RECONCILE_TAU_MS = 33;
  * Contrainte dure : les positions passent en int16 sur le fil, donc la carte
  * ne peut pas depasser 32767.
  */
-export const MAP_SIZE = 6000;
+export const MAP_SIZE = 7040;
 
 export const MAX_PLAYERS = 4;
 
