@@ -358,7 +358,7 @@ export const FACING_DEAD_ZONE_PX = 0.05;
  * devie sans propulser) — soit, a `TICK_HZ = 30`, 3,2 a 4,3 px par tick. Le
  * seuil garde une marge tres large : ce qui compte est qu'il reste tres
  * inferieur a la distance separant deux points sans rapport sur une carte de
- * `MAP_SIZE = 6000` px.
+ * `MAP_SIZE = 7040` px.
  */
 export const FACING_MAX_STEP_PX = 96;
 
