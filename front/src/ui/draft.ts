@@ -667,7 +667,7 @@ export class DraftScreen {
       const { text, color } = cardDetail(card);
       detail.textContent = text;
       if (color !== null) {
-        const badge = elementBadge(weaponOf(card.refId).element, 44);
+        const badge = elementBadge(weaponOf(card.refId).element, 30);
         badge.classList.add('draft-card__element');
         detail.prepend(badge);
         detail.classList.add('ol');

@@ -2387,8 +2387,8 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 44px;
-    margin: 8px -6px 0;
+    height: 40px;
+    margin: 14px -6px 0;
     background: var(--el, var(--ardoise-t));
     box-shadow: 0 0 0 3px var(--nuit);
     font: 700 24px / 1 var(--texte);
