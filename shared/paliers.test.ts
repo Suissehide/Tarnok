@@ -11,7 +11,9 @@ import {
 } from './constants';
 import {
   bossHp,
+  coupsScale,
   extractGold,
+  grosHpScale,
   hpScale,
   levelHpScale,
   monsterHp,
@@ -311,5 +313,23 @@ describe('xpToNextLevel — le meme rythme seul qu a plusieurs', () => {
   it('passe le niveau 1, seul demande 40 % de ce que demandent quatre', () => {
     expect(xpToNextLevel(1, 4)).toBe(xpToNextLevel(1, 1) * 4);
     expect(xpToNextLevel(10, 1) / xpToNextLevel(10, 4)).toBeCloseTo(0.4, 2);
+  });
+});
+
+describe('les gros suivent l equipe, les coups suivent le palier (Leo, 31/12/2026)', () => {
+  it('seuls brute et colosse gagnent des PV par joueur de plus', () => {
+    for (const role of ['brute', 'colosse'] as const) {
+      expect(grosHpScale(role, 1)).toBe(1);
+      expect(grosHpScale(role, 0)).toBe(1);
+      expect(grosHpScale(role, 4)).toBeGreaterThan(grosHpScale(role, 2));
+    }
+    expect(grosHpScale('nuee', 4)).toBe(1);
+    expect(grosHpScale('troupe', 4)).toBe(1);
+  });
+
+  it('les coups ne changent pas avant le premier boss, puis montent', () => {
+    expect(coupsScale(0)).toBe(1);
+    expect(coupsScale(1)).toBeGreaterThan(1);
+    expect(coupsScale(4)).toBeGreaterThan(coupsScale(3));
   });
 });

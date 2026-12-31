@@ -91,10 +91,11 @@ export interface Archetype {
 export const LIGHT_HP = 12;
 
 /**
- * PV de la brute : la cible des armes mono-cible. Une reaction la tue toujours
- * d'un coup (voir `HEAVY_ARMOR`), une dizaine de coups de dague aussi.
+ * PV de la brute : la cible des armes mono-cible. Il y faut trois ou quatre
+ * reactions, et a plusieurs elle en porte davantage (`grosHpScale`). A 45, elle
+ * mourait en moins d'une seconde (Leo, 31/12/2026 : « plus de vie aux gros »).
  */
-export const HEAVY_HP = 45;
+export const HEAVY_HP = 160;
 
 /**
  * Nom de l'archetype de boss : le troll, la plus grosse cellule du pack
@@ -116,8 +117,8 @@ const BOSS_NAMES: readonly string[] = [BOSS_NAME, 'minotaur', 'bear'];
  *
  * ⚠️ **PAR JOUEUR, et le nom le dit** : meme forme que le seuil d'experience
  * (`LEVEL_XP_BASE * niveau * joueurs`), donc cette constante est la part d'UN
- * joueur, celle qui se multiplie. A quatre joueurs, le boss vaut 140 fois la
- * pietaille lourde (6 300 PV) ; en solo, 35 fois.
+ * joueur, celle qui se multiplie. A quatre joueurs, le boss vaut 56 fois la
+ * pietaille lourde (8 960 PV) ; en solo, 14 fois.
  *
  * Reglee au banc `back/bench/boss.bench.ts` (4 joueurs, palier 0) : le combat
  * doit durer entre 30 et 90 s. La mesure tombe haut dans la bande ; si le
@@ -130,7 +131,7 @@ const BOSS_NAMES: readonly string[] = [BOSS_NAME, 'minotaur', 'bear'];
  * rapport suive la pietaille lourde si elle change. Un test garde
  * `BOSS_HP_MULTIPLE * MAX_PLAYERS`.
  */
-export const BOSS_HP_MULTIPLE = 35;
+export const BOSS_HP_MULTIPLE = 14;
 export const BOSS_HP_PER_PLAYER = HEAVY_HP * BOSS_HP_MULTIPLE;
 
 /**
@@ -173,10 +174,8 @@ export const MAX_ARMOR = 0.9;
  * Une AUGMENTATION de durabilite (cinq coups de dague au lieu de quatre) :
  * c'est ce qui donne quelque chose a mordre a la Supraconduction.
  *
- * ⚠️ **0,15 et pas davantage, a cause de `REACTION_DAMAGE`.** La relation
- * `REACTION_DAMAGE x (1 - HEAVY_ARMOR) > HEAVY_HP` doit tenir pour que le Choc
- * thermique tue la pietaille lourde d'un coup : elle tient a 0,15, se joue a
- * la virgule a 0,20 et tombe a 0,25. `combat.test.ts` la garde.
+ * ⚠️ Une reaction ne la tue plus d'un coup : sa durabilite se regle par
+ * `HEAVY_HP`, pas ici.
  */
 export const HEAVY_ARMOR = 0.15;
 
@@ -343,11 +342,11 @@ export const THIEF_FLEE_SPEED = 1.3;
  */
 export const PORTEUR_NAME = 'porteur';
 /**
- * Ses PV PAR JOUEUR, en multiple de `HEAVY_HP` comme le boss : 400 au niveau 1,
+ * Ses PV PAR JOUEUR, en multiple de `HEAVY_HP` comme le boss : 480 au niveau 1,
  * puis `monsterHp`. Il vient a l'equipe : sans le facteur joueurs, quatre
  * l'abattraient avant la premiere ouverture.
  */
-export const PORTEUR_HP_MULTIPLE = 9;
+export const PORTEUR_HP_MULTIPLE = 3;
 export const PORTEUR_HP = HEAVY_HP * PORTEUR_HP_MULTIPLE;
 /** Sa vitesse en part de `PLAYER_SPEED` : on le distance, mais il revient. */
 export const PORTEUR_SPEED_FACTOR = 0.6;
@@ -385,8 +384,8 @@ export const PORTEUR_BODY_SCALE = 1.6;
  * attend loin, et fuit le plus proche sous `PROIE_FLEE_RADIUS` (`Horde.retarget`).
  */
 export const PROIE_NAME = 'proie';
-/** Ses PV, en multiple de `HEAVY_HP` : 180 au niveau 1, puis `monsterHp` (etape 15). */
-export const PROIE_HP_MULTIPLE = 4;
+/** Ses PV, en multiple de `HEAVY_HP` : 240 au niveau 1, puis `monsterHp` (etape 15). */
+export const PROIE_HP_MULTIPLE = 1.5;
 export const PROIE_HP = HEAVY_HP * PROIE_HP_MULTIPLE;
 /**
  * Elle fuit si le joueur le plus proche — positions RETARDEES, celles du
@@ -429,8 +428,8 @@ export const KAMIKAZE_FUSE_S = 0.75;
 export const KAMIKAZE_RADIUS = 110;
 /** Ce que l'explosion retire a un JOUEUR dans le rayon (avant son armure). */
 export const KAMIKAZE_PLAYER_DAMAGE = 22;
-/** Ce que l'explosion retire a un MONSTRE dans le rayon : elle ne distingue pas les camps. */
-export const KAMIKAZE_MONSTER_DAMAGE = 60;
+/** Ce que l'explosion retire a un MONSTRE dans le rayon : elle ne distingue pas les camps, et tue un autre kamikaze (une brute, armure comprise). */
+export const KAMIKAZE_MONSTER_DAMAGE = 200;
 /** Le rayon de l'aura d'un chaman, en px monde. */
 export const SHAMAN_AURA_RADIUS = 200;
 /** La part des degats que l'aura retire, combinee a l'armure (1 - (1 - a)(1 - r)). */
@@ -470,8 +469,8 @@ export interface RoleDef {
 
 /** Les PV de la nuee : un coup de dague au niveau 1. C'est elle, la masse. */
 export const SWARM_HP = 4;
-/** Les PV du colosse : trois brutes et demie. */
-export const COLOSSUS_HP = 160;
+/** Les PV du colosse : presque quatre brutes. */
+export const COLOSSUS_HP = 600;
 
 export const ROLES: Readonly<Record<Role, RoleDef>> = {
   nuee: {
