@@ -127,8 +127,8 @@ function pas(
 }
 
 const equipe = [
-  { id: 1, x: 2900, y: 3000 },
-  { id: 2, x: 3100, y: 3000 },
+  { id: 1, x: MAP_SIZE / 2 - 100, y: MAP_SIZE / 2 },
+  { id: 2, x: MAP_SIZE / 2 + 100, y: MAP_SIZE / 2 },
 ];
 
 describe('etape 14 : placeEvent', () => {
@@ -148,10 +148,10 @@ describe('etape 14 : placeEvent', () => {
       const site = plan.points[0] ?? { x: 0, y: 0 };
       expect(plan.points).toHaveLength(1);
       expect(
-        Math.abs(site.x - (3000 + Math.cos(theta) * EVENT_SPAWN_DISTANCE)),
+        Math.abs(site.x - (MAP_SIZE / 2 + Math.cos(theta) * EVENT_SPAWN_DISTANCE)),
       ).toBeLessThanOrEqual(0.5);
       expect(
-        Math.abs(site.y - (3000 + Math.sin(theta) * EVENT_SPAWN_DISTANCE)),
+        Math.abs(site.y - (MAP_SIZE / 2 + Math.sin(theta) * EVENT_SPAWN_DISTANCE)),
       ).toBeLessThanOrEqual(0.5);
       expect(Number.isInteger(site.x) && Number.isInteger(site.y)).toBe(true);
     }
@@ -211,9 +211,9 @@ describe('etape 14 : placeEvent', () => {
 
   it('le convoi : depart au site, arrivee a CONVOI_DISTANCE vers le centre de la carte, et dans la carte', () => {
     for (const centre of [
-      { x: 3000, y: 3000 },
+      { x: MAP_SIZE / 2, y: MAP_SIZE / 2 },
       { x: 50, y: 50 },
-      { x: 5950, y: 120 },
+      { x: MAP_SIZE - 50, y: 120 },
     ]) {
       for (let k = 0; k < 100; k++) {
         const plan = placeEvent(graine(EVENT_KIND.CONVOI, k), ids([centre]), ouvert());
@@ -305,7 +305,7 @@ describe('etape 14 : placeEvent', () => {
 });
 
 describe('etape 16 : placeEvent — siege, relique, chasse, noir', () => {
-  const centre = { x: 3000, y: 3000 };
+  const centre = { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
 
   it('le siege : un totem, a EVENT_SPAWN_DISTANCE du centre des vivants, comme la forge', () => {
     for (let k = 0; k < 100; k++) {
@@ -320,7 +320,7 @@ describe('etape 16 : placeEvent — siege, relique, chasse, noir', () => {
   });
 
   it('la relique : la relique au site, l autel a RELIQUE_DISTANCE vers le centre de la carte', () => {
-    for (const c of [centre, { x: 50, y: 50 }, { x: 5950, y: 120 }]) {
+    for (const c of [centre, { x: 50, y: 50 }, { x: MAP_SIZE - 50, y: 120 }]) {
       for (let k = 0; k < 100; k++) {
         const plan = placeEvent(graine(EVENT_KIND.RELIQUE, k), ids([c]), ouvert());
         const [s, e] = plan.points;
