@@ -67,6 +67,7 @@ export class FlowField {
   /** Direction a suivre, normalisee. (0, 0) sur la cible et l'inatteignable. */
   readonly dirX: Float32Array;
   readonly dirY: Float32Array;
+  /** ⚠️ S'ecrit par `block`, ou avant `setWalls` : les sorties des murs en dependent. */
   readonly blocked: Uint8Array;
   /**
    * Les cotes fermes de chaque cellule (`WALL`, `shared/worldmap.ts`). Tout a 0 :
@@ -110,6 +111,11 @@ export class FlowField {
   #tolls: number[] = [];
   /** Cellules dont le plus court chemin passe par chacune. */
   readonly #flow: Int32Array;
+  /** La sortie de chaque cellule muree (`#carveExitsFromWalls`), a 0 ailleurs. */
+  readonly #exitX: Float32Array;
+  readonly #exitY: Float32Array;
+  /** Une cellule de la region pour laquelle ces sorties valent, ou UNREACHED : a refaire. */
+  #exitsFrom = UNREACHED;
   /** Les passages a peage en attente, a plat : arrivee, origine, distance due. */
   readonly #tolled: number[] = [];
 
@@ -129,6 +135,8 @@ export class FlowField {
     this.#queue = new Int32Array(cells);
     this.#accessOf = new Int32Array(cells * 2);
     this.#flow = new Int32Array(cells);
+    this.#exitX = new Float32Array(cells);
+    this.#exitY = new Float32Array(cells);
     this.#detour = {
       dist: new Int32Array(cells),
       dirX: new Float32Array(cells),
@@ -138,6 +146,7 @@ export class FlowField {
 
   block(cx: number, cy: number): void {
     this.blocked[cy * this.cols + cx] = 1;
+    this.#exitsFrom = UNREACHED;
   }
 
   /**
@@ -150,6 +159,7 @@ export class FlowField {
       this.walls.set(walls);
     }
     this.#accesses = this.#numberAccesses();
+    this.#exitsFrom = UNREACHED;
   }
 
   /**
@@ -371,12 +381,6 @@ export class FlowField {
     this.#revision++;
 
     const { cols, rows, blocked } = this;
-    for (const route of [this, this.#detour]) {
-      route.dist.fill(UNREACHED);
-      route.dirX.fill(0);
-      route.dirY.fill(0);
-    }
-
     const targetCell = this.indexAt(targetX, targetY);
     const start =
       blocked[targetCell] === 1
@@ -385,6 +389,11 @@ export class FlowField {
     if (start === UNREACHED) {
       // Cible dans un mur ET aucune cellule libre nulle part sur la carte :
       // cas degenere (carte entierement obstruee), personne ne peut converger.
+      for (const route of [this, this.#detour]) {
+        route.dist.fill(UNREACHED);
+        route.dirX.fill(0);
+        route.dirY.fill(0);
+      }
       return;
     }
 
@@ -392,10 +401,17 @@ export class FlowField {
     const reached = this.#trace(this, start);
     if (this.#tolls.length > 1) {
       this.#setTolls(reached);
-      this.#trace(this.#detour, start);
-      this.#carveExitsFromWalls(this.#detour);
     }
-    this.#carveExitsFromWalls(this);
+    // Les sorties ne dependent que des cellules atteintes, donc de la region de
+    // la cible, jamais de sa place dans la region : on ne les refait que si la
+    // region change. La route de delestage atteint les memes cellules.
+    if (this.#exitsFrom === UNREACHED || this.dist[this.#exitsFrom] === UNREACHED) {
+      this.#carveExitsFromWalls();
+      this.#exitsFrom = start;
+    }
+    if (this.#tolls.length > 1) {
+      this.#trace(this.#detour, start);
+    }
   }
 
   /**
@@ -408,6 +424,10 @@ export class FlowField {
     const queue = this.#queue;
     const tolled = this.#tolled;
     const tolls = this.#tolls;
+    dist.fill(UNREACHED);
+    // Les cellules murees gardent leur sortie, les autres repartent de 0.
+    dirX.set(this.#exitX);
+    dirY.set(this.#exitY);
     tolled.length = 0;
     let head = 0;
     let tail = 0;
@@ -572,10 +592,15 @@ export class FlowField {
    * connectivite. Seules les cellules dont `blocked[cellule] === 1` sont
    * concernees ici.
    *
-   * Reutilise `#queue` : aucune allocation, comme le premier parcours.
+   * Ecrit dans `#exitX` et `#exitY`, que `#trace` recopie a chaque recalcul, et
+   * dans la route la plus courte, deja tracee. Reutilise `#queue`.
    */
-  #carveExitsFromWalls({ dist, dirX, dirY }: Route): void {
-    const { cols, rows, blocked } = this;
+  #carveExitsFromWalls(): void {
+    const { cols, rows, blocked, dist } = this;
+    const dirX = this.#exitX;
+    const dirY = this.#exitY;
+    dirX.fill(0);
+    dirY.fill(0);
     const queue = this.#queue;
     let head = 0;
     let tail = 0;
@@ -613,6 +638,13 @@ export class FlowField {
         dirY[neighbour] = -dy * inv;
 
         queue[tail++] = neighbour;
+      }
+    }
+
+    for (let c = 0; c < cells; c++) {
+      if (blocked[c] === 1) {
+        this.dirX[c] = dirX[c] ?? 0;
+        this.dirY[c] = dirY[c] ?? 0;
       }
     }
   }
