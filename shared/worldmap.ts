@@ -989,10 +989,7 @@ export function generateObstacles(mapSeed: number, cols: number, rows: number): 
 export function applyObstacles(field: FlowField, mask: Uint8Array, walls?: Uint8Array): void {
   field.blocked.fill(0);
   field.blocked.set(mask);
-  field.walls.fill(0);
-  if (walls) {
-    field.walls.set(walls);
-  }
+  field.setWalls(walls);
 }
 
 /**

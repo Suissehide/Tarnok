@@ -349,3 +349,32 @@ describe('FlowField.sampleDirection (tache 25)', () => {
     expect(out[1] ?? 0).toBeGreaterThanOrEqual(-1e-3);
   });
 });
+
+describe('FlowField, sorties des murs gardees d un recalcul a l autre', () => {
+  /** Deux regions separees par un mur plein de deux colonnes. */
+  const separe = (): FlowField => {
+    const f = new FlowField(900, 100);
+    for (let y = 0; y < 9; y++) {
+      f.block(4, y);
+      f.block(5, y);
+    }
+    return f;
+  };
+  const champ = (f: FlowField) => [[...f.dist], [...f.dirX], [...f.dirY]];
+
+  it('suit la cible qui change de region, puis un mur ajoute', () => {
+    const garde = separe();
+    for (const x of [150, 250, 750, 850, 150]) {
+      garde.update(x, 450);
+      const neuf = separe();
+      neuf.update(x, 450);
+      expect(champ(garde)).toEqual(champ(neuf));
+    }
+    garde.block(1, 1);
+    garde.update(150, 450);
+    const neuf = separe();
+    neuf.block(1, 1);
+    neuf.update(150, 450);
+    expect(champ(garde)).toEqual(champ(neuf));
+  });
+});
