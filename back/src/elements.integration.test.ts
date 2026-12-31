@@ -29,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { createAccount, prisma } from './accounts';
+import { REACTION_COOLDOWN_TICKS } from './combat';
 import type { Room } from './room';
 import { buildServer } from './server';
 
@@ -598,10 +599,11 @@ describe('le livrable du §13 sur quatre sockets reelles (etape 5a, tache 10)', 
    * ⚠️ **On ne peut pas isoler ce chemin dans un salon vide** : une zone ne
    * nait que d'une reaction, et une reaction, a la racine, d'un ennemi.
    *
-   * ⚠️ **Le discriminant est donc le COMPTE.** Les reactions sont bornees a
-   * **une par ennemi et par tick**. Avec UN SEUL ennemi dans le salon, un tick
-   * qui porte DEUX `REACTION` tient forcement la seconde du recouvrement de
-   * deux champs. Preuve par la borne, qui ne suppose rien de la geometrie.
+   * ⚠️ **Le discriminant est donc la CADENCE.** Un ennemi ne reagit qu'une fois
+   * par `REACTION_COOLDOWN_TICKS`. Avec UN SEUL ennemi dans le salon, deux
+   * `REACTION` plus rapprochees que cette recharge tiennent forcement l'une des
+   * deux du recouvrement de deux champs (elle part au tick qui suit la pose).
+   * Preuve par la borne, qui ne suppose rien de la geometrie.
    *
    * Le decor : un seul ennemi, un seul joueur portant LES DEUX armes
    * elementaires. Il marque, il declenche, chaque reaction laisse un champ ; et
@@ -661,26 +663,20 @@ describe('le livrable du §13 sur quatre sockets reelles (etape 5a, tache 10)', 
       room.horde.applyMark(slot, element, a.playerId, room.tick);
     }, 8);
 
-    /** Le tick qui porte DEUX reactions — impossible avec un seul ennemi. */
+    /** Le tick d'une reaction trop proche de la precedente — impossible avec un seul ennemi. */
     const tireur = a;
     const tickDouble = (): number | null => {
-      const parTick = new Map<number, number>();
-      for (const r of reactionsDe(tireur)) {
-        parTick.set(r.tick, (parTick.get(r.tick) ?? 0) + 1);
-      }
-      for (const [tick, n] of parTick) {
-        if (n >= 2) {
-          return tick;
-        }
-      }
-      return null;
+      const ticks = reactionsDe(tireur).map((r) => r.tick);
+      return (
+        ticks.find((t, i) => i > 0 && t - (ticks[i - 1] ?? 0) < REACTION_COOLDOWN_TICKS) ?? null
+      );
     };
 
     let doubleTick: number | null = null;
     try {
       doubleTick = await waitFor(
         () => tickDouble(),
-        'un tick portant DEUX reactions, donc un recouvrement de champs',
+        'deux reactions sous la recharge, donc un recouvrement de champs',
         30_000,
       );
     } finally {
@@ -698,7 +694,7 @@ describe('le livrable du §13 sur quatre sockets reelles (etape 5a, tache 10)', 
       expect(r.pair).toBe(CHOC_THERMIQUE);
     }
     // Et les DEUX elements sont bien passes par le sol : sans ca, « deux
-    // reactions au meme tick » ne dirait pas d'ou vient la seconde.
+    // reactions rapprochees » ne dirait pas d'ou vient la seconde.
     const zones = zonesDe(a);
     expect(zones.filter((z) => z.kind === ELEMENT.BRAISE).length).toBeGreaterThan(0);
     expect(zones.filter((z) => z.kind === ELEMENT.GIVRE).length).toBeGreaterThan(0);
