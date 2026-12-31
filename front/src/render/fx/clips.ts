@@ -4,7 +4,7 @@ import type { Pen, Plane } from './pen';
 
 /**
  * Les animations d'armes, image par image : des formes dessinees
- * (`armes.png`) et, entre leurs deux couches, les fumees du pack a poser
+ * (`armes.webp`) et, entre leurs deux couches, les fumees du pack a poser
  * (`particles.ts`). Enregistrees depuis les maquettes, au tick pres.
  */
 

@@ -382,7 +382,7 @@ export function reactionZone(
   return true;
 }
 
-/** L'empreinte de chaque reaction (`sols.png`) : la silhouette seule suffit a la reconnaitre. */
+/** L'empreinte de chaque reaction (`sols.webp`) : la silhouette seule suffit a la reconnaitre. */
 const SOIL_OF: Readonly<Record<number, Soil>> = {
   [REACTION.AUCUNE]: 'r0',
   [REACTION.SURCHAUFFE]: 'r1',

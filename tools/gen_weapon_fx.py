@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Impacts, trainees et poix des armes : dessines par code, poses dans armes.png.
+"""Impacts, trainees et poix des armes : dessines par code, poses dans armes.webp.
 
     python3 tools/gen_weapon_fx.py
 
@@ -484,7 +484,7 @@ def ray(sheet, u):
 
 
 def main():
-    sheet = Image.open(FX / 'armes.png').convert('RGBA')
+    sheet = Image.open(FX / 'armes.webp').convert('RGBA')
     meta = json.loads((FX / 'armes.json').read_text())
     width = sheet.width
     jobs = []
@@ -525,7 +525,7 @@ def main():
     for (clip, i, img, ox, oy), (px, py) in zip(cuts, places):
         out.paste(Image.fromarray(img), (px, py))
         clip['b'][i] = [px, py, img.shape[1], img.shape[0], ox, oy]
-    out.save(FX / 'armes.png', optimize=True)
+    out.save(FX / 'armes.webp', lossless=True, quality=100, method=6)
     (FX / 'armes.json').write_text(json.dumps(meta, separators=(',', ':'), ensure_ascii=False))
     print(out.size, len(cuts), 'images')
 
