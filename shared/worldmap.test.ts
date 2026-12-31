@@ -118,8 +118,8 @@ describe('applyObstacles', () => {
 });
 
 describe('generateWorld — l ile', () => {
-  const COLS = 94;
-  const ROWS = 94;
+  const COLS = 110;
+  const ROWS = 110;
   const SEEDS = [1, 2, 3, 77, 4242, 0xffff_fffe];
 
   it('le bord de la carte est de l eau, le centre de l herbe', () => {
@@ -129,14 +129,14 @@ describe('generateWorld — l ile', () => {
         expect(w.terrain[c]).toBe(TERRAIN.WATER);
         expect(w.terrain[(ROWS - 1) * COLS + c]).toBe(TERRAIN.WATER);
       }
-      expect(w.terrain[47 * COLS + 47]).toBe(TERRAIN.GRASS);
+      expect(w.terrain[55 * COLS + 55]).toBe(TERRAIN.GRASS);
     }
   });
 
   it('chaque cellule libre est atteignable depuis le centre, falaises comprises', () => {
     for (const seed of SEEDS) {
       const w = generateWorld(seed, COLS, ROWS);
-      const seen = reachable(47 * COLS + 47, w.blocked, w.walls, COLS, ROWS);
+      const seen = reachable(55 * COLS + 55, w.blocked, w.walls, COLS, ROWS);
       for (let i = 0; i < seen.length; i++) {
         expect(seen[i] === 1).toBe(w.blocked[i] === 0);
       }
@@ -172,6 +172,43 @@ describe('generateWorld — l ile', () => {
     });
     expect(Math.min(...acces)).toBeGreaterThanOrEqual(18);
     expect(acces.reduce((a, b) => a + b, 0) / SEEDS.length).toBeGreaterThan(28);
+  });
+
+  it('presque aucun cul-de-sac : on fuit dans plusieurs directions, meme en hauteur', () => {
+    // Une cellule est un piege si, en huit cellules de marche, on ne s'eloigne
+    // que vers trois des huit directions. Avant, un sixieme des hauteurs l'etait.
+    const N = 110;
+    for (const seed of SEEDS) {
+      const w = generateWorld(seed, N, N);
+      const passe = (i: number, o: number): boolean => {
+        const mur = Math.abs(o) === 1 ? WALL.EAST : WALL.SOUTH;
+        return !w.blocked[i + o] && ((w.walls[Math.min(i, i + o)] ?? 0) & mur) === 0;
+      };
+      let libres = 0;
+      let pieges = 0;
+      for (let i = 0; i < w.blocked.length; i++) {
+        if (w.blocked[i]) {
+          continue;
+        }
+        libres++;
+        const pas = new Map([[i, 0]]);
+        const fuites = new Set<number>();
+        for (const [a, d] of pas) {
+          const dx = (a % N) - (i % N);
+          const dy = Math.floor(a / N) - Math.floor(i / N);
+          if (Math.abs(dx) + Math.abs(dy) >= 5) {
+            fuites.add(Math.round((Math.atan2(dy, dx) / Math.PI + 1) * 4) % 8);
+          }
+          for (const o of d < 8 ? [1, -1, N, -N] : []) {
+            if (!pas.has(a + o) && passe(a, o)) {
+              pas.set(a + o, d + 1);
+            }
+          }
+        }
+        pieges += fuites.size <= 3 ? 1 : 0;
+      }
+      expect(pieges / libres).toBeLessThan(0.03);
+    }
   });
 
   it('deux cellules libres de hauteurs differentes sont separees, sauf par un acces', () => {

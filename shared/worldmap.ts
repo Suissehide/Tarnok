@@ -13,7 +13,7 @@ import { sanctuaryCells } from './sanctuary';
  * (de face) et une rampe (de cote) relient deux etages.
  *
  * Le client **regenere** la carte depuis la graine, il ne la recoit pas : une
- * carte de 6000 px a 64 px par cellule fait 8836 cellules, et les envoyer
+ * carte de 7040 px a 64 px par cellule fait 12 100 cellules, et les envoyer
  * couterait plus cher que tout le reste du protocole reuni.
  *
  * Le champ de flux ne concorde entre serveur et client que si les deux murent
@@ -118,15 +118,27 @@ const RELIEF_CLEARANCE = 9.5;
 const RELIEF_TRIES = 12;
 const RELIEF_CLOSED_OK = 110;
 /** Seuils du bruit au-dela desquels une cellule monte, par etage. */
-const RAISE_AT = [0, 0.535, 0.555, 0.6] as const;
+const RAISE_AT = [0, 0.5, 0.5, 0.52] as const;
 /** Taille minimale d'un massif, en cellules, par etage. */
 const MASSIF_MIN = [0, 16, 10, 8] as const;
 /**
  * Un acces par tranche de `CELLS_PER_ACCESS` cellules, `ACCESS_MAX` au plus :
  * un massif est un abri, mais aussi un piege.
  */
-const CELLS_PER_ACCESS = 18;
-const ACCESS_MAX = 12;
+const CELLS_PER_ACCESS = 9;
+const ACCESS_MAX = 24;
+/**
+ * La place de manoeuvre, en cellules : largeur d'une corniche autour de l'etage
+ * du dessus, et plage laissee entre un massif et la mer. A 2 cellules, un sixieme
+ * des hauteurs etait un cul-de-sac (mesure sur 30 iles) ; agrandir la carte seule
+ * n'y changeait rien.
+ */
+const LEDGE = 4;
+/** La plus petite langue d'un etage, et le plus grand creux qu'on comble ou elargit, en cellules. */
+const TONGUE_W = 5;
+const TONGUE_H = 4;
+const GAP_Y = 6;
+const GAP_X = 5;
 /** Ecart minimal entre deux acces d'un meme massif, en cellules. */
 const ACCESS_SPACING = 4;
 const PONDS = 5;
@@ -356,8 +368,8 @@ function raiseRelief(
           continue;
         }
         if (l === 1) {
-          // Au sud, soit la mer tout de suite, soit de quoi poser paroi et passage.
-          if (isLand(x, y + 1) && !(isLand(x, y + 2) && isLand(x, y + 3))) {
+          // Une plage tout autour : on fait le tour d'un massif sans buter sur la mer.
+          if (ROOM_AROUND.some(([a, b]) => !isLand(x + a, y + b))) {
             continue;
           }
         } else if (cliff(x, y) || ROOM_AROUND.some(([a, b]) => h(x + a, y + b) < l - 1)) {
@@ -698,20 +710,17 @@ function raiseRelief(
   };
 }
 
-/** Ce qu'un etage laisse autour de lui sur l'etage du dessous, en cellules. */
-const ROOM_AROUND = [
-  [1, 0],
-  [-1, 0],
-  [2, 0],
-  [-2, 0],
-  [0, -1],
-  [0, -2],
-  [0, 1],
-  [0, 2],
-  [0, 3],
-  [1, 1],
-  [-1, 1],
-] as const;
+/**
+ * Ce qu'un etage laisse autour de lui sur l'etage du dessous : un disque de
+ * `LEDGE` cellules, une rangee de plus au sud pour la paroi.
+ */
+const ROOM_AROUND: readonly (readonly [number, number])[] = Array.from(
+  { length: (2 * LEDGE + 1) * (2 * LEDGE + 2) },
+  (_, k): readonly [number, number] => [
+    (k % (2 * LEDGE + 1)) - LEDGE,
+    Math.floor(k / (2 * LEDGE + 1)) - LEDGE,
+  ],
+).filter(([a, b]) => a * a + (b > 0 ? b - 1 : b) ** 2 <= LEDGE * LEDGE);
 
 /** Les cellules (de 0 a 3, derniere rangee) qu'un lieu bloque. */
 const PLACE_FOOT: Record<PlaceKind, readonly number[]> = {
@@ -741,10 +750,10 @@ const PLACE_PLAN: readonly (readonly [PlaceKind, number])[] = [
 /** Seuils de la vegetation, par etage. */
 const WOOD_AT = [0.585, 0.64, 0.7, 0.8] as const;
 const WOOD_FROM = [0.51, 0.56, 0.61, 0.7] as const;
-const ROCK_AT = [0.994, 0.985, 0.96, 0.93] as const;
+const ROCK_AT = [0.994, 0.99, 0.985, 0.98] as const;
 
 /**
- * Nettoie un etage : pas de langue plus fine que 3 x 2 cellules, pas de creux
+ * Nettoie un etage : pas de langue plus fine que `TONGUE_W` x `TONGUE_H`, pas de creux
  * trop etroit pour la paroi et un passage.
  */
 function smoothLevel(m: Uint8Array, ok: Uint8Array, cols: number, rows: number): void {
@@ -754,11 +763,11 @@ function smoothLevel(m: Uint8Array, ok: Uint8Array, cols: number, rows: number):
     let changed = false;
     const old = m.slice();
     const covered = (x: number, y: number): boolean => {
-      for (let b = -1; b <= 0; b++) {
-        for (let a = -2; a <= 0; a++) {
+      for (let b = 1 - TONGUE_H; b <= 0; b++) {
+        for (let a = 1 - TONGUE_W; a <= 0; a++) {
           let full = true;
-          for (let j = 0; j < 2 && full; j++) {
-            for (let i = 0; i < 3 && full; i++) {
+          for (let j = 0; j < TONGUE_H && full; j++) {
+            for (let i = 0; i < TONGUE_W && full; i++) {
               full = old[at(x + a + i, y + b + j)] === 1;
             }
           }
@@ -797,16 +806,16 @@ function smoothLevel(m: Uint8Array, ok: Uint8Array, cols: number, rows: number):
       }
     };
     for (let x = 2; x < cols - 2; x++) {
-      for (let y = 2; y < rows - 6; y++) {
+      for (let y = 2; y < rows - GAP_Y - 2; y++) {
         if (m[at(x, y)] && !m[at(x, y + 1)]) {
-          closeGap(at(x, y), cols, 2, 4);
+          closeGap(at(x, y), cols, 2, GAP_Y);
         }
       }
     }
     for (let y = 2; y < rows - 2; y++) {
-      for (let x = 2; x < cols - 5; x++) {
+      for (let x = 2; x < cols - GAP_X - 2; x++) {
         if (m[at(x, y)] && !m[at(x + 1, y)]) {
-          closeGap(at(x, y), 1, 2, 3);
+          closeGap(at(x, y), 1, 2, GAP_X);
         }
       }
     }
@@ -980,10 +989,7 @@ export function generateObstacles(mapSeed: number, cols: number, rows: number): 
 export function applyObstacles(field: FlowField, mask: Uint8Array, walls?: Uint8Array): void {
   field.blocked.fill(0);
   field.blocked.set(mask);
-  field.walls.fill(0);
-  if (walls) {
-    field.walls.set(walls);
-  }
+  field.setWalls(walls);
 }
 
 /**

@@ -12,11 +12,11 @@
  *   npm run bench:sim -w back
  */
 
+import { MAP_SIZE } from '@shared/constants';
 import { FlowField } from '@shared/flowfield';
 
 import { machineDescription, makeRandom, round2, type Stats, stats } from './harness';
 
-const MAP_SIZE = 6000;
 const PLAYERS = 4;
 const ENEMY_SPEED = 90;
 const TICK_HZ = 30;

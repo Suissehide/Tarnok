@@ -1801,7 +1801,7 @@
     flex: none;
     width: 71px;
     height: 61px;
-    background: url("../assets/fx/forge.png") -580.5px -216px / 700px auto;
+    background: url("../assets/fx/forge.webp") -580.5px -216px / 700px auto;
     image-rendering: pixelated;
   }
   .accompli__nom {

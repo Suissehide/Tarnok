@@ -61,18 +61,6 @@ const STEADY_MAX_COUNT = 240;
 const RAMP_WAVES = 30;
 
 /**
- * ⚠️ **La rampe suit le NIVEAU de l'equipe**, et prend le PLUS AVANCE du
- * niveau et du numero de vague : `RAMP_WAVES` reste un PLANCHER, sans lequel
- * un joueur seul passif n'atteint plus le niveau 2 en 100 s, faute de morts
- * au niveau 1 (`room.test.ts`, « la run est jouable »).
- *
- * Une equipe qui monte vite affronte vite le regime etabli, une equipe qui
- * peine reste sur de petites vagues. Le niveau ne redescend jamais, donc
- * `waveCountBounds` reste monotone. Valeur a confronter au playtest.
- */
-export const RAMP_LEVELS = 10;
-
-/**
  * La part de la MONTEE des vagues que voit une equipe de `players` joueurs :
  * 40 % seul, +20 % par joueur, 100 % a quatre (voir `waveCountBounds`). La
  * horde se partage, les joueurs non : un joueur seul tient un secteur, pas
@@ -208,25 +196,23 @@ const POOLS: Readonly<Record<Role, readonly number[]>> = {
 // `room.test.ts`.
 
 /**
- * Bornes `[min, max]` du nombre d'entites d'une vague, en fonction du NIVEAU
- * de l'equipe (1-based, voir `RAMP_LEVELS`). Pure, sans tirage : `dueWave`
- * tire `count` dedans.
+ * Bornes `[min, max]` du nombre d'entites d'une vague, selon son NUMERO, donc le
+ * temps de jeu. Pure, sans tirage : `dueWave` tire `count` dedans, puis le
+ * creneau du cycle le multiplie (`waveSlot`).
  *
- * ⚠️ **Monotone et bornee** : `level` croissant ne fait jamais BAISSER les
- * bornes, qui ne depassent jamais `MAX_ENTITIES`. C'est cette forme que le
- * test verrouille, pas les valeurs des constantes, faites pour etre retouchees.
+ * ⚠️ **Le temps, jamais le niveau** : une rampe qui suivait le niveau punissait
+ * aussitot l'equipe qui venait de se renforcer. (Les PV, eux, suivent le
+ * niveau : `LEVEL_HP_SCALE`.)
+ *
+ * ⚠️ **Monotone et bornee** : les bornes ne BAISSENT jamais et ne depassent
+ * jamais `MAX_ENTITIES`. C'est cette forme que le test verrouille, pas les
+ * valeurs des constantes, faites pour etre retouchees.
  */
-export function waveCountBounds(
-  level: number,
-  share = 1,
-  waveNumber = 1,
-): { min: number; max: number } {
+export function waveCountBounds(waveNumber: number, share = 1): { min: number; max: number } {
   // ⚠️ **La part des joueurs ne pese que sur la MONTEE, jamais sur la premiere
   // vague** : `WAVE1_*` est regle pour le joueur SEUL. La reduire aussi
   // affame le solo (`room.test.ts`, « la run est jouable »).
-  const parNiveau = Math.min(1, Math.max(0, (level - 1) / (RAMP_LEVELS - 1)));
-  const parVague = Math.min(1, Math.max(0, (waveNumber - 1) / (RAMP_WAVES - 1)));
-  const t = share * Math.max(parNiveau, parVague);
+  const t = share * Math.min(1, Math.max(0, (waveNumber - 1) / (RAMP_WAVES - 1)));
   const min = Math.round(WAVE1_MIN_COUNT + t * (STEADY_MIN_COUNT - WAVE1_MIN_COUNT));
   const max = Math.round(WAVE1_MAX_COUNT + t * (STEADY_MAX_COUNT - WAVE1_MAX_COUNT));
   return { min: Math.min(min, MAX_ENTITIES), max: Math.min(max, MAX_ENTITIES) };
@@ -261,9 +247,8 @@ function pickInRole(rng: () => number, role: Role): number {
 }
 
 /**
- * Le CYCLE des vagues ordinaires d'un palier. Un squelette fixe, un contenu
- * tire : la pression monte, culmine, puis retombe — et le boss vient
- * apres. Chaque vague melange un role PRINCIPAL et une ESCORTE.
+ * Le creneau d'une vague ordinaire. Chaque vague melange un role PRINCIPAL et
+ * une ESCORTE.
  *
  * - `main` : les roles ou tirer le principal (au poids de `ROLES`) ;
  * - `escort` : le premier role OUVERT de la liste, different du principal ;
@@ -271,25 +256,87 @@ function pickInRole(rng: () => number, role: Role): number {
  * - `size` : multiplie l'effectif de la vague entiere.
  */
 interface Slot {
-  name: string;
+  phase: 'pic' | 'relache' | 'montee';
   main: readonly Role[];
   escort: readonly Role[];
   share: number;
   size: number;
 }
 
-export const WAVE_CYCLE: readonly Slot[] = [
-  { name: 'nuee', main: ['nuee'], escort: ['troupe'], share: 0.2, size: 1 },
-  { name: 'troupe', main: ['troupe'], escort: ['brute', 'nuee'], share: 0.25, size: 1 },
-  {
-    name: 'pic',
-    main: ['troupe', 'brute', 'nuee'],
-    escort: ['colosse', 'brute', 'troupe'],
-    share: 0.2,
-    size: 1.3,
-  },
-  { name: 'repit', main: ['troupe'], escort: [], share: 0, size: 0.5 },
+/** Vagues du pic, qui suivent celle du boss : on est submerge. */
+export const PEAK_WAVES = 3;
+/** Vagues de la relache : on nettoie, on ramasse, on respire. */
+export const CALM_WAVES = 3;
+/** Taille d'une vague de relache. Jamais vide : la horde ne disparait pas. */
+const CALM_SIZE = 0.1;
+/** Taille de la premiere et de la derniere vague d'une montee. */
+const RISE_FROM = 0.4;
+const RISE_TO = 1.2;
+/**
+ * Taille d'une vague de pic : au debut de la run, ce qu'elle gagne par vague
+ * ecoulee, et son plafond (10 min). Au-dela, seul le palier la fait grandir :
+ * trois vagues sans plafond rempliraient la horde (`MAX_ENTITIES`).
+ */
+const PEAK_SIZE = 2;
+const PEAK_GROWTH = 0.01;
+const PEAK_MAX = 3;
+
+const MELANGE = {
+  main: ['troupe', 'brute', 'nuee'],
+  escort: ['colosse', 'brute', 'troupe'],
+  share: 0.2,
+} as const;
+
+/**
+ * Les vagues d'avant le premier boss, a tour de role. ⚠️ **Reglees au plus
+ * juste pour le joueur seul** : sans les deux petites, les robots meurent plus
+ * souvent dans la premiere minute (`bench/tension.bench.ts`) ; plus maigres,
+ * elles le privent d'orbes pour son niveau 2 (`bench/niveau2.bench.ts`).
+ */
+const OPENING: readonly Omit<Slot, 'phase'>[] = [
+  { main: ['nuee'], escort: ['troupe'], share: 0.2, size: 1 },
+  { main: ['troupe'], escort: ['brute', 'nuee'], share: 0.25, size: 1 },
+  { ...MELANGE, size: 1.3 },
+  { main: ['troupe'], escort: [], share: 0, size: 0.5 },
 ];
+
+/** Les vagues d'une montee, a tour de role. */
+const RISE_MIX: readonly Pick<Slot, 'main' | 'escort' | 'share'>[] = [
+  { main: ['nuee'], escort: ['troupe'], share: 0.2 },
+  { main: ['troupe'], escort: ['brute', 'nuee'], share: 0.25 },
+  MELANGE,
+];
+
+/**
+ * Le CYCLE de tension, cale sur le boss : il ouvre le PIC, puis vient la
+ * RELACHE, puis la MONTEE jusqu'au boss suivant. `rang` : vagues ordinaires
+ * deja sorties depuis le dernier boss ; `gap` : combien il en faut avant le
+ * suivant (`BOSS_GAP_WAVES`), qui fait donc la longueur de la montee.
+ *
+ * ⚠️ **Les pics grandissent avec le numero de vague** : la rampe
+ * (`waveCountBounds`) est plate apres `RAMP_WAVES`, c'est eux qui la relaient.
+ *
+ * Avant le premier boss (`premier`), la rampe EST la montee (`OPENING`).
+ */
+export function waveSlot(rang: number, gap: number, waveNumber: number, premier: boolean): Slot {
+  if (premier) {
+    return { phase: 'montee', ...(OPENING[rang % OPENING.length] ?? { ...MELANGE, size: 1 }) };
+  }
+  if (rang < PEAK_WAVES) {
+    const size = Math.min(PEAK_MAX, PEAK_SIZE + PEAK_GROWTH * waveNumber);
+    return { phase: 'pic', ...MELANGE, size };
+  }
+  const monte = rang - PEAK_WAVES - CALM_WAVES;
+  if (monte < 0) {
+    return { phase: 'relache', main: ['nuee'], escort: [], share: 0, size: CALM_SIZE };
+  }
+  const t = Math.min(1, monte / Math.max(1, gap - PEAK_WAVES - CALM_WAVES - 1));
+  return {
+    phase: 'montee',
+    ...(RISE_MIX[monte % RISE_MIX.length] ?? MELANGE),
+    size: RISE_FROM + t * (RISE_TO - RISE_FROM),
+  };
+}
 
 /**
  * Nombre d'entites de la vague de boss. **Un, et c'est une regle de
@@ -306,8 +353,8 @@ const BOSS_WAVE_COUNT = 1;
  * `bench/boss.bench.ts`) : a un boss toutes les 30 s, ils s'empilaient, et seul
  * le plus ancien attaque.
  *
- * ⚠️ **Des multiples de `WAVE_CYCLE.length`** : le repit vient toujours juste
- * avant le boss.
+ * ⚠️ **Plus longs que `PEAK_WAVES + CALM_WAVES`** : le reste est la montee, de
+ * 36, 60 ou 84 s, qui ne se devine donc pas.
  */
 export const BOSS_GAP_WAVES: readonly number[] = [12, 16, 20];
 
@@ -557,8 +604,8 @@ export class WaveDirector {
   /**
    * Rend la vague due a ce tick — un GROUPE d'ordres, principal puis escorte,
    * tous au meme tick et autour du meme joueur, chacun dans la formation de son
-   * monstre — ou `[]`. `level` : le niveau de l'equipe, qui fait monter la rampe
-   * (`waveCountBounds`) ; le nombre de joueurs en fixe la part (`playerShare`).
+   * monstre — ou `[]`. Le nombre de joueurs fixe la part de la rampe
+   * (`playerShare`), des que l'equipe a passe le niveau 1 (`level`).
    * `ground` : le decor, pour ne pas faire venir une colonne de la mer.
    *
    * ⚠️ **Chaque ordre garde son `waveId` et voyage seul** : un groupe, ce sont
@@ -587,7 +634,7 @@ export class WaveDirector {
     const waveNumber = this.#waveNumber;
     // ⚠️ **La part ne s'applique qu'a partir du niveau 2** (voir `playerShare`).
     const share = level >= 2 ? playerShare(playerX.length) : 1;
-    const { min, max } = waveCountBounds(level, share, waveNumber);
+    const { min, max } = waveCountBounds(waveNumber, share);
     // ⚠️ **Tire AVANT de savoir si c'est un boss, et toujours** : le flux du
     // generateur ne doit pas dependre de la vitesse a laquelle les boss meurent.
     const tirage = min + this.#rng() * (max - min);
@@ -614,11 +661,13 @@ export class WaveDirector {
       return this.#avecPorteur([boss], tick, anchorX, anchorY);
     }
 
-    const slot = WAVE_CYCLE[this.#wavesInPalier % WAVE_CYCLE.length] ?? WAVE_CYCLE[0];
+    const slot = waveSlot(
+      this.#wavesInPalier,
+      this.#bossGap,
+      waveNumber,
+      this.#bossWaveId === null,
+    );
     this.#wavesInPalier++;
-    if (!slot) {
-      return [];
-    }
     // L'effectif de la vague entiere, a l'echelle du palier et du creneau.
     const total = tirage * waveCountScale(this.#palier) * slot.size;
     const borne = (n: number): number => Math.max(1, Math.min(MAX_ENTITIES, Math.round(n)));

@@ -2901,7 +2901,7 @@ describe('les zones, les marques et les brulures dans le salon (etape 5a, tache 
         room.grantCard(1, { nature: CARD.WEAPON, refId: armeId });
       }
       const before = positionOf(room, 1);
-      const cible = monstreIndestructible(room, 610, before.x + 200, before.y);
+      const cible = monstreIndestructible(room, 610, before.x - 200, before.y);
       const x0 = room.horde.x[room.horde.slotOf(cible)] ?? 0;
       const y0 = room.horde.y[room.horde.slotOf(cible)] ?? 0;
       joue(room, 60, remarqueBraise(cible, 2));
@@ -4381,7 +4381,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
   it('annonce UNE fois, tient le boss immobile pendant le chargement, puis le fait traverser le couloir sans jamais rien annoncer de plus', () => {
     const room = new Room(0xc0de_5b15);
     room.join(1);
-    room.debugPlace(1, 3500, 2300); // du sol plat a 600 px de chaque cote
+    room.debugPlace(1, 2560, 5600); // du sol plat a 600 px de chaque cote
     const bossId = jusquAuBoss(room);
     const tickApparition = room.tick;
     const ancre = positionOf(room, 1);

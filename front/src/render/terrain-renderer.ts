@@ -265,7 +265,11 @@ export async function buildTerrain(world: WorldMap, assetsBase: string): Promise
   const layout = layoutOf(world);
   const { base, levels, foam } = groundTiles(layout);
   const depth = Z.Levels + levels.length * 2 + 1;
-  const ground = new Container();
+  // ⚠️ **Le sol a son propre groupe de rendu.** Les calques du dessus changent
+  // de structure presque a chaque image ; dans le meme groupe, Pixi reparcourt
+  // alors les milliers de tuiles du sol a chaque fois (mesure : 10,4 ms contre
+  // 3,8 ms par image a quatre joueurs).
+  const ground = new Container({ isRenderGroup: true });
   const span = layout.size * TILE;
   // L'eau deborde largement : la camera peut montrer au-dela du bord.
   ground.addChild(new Graphics().rect(-span, -span, 3 * span, 3 * span).fill(WATER_COLOR));

@@ -358,7 +358,7 @@ export const FACING_DEAD_ZONE_PX = 0.05;
  * devie sans propulser) — soit, a `TICK_HZ = 30`, 3,2 a 4,3 px par tick. Le
  * seuil garde une marge tres large : ce qui compte est qu'il reste tres
  * inferieur a la distance separant deux points sans rapport sur une carte de
- * `MAP_SIZE = 6000` px.
+ * `MAP_SIZE = 7040` px.
  */
 export const FACING_MAX_STEP_PX = 96;
 
@@ -487,7 +487,10 @@ export class HordeRenderer {
     )) as AtlasManifest;
     // `Texture.from` est synchrone : elle ne telecharge rien. Il faut passer
     // par `Assets.load` pour recuperer l'atlas depuis son URL.
-    const atlas = await Assets.load<Texture>(`${this.assetsBase}/derived/${manifest.image}`);
+    // Le manifeste nomme le PNG, que lisent les versions deja deployees : le
+    // WebP sans perte est le meme atlas, pose a cote.
+    const image = manifest.image.replace(/\.png$/, '.webp');
+    const atlas = await Assets.load<Texture>(`${this.assetsBase}/derived/${image}`);
     this.adoptAtlas(manifest, atlas);
   }
 

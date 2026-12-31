@@ -36,7 +36,7 @@ l'atlas a de la place : l'outil imprime ce qu'il en reste.
 
     python3 tools/build_monster_atlas.py
 
-Sortie : assets/tinyswords/derived/monsters.png et monsters.json
+Sortie : assets/tinyswords/derived/monsters.{png,webp} et monsters.json
 ⚠️ Derivee du pack, donc jamais committee. Voir NOTICE-assets.md.
 """
 
@@ -323,7 +323,10 @@ def main() -> None:
         )
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    # Le meme atlas en double : le front charge le WebP (sans perte, plus leger) ;
+    # le PNG sert encore les versions deployees avant lui.
     atlas.save(OUT_DIR / "monsters.png")
+    atlas.save(OUT_DIR / "monsters.webp", lossless=True, quality=100, method=6)
     (OUT_DIR / "monsters.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
     used = sum(

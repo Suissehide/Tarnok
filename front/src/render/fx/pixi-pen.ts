@@ -8,13 +8,13 @@ import {
   type TextureSource,
 } from 'pixi.js';
 
-import armesUrl from '../../assets/fx/armes.png';
+import armesUrl from '../../assets/fx/armes.webp';
 import forgeMeta from '../../assets/fx/forge.json';
-import forgeUrl from '../../assets/fx/forge.png';
+import forgeUrl from '../../assets/fx/forge.webp';
 import ringMeta from '../../assets/fx/rempart.json';
-import ringUrl from '../../assets/fx/rempart.png';
+import ringUrl from '../../assets/fx/rempart.webp';
 import soilMeta from '../../assets/fx/sols.json';
-import soilUrl from '../../assets/fx/sols.png';
+import soilUrl from '../../assets/fx/sols.webp';
 import { iconUrl } from '../../ui/icons';
 import type { Strip } from './clips';
 import { cellOf, loadParticles, type Ramp, SHEETS, type Sheet, tintedSheet } from './particles';

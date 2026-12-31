@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Depose l'atlas de la horde (derive du pack, jamais committe) sur MinIO :
-# assets/tinyswords/derived/monsters.{png,json} -> bucket `tiny-swords`.
+# assets/tinyswords/derived/monsters.{png,webp,json} -> bucket `tiny-swords`.
 #
 # Meme lecture de `.env` que fetch-assets.sh. La cle doit avoir `s3:PutObject` :
 # l'acces anonyme du bucket n'a que `s3:GetObject`.
@@ -27,7 +27,7 @@ SRC="$ROOT/assets/tinyswords/derived"
 PREFIX="${MINIO_PREFIX:-}"
 REMOTE="$MINIO_BUCKET${PREFIX:+/$PREFIX}/derived"
 
-for f in monsters.png monsters.json; do
+for f in monsters.png monsters.webp monsters.json; do
   [ -f "$SRC/$f" ] || { echo "$SRC/$f manquant : lancer python3 tools/build_monster_atlas.py" >&2; exit 1; }
 done
 grep -q '"prescaled": true' "$SRC/monsters.json" || {
@@ -37,9 +37,9 @@ grep -q '"prescaled": true' "$SRC/monsters.json" || {
 
 if command -v mc >/dev/null 2>&1; then
   mc alias set tarnok-minio "$MINIO_ENDPOINT" "$MINIO_ACCESS_KEY" "$MINIO_SECRET_KEY" >/dev/null
-  mc cp "$SRC/monsters.png" "$SRC/monsters.json" "tarnok-minio/$REMOTE/"
+  mc cp "$SRC/monsters.png" "$SRC/monsters.webp" "$SRC/monsters.json" "tarnok-minio/$REMOTE/"
 elif command -v aws >/dev/null 2>&1; then
-  for f in monsters.png monsters.json; do
+  for f in monsters.png monsters.webp monsters.json; do
     AWS_ACCESS_KEY_ID="$MINIO_ACCESS_KEY" \
     AWS_SECRET_ACCESS_KEY="$MINIO_SECRET_KEY" \
     AWS_DEFAULT_REGION=us-east-1 \

@@ -22,7 +22,7 @@ import {
   Texture,
 } from 'pixi.js';
 
-import drawnUrl from '../assets/fx/armes.png';
+import drawnUrl from '../assets/fx/armes.webp';
 import { type ClipFrame, clipFrame, clipTicks, headStrips, type Strip } from './fx/clips';
 import { loadParticles, SHEETS, tintedSheet } from './fx/particles';
 
