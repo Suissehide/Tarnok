@@ -1475,14 +1475,14 @@
   }
   .etiq .nom {
     font: 600 31px / 1 var(--titre);
-    margin: 12px -8px 4px;
+    margin: 12px -8px 10px;
     min-height: 40px;
     display: grid;
     place-items: center;
   }
   /* Le bandeau d'element prend la place : un nom sur deux lignes le touchait. */
   .etiq:has(.draft-card__element) .nom {
-    margin: 7px -8px 0;
+    margin: 7px -8px 10px;
   }
   .vers {
     width: 0;
@@ -2368,7 +2368,7 @@
   .etiq .pile {
     font: 700 24px / 1.1 var(--texte);
     color: #2d6f3a;
-    margin: 0 -10px;
+    margin: 0 -7px;
   }
   /* Un bonus ne se coupe pas : la ligne casse entre deux. */
   .etiq .pile span {
