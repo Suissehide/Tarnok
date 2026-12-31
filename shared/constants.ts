@@ -465,9 +465,8 @@ export const RETALIATION_RADIUS = 150;
 
 /**
  * Degats bruts d'un Choc thermique sur chaque ennemi dans `REACTION_RADIUS`.
- * Plus que `HEAVY_HP` (45) : la reaction tue la pietaille lourde d'un coup, la
- * ou la Braise seule ne fait qu'entamer sa reserve. L'etat persistant est
- * discret, la reaction spectaculaire.
+ * Elle tue nuee et troupe d'un coup, et entame d'un bon tiers une brute. L'etat
+ * persistant est discret, la reaction spectaculaire.
  *
  * ⚠️ **Reglage de jeu, pas un invariant** : **aucun test ne doit ecrire 60 en
  * dur** — les assertions se derivent de cette constante, ou la comparent a
@@ -518,7 +517,7 @@ export const PALIER_COUNT_SCALE = 0.15;
 export const PALIER_HP_SCALE = 1.25;
 
 /**
- * Base de la montee des points de vie des monstres : `x 1,18^(niveau - 1)` au
+ * Base de la montee des points de vie des monstres : `x 1,22^(niveau - 1)` au
  * niveau d'equipe `niveau` (`monsterHp`, `shared/paliers.ts`). TOUS les
  * monstres la suivent, pietaille legere comprise, le boss et le porteur aussi.
  *
@@ -531,10 +530,10 @@ export const PALIER_HP_SCALE = 1.25;
  * seules (Risk of Rain : l'accumulation fait la puissance), dont les cartes
  * « degats » d'arme se COMPOSENT (`DAMAGE_PER_UPGRADE`). C'est pour ca que la
  * pente suit celle d'une arme qu'on ameliore (`WEAPON_MASTERY`) : qui eparpille
- * ses cartes prend du retard, et c'est la pression voulue. 4,4 au niveau 10,
- * 23 au niveau 20. A regler au playtest.
+ * ses cartes prend du retard, et c'est la pression voulue. 6 au niveau 10,
+ * 44 au niveau 20. A regler au playtest.
  */
-export const LEVEL_HP_SCALE = 1.18;
+export const LEVEL_HP_SCALE = 1.22;
 
 /**
  * Or verse a l'equipe quand le boss du palier 0 tombe ; les paliers suivants

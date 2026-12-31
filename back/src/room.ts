@@ -103,7 +103,9 @@ import {
 } from '@shared/onde-frappe';
 import {
   bossHp,
+  coupsScale,
   extractGold,
+  grosHpScale,
   levelHpScale,
   monsterHp,
   palierGold,
@@ -1169,9 +1171,14 @@ export class Room {
     return this.#players.get(playerId)?.contactInvulnTicks ?? 0;
   }
 
+  /**
+   * L'armure EFFECTIVE du tick, coups du palier compris (`coupsScale`) : tous les
+   * coups passent par elle (`hurtPlayer`), donc aucune source n'est oubliee.
+   */
   #refreshArmor(): void {
+    const coups = coupsScale(this.palier);
     for (const p of this.#players.values()) {
-      p.armor = this.armorOf(p.id);
+      p.armor = 1 - (1 - this.armorOf(p.id)) * coups;
     }
   }
 
@@ -2454,7 +2461,9 @@ export class Room {
   #scaleMonsterHp(depuis: number): void {
     const niveau = this.#level;
     for (let i = depuis; i < this.horde.count; i++) {
-      this.horde.hp[i] = monsterHp(this.horde.hp[i] ?? 0, niveau);
+      const { role } = archetypeOf(this.horde.archetype[i] ?? 0);
+      this.horde.hp[i] =
+        monsterHp(this.horde.hp[i] ?? 0, niveau) * grosHpScale(role, this.#players.size);
     }
   }
 
@@ -3177,7 +3186,8 @@ export class Room {
       [...this.#players.values()],
       this.#tick,
       this.#zones,
-      levelHpScale(this.#level),
+      // L'explosion suit les PV d'une brute, equipe comprise : la chaine tient.
+      levelHpScale(this.#level) * grosHpScale('brute', this.#players.size),
     );
     for (const id of ids) {
       const b = kamikazes.get(id);

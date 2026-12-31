@@ -352,7 +352,7 @@ describe("la divergence du palier sur le nombre d'ennemis", () => {
     // juge en jeu, pas ici.
     // Les armes suivent : `LEVEL_HP_SCALE` et `WEAPON_MASTERY` montent ensemble.
     expect(facteur).toBeGreaterThan(2);
-    expect(facteur).toBeLessThan(12);
+    expect(facteur).toBeLessThan(18);
   });
 
   /**
