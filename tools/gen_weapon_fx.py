@@ -393,9 +393,20 @@ def t_dague(g, u):
 
 
 def t_moulin(g, u):
-    ribbon(g, u, 104, 10, 'sang', wave=13, turns=1.3)
-    ribbon(g, u, 104, 10, 'sang', wave=13, turns=1.3, phase=math.pi)
-    motes(g, u, 3, 'sang', 104, 14, 5, drift=8, star=False)
+    """Un coup de faux : la trace se courbe du cote ou la roue tourne (+y), comme ses bras."""
+    grow = min(1, (u + 2) / 8)
+    for r, width, span, cuts in ((82, 11, 1.6, (0, .16, .4, .64)), (66, 4.5, 1.1, (9, 0, .3, .7))):
+        # Un arc de cercle tangent au vol a la tete ; `q` : 0 a la tete, 1 au bout de la queue.
+        dy = Y - r - (82 - r) * .7
+        q = np.arctan2(-X, -dy) / (span * grow)
+        w = width * np.maximum(0, 1 - q) ** .9 * np.minimum(1, .45 + q * 4)
+        d = np.abs(np.hypot(X, dy) - r)
+        g.tones(np.where((q >= 0) & (q < 1) & (w > .6), 1 - d / np.maximum(w, .1) - q * .35, -1), 'sang', cuts)
+    for i in range(3):
+        t = (u - i * 4) % 12
+        if u >= i * 4:
+            a = .35 + 1.1 * t / 12
+            g.spark(-math.sin(a) * 92, 82 - math.cos(a) * 92, 6 * (1 - t / 12) + 1, 'sang', t > 5)
 
 
 def t_arbalete(g, u):

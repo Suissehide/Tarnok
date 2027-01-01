@@ -425,7 +425,7 @@ describe('HEAVY_BLAST_RADIUS — a qui le souffle appartient', () => {
     const grenade = tirs.reduce((a, b) => (a.blastRadius >= b.blastRadius ? a : b));
     for (const w of tirs) {
       if (w.blastRadius > 0 && w !== grenade) {
-        expect(w.blastRadius, w.name).toBe(HEAVY_BLAST_RADIUS);
+        expect(w.blastRadius, w.name).toBeGreaterThanOrEqual(HEAVY_BLAST_RADIUS);
         expect(w.blastRadius, w.name).toBeLessThan(grenade.blastRadius);
       }
     }

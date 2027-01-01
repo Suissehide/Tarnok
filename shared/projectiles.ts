@@ -23,8 +23,6 @@ import {
   REHIT_TICKS,
   RICOCHET_MIN_LIFE_TICKS,
   RICOCHET_RANGE,
-  SINUS_AMPLITUDE,
-  SINUS_PERIOD_TICKS,
   SPIRAL_RAD_PER_TICK,
   type Weapon,
 } from './weapons';
@@ -205,7 +203,7 @@ export class Projectiles {
    *
    * ponytail: un seul souvenir, donc A -> B -> A reste possible si le
    * projectile recroise sa premiere cible apres une autre — rare pour ceux qui
-   * l'utilisent encore (droit, mortier, sinus). L'orbite et le boomerang, qui
+   * l'utilisent encore (droit, mortier). L'orbite et le boomerang, qui
    * recroisent par construction, tiennent l'anneau `#ringId` a la place.
    */
   readonly #lastHit: Int32Array;
@@ -233,10 +231,10 @@ export class Projectiles {
   readonly #growth: Float32Array;
   /** Sauts de Foudre en plus — recopie de `Weapon.chain`. */
   readonly #chain: Uint8Array;
-  /** Vitesse de base (px/s) : celle du boomerang a l'aller, de la ligne du sinus, du guidage. */
+  /** Vitesse de base (px/s) : celle du boomerang a l'aller, du guidage. */
   readonly #speed: Float32Array;
   /**
-   * Cap de la ligne de vol (droit, mortier, sinus, boomerang a l'aller), ou
+   * Cap de la ligne de vol (droit, mortier, boomerang a l'aller), ou
    * angle courant sur le cercle pour l'orbite.
    */
   readonly #angle: Float32Array;
@@ -595,7 +593,7 @@ export class Projectiles {
    * Direction de vol du projectile de ce slot, en radians.
    *
    * Calculee a la demande depuis la vitesse plutot que stockee. ⚠️ Ce n'est
-   * pas `#angle` : l'orbite, le boomerang et le sinus remettent `vx/vy` a la
+   * pas `#angle` : l'orbite et le boomerang remettent `vx/vy` a la
    * vitesse REELLE de leur dernier pas, c'est elle qui oriente le
    * sprite — `#angle` est le cap de la ligne, ou l'angle sur le cercle.
    */
@@ -663,10 +661,8 @@ export class Projectiles {
       } else {
         if (motion === MOTION.orbite) {
           this.#orbit(i, dt, age + 1, anchor);
-        } else if (motion === MOTION.boomerang) {
-          this.#boomerang(i, dt, age, anchor);
         } else {
-          this.#sinus(i, dt, age + 1);
+          this.#boomerang(i, dt, age, anchor);
         }
         // La vitesse REELLE du pas : c'est elle que `headingAt` lit. Un pas
         // nul garde la precedente plutot que de diviser par zero.
@@ -759,19 +755,6 @@ export class Projectiles {
     if (d * (1 - k) < BOOMERANG_CATCH_PX) {
       this.#ticksRemaining[i] = 0;
     }
-  }
-
-  /** Le point de ligne avance tout droit ; le projectile ondule autour, perpendiculairement. */
-  #sinus(i: number, dt: number, age: number): void {
-    const a = this.#angle[i] ?? 0;
-    const step = (this.#speed[i] ?? 0) * dt;
-    const ox = (this.#ox[i] ?? 0) + Math.cos(a) * step;
-    const oy = (this.#oy[i] ?? 0) + Math.sin(a) * step;
-    this.#ox[i] = ox;
-    this.#oy[i] = oy;
-    const off = sinusOffset(age);
-    this.x[i] = ox - Math.sin(a) * off;
-    this.y[i] = oy + Math.cos(a) * off;
   }
 
   /**
@@ -1071,16 +1054,7 @@ export class Projectiles {
   #ricochet(i: number, horde: Horde, hitId: number, hitSlot: number): boolean {
     this.x[i] = horde.x[hitSlot] ?? this.x[i] ?? 0;
     this.y[i] = horde.y[hitSlot] ?? this.y[i] ?? 0;
-    const ok = this.#aim(i, horde, RICOCHET_RANGE, Number.POSITIVE_INFINITY, hitId);
-    if (ok && this.#motion[i] === MOTION.sinus) {
-      // La ligne du sinus repart de l'impact, decalee de l'ecart du moment :
-      // le projectile continue son onde depuis la, sans saut lateral.
-      const a = this.#angle[i] ?? 0;
-      const off = sinusOffset(this.#age[i] ?? 0);
-      this.#ox[i] = (this.x[i] ?? 0) + Math.sin(a) * off;
-      this.#oy[i] = (this.y[i] ?? 0) - Math.cos(a) * off;
-    }
-    return ok;
+    return this.#aim(i, horde, RICOCHET_RANGE, Number.POSITIVE_INFINITY, hitId);
   }
 
   #removeAt(slot: number): void {
@@ -1153,11 +1127,6 @@ export function distanceToSegmentSquared(
   const dx = px - cx;
   const dy = py - cy;
   return dx * dx + dy * dy;
-}
-
-/** Ecart lateral du sinus a l'age `age` : `SINUS_AMPLITUDE` au plus. */
-function sinusOffset(age: number): number {
-  return SINUS_AMPLITUDE * Math.sin((TAU * age) / SINUS_PERIOD_TICKS);
 }
 
 function clamp01(t: number): number {

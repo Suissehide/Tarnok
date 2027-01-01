@@ -21,7 +21,6 @@ import {
   ORBIT_RADIUS,
   projectileTrailPx,
   REHIT_TICKS,
-  SINUS_AMPLITUDE,
   SPIRAL_RAD_PER_TICK,
   WEAPONS,
   weaponOf,
@@ -842,13 +841,11 @@ describe('Projectiles.collide — transpercer', () => {
     expect(degats).toEqual([arme.damage, arme.damage, arme.damage]);
   });
 
-  it('rend au catalogue une arme qui transperce, et une seule', () => {
+  it('ne laisse transpercer que des armes LENTES', () => {
     const perceuses = WEAPONS.filter((w) => w.pierce > 0);
     expect(perceuses.length).toBeGreaterThan(0);
     for (const w of perceuses) {
-      // Le transpercage appartient aux armes LENTES a projectile unique : une
-      // arme rapide qui traverse frapperait toute une file a chaque tick.
-      expect(w.projectileCount, w.name).toBe(1);
+      // Une arme rapide qui traverse frapperait toute une file a chaque tick.
       expect(w.cooldownTicks, w.name).toBeGreaterThanOrEqual(30);
     }
   });
@@ -1396,27 +1393,6 @@ describe('Projectiles — les trajectoires de l etape 12', () => {
     });
   });
 
-  describe('sinus', () => {
-    it('ondule autour de sa ligne, d au plus l amplitude, sans perdre son avance', () => {
-      const FRONDE: Weapon = { ...SINGLE, motion: 'sinus', projectileLifeTicks: 40 };
-      const p = new Projectiles(4);
-      p.fireSalvoDirected(FRONDE, 0, 0, 0, 1, 0);
-      let ecartMax = 0;
-      let capMax = 0;
-      for (let t = 1; t < 40; t++) {
-        p.step(DT);
-        // La ligne : +x a 100 px/s. L'ecart : le long de y.
-        expect(p.x[0] ?? 0).toBeCloseTo((100 * t) / TICK_HZ, 3);
-        ecartMax = Math.max(ecartMax, Math.abs(p.y[0] ?? 0));
-        capMax = Math.max(capMax, Math.abs(p.headingAt(0)));
-      }
-      expect(ecartMax).toBeLessThanOrEqual(SINUS_AMPLITUDE + 1e-3);
-      // Il ondule vraiment, et le sprite le suit.
-      expect(ecartMax).toBeGreaterThan(SINUS_AMPLITUDE * 0.9);
-      expect(capMax).toBeGreaterThan(0.5);
-    });
-  });
-
   describe('croissance', () => {
     it('elargit la touche en vol : un ennemi hors de portee au depart finit touche', () => {
       // Un projectile immobile : seul son rayon change.
@@ -1554,7 +1530,7 @@ describe('Projectiles — les trajectoires de l etape 12', () => {
       ['orbite', { motion: 'orbite', projectileLifeTicks: 40 }],
       ['boomerang', { motion: 'boomerang', projectileSpeed: 600, projectileLifeTicks: 30 }],
       ['mortier', { motion: 'mortier', projectileSpeed: 300 }],
-      ['sinus', { motion: 'sinus', projectileSpeed: 400, bounces: 2, projectileLifeTicks: 20 }],
+      ['ricochet', { projectileSpeed: 400, bounces: 2, projectileLifeTicks: 20 }],
       ['croissance', { growth: 1.5, pierce: 3, projectileSpeed: 300, projectileLifeTicks: 20 }],
       ['eclats', { fragments: 8, projectileSpeed: 300 }],
       ['spirale', { emission: 'spirale', projectileCount: 3, pierce: 5, projectileLifeTicks: 20 }],

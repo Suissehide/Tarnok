@@ -469,7 +469,7 @@ export const HOMING_RANGE = 420;
  * Les mouvements d'un projectile, et leur code sur le
  * `Uint8Array` de `Projectiles`. `droit` vaut 0 : un tableau neuf est droit.
  */
-export const MOTION = { droit: 0, orbite: 1, boomerang: 2, mortier: 3, sinus: 4 } as const;
+export const MOTION = { droit: 0, orbite: 1, boomerang: 2, mortier: 3 } as const;
 export type Motion = keyof typeof MOTION;
 /** Rayon de l'orbite autour de l'ancre, en pixels monde. */
 export const ORBIT_RADIUS = 72;
@@ -490,10 +490,6 @@ export const BOOMERANG_CATCH_PX = 24;
 export const SPIRAL_RAD_PER_TICK = 0.35;
 /** Hauteur de la cloche d'un mortier a mi-vol — rendu seul, la simulation reste au sol. */
 export const MORTAR_APEX_PX = 90;
-/** Ecart lateral maximal d'un projectile en sinus autour de sa ligne, en pixels monde. */
-export const SINUS_AMPLITUDE = 36;
-/** Periode de l'ondulation, en ticks. */
-export const SINUS_PERIOD_TICKS = 12;
 /** Degats d'un eclat, en fraction des degats du projectile qui eclate. */
 export const FRAGMENT_DAMAGE_RATIO = 0.35;
 /** Echelle d'un eclat, en fraction de celle du projectile qui eclate. */
@@ -768,7 +764,12 @@ const WEAPON_DEFS: readonly (Omit<
     element: ELEMENT.GIVRE,
   },
   {
-    // Salve tres large a courte portee : l'extreme de la dispersion.
+    // Salve large a courte portee, qui traverse le premier rang.
+    //
+    // ⚠️ **Il faut que les grains PORTENT** : a 147 px et un quart de tour
+    // d'ouverture, la moitie de la salve passait a cote et le reste demandait
+    // d'etre au contact. 260 px et 60 degres : deux ou trois grains par corps a
+    // mi-portee, tous a bout portant.
     name: 'Tromblon',
     perks: [
       UPGRADE.SALVO,
@@ -791,10 +792,11 @@ const WEAPON_DEFS: readonly (Omit<
     },
     cooldownTicks: 30,
     damage: 6,
-    projectileSpeed: 550,
-    projectileLifeTicks: 8,
+    projectileSpeed: 600,
+    projectileLifeTicks: 13,
     projectileCount: 8,
-    spreadRadians: Math.PI / 2,
+    spreadRadians: Math.PI / 3,
+    pierce: 1,
   },
   {
     // ⚠️ **LE FAISCEAU.** Il ne pose aucun projectile : a chaque recharge, il
@@ -959,7 +961,7 @@ const WEAPON_DEFS: readonly (Omit<
     // qui n'illumine rien.
     look: {
       shape: 'masse',
-      diameterPx: 23,
+      diameterPx: 26,
       tint: 0x5c3a21,
       glow: 0.15,
       trailTicks: 1.3,
@@ -967,14 +969,17 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'fumee',
     },
     cooldownTicks: 40,
-    damage: 14,
-    projectileSpeed: 460,
-    projectileLifeTicks: 26,
+    damage: 17,
+    // ⚠️ **Un vol COURT** : en 26 ticks, l'ennemi vise avait avance d'un souffle
+    // entier et le chaudron tombait derriere lui. Meme portee, moitie moins de vol.
+    projectileSpeed: 750,
+    projectileLifeTicks: 16,
     projectileCount: 1,
     spreadRadians: 0.05,
     element: ELEMENT.POIX,
-    // Souffle de contact : voir `HEAVY_BLAST_RADIUS`. Le seul coup du mortier.
-    blastRadius: HEAVY_BLAST_RADIUS,
+    // Le seul coup du mortier : plus large qu'un souffle de contact, moins que
+    // la grenade.
+    blastRadius: 55,
     motion: 'mortier',
   },
   {
@@ -1144,8 +1149,9 @@ const WEAPON_DEFS: readonly (Omit<
     // d'ennemi en ennemi (`bounces`) — l'arme des hordes serrees, la ou
     // l'arc lourd veut des files.
     //
-    // ⚠️ **Il ONDULE** (`motion: 'sinus'`, `SINUS_AMPLITUDE` px de part et
-    // d'autre de sa ligne). La ligne repart de chaque impact.
+    // ⚠️ **Il file DROIT, et vite** : il ondulait de 36 px de part et d'autre
+    // de sa ligne, donc il manquait ce qu'on visait. Ce qui le distingue, c'est
+    // le ricochet, pas la trajectoire.
     name: 'Pierre runique',
     perks: [UPGRADE.RICOCHET, UPGRADE.SALVO, UPGRADE.VELOCITY, UPGRADE.VENOM, UPGRADE.OPENING],
     look: {
@@ -1159,12 +1165,11 @@ const WEAPON_DEFS: readonly (Omit<
     },
     cooldownTicks: 24,
     damage: 10,
-    projectileSpeed: 620,
-    projectileLifeTicks: 26,
+    projectileSpeed: 780,
+    projectileLifeTicks: 22,
     projectileCount: 1,
     spreadRadians: 0.05,
     bounces: 3,
-    motion: 'sinus',
   },
   {
     // Le missile : lent, mais il trouve sa cible (`homing`). Le seul tir qui

@@ -172,7 +172,7 @@ function distanceDeTir(w: Weapon): number {
  * projectiles ecarte chacun de `spreadRadians / 2` : la bobine-tesla (0,2 rad)
  * manquerait une cible a 350 px de 33 px, soit juste au-dela de
  * `PROJECTILE_HIT_RADIUS`. Pas de guidage ni de ricochet (ils iraient marquer
- * la cible d'une autre phase), pas d'orbite, de sinus ni de spirale (leur
+ * la cible d'une autre phase), pas d'orbite ni de spirale (leur
  * trace n'est pas la visee), pas de halo ni d'invocation (ils ne visent rien).
  *
  * ⚠️ **La frappe est admise malgre ses trois impacts** : elle ne disperse
