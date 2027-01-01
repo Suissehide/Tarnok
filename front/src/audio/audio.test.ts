@@ -13,6 +13,7 @@ const calme: CueSnapshot = {
   boss: false,
   bossCharging: false,
   abilityCooldown: 0,
+  dashCooldown: 0,
   pings: 0,
   lastPingIntent: -1,
   porteurs: 0,

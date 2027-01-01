@@ -1,5 +1,9 @@
-import { MAP_SIZE, PLAYER_SPEED, RECONCILE_TAU_MS } from '@shared/constants';
+import { MAP_SIZE, PLAYER_SPEED, RECONCILE_TAU_MS, TICK_HZ } from '@shared/constants';
+import { DASH_SPEED_FACTOR, DASH_TICKS } from '@shared/dash';
 import { moveOnMap } from '@shared/worldmap';
+
+/** Sans `DASHED` au bout de ce delai, le dash est tenu pour refuse, en secondes. */
+const DASH_ACK_TIMEOUT_S = 0.5;
 
 /** Le masque que le serveur applique au deplacement (`Room.step`), meme geometrie. */
 export interface MoveMap {
@@ -29,6 +33,12 @@ export class PredictedPlayer {
   /** Ecart entre ce qu'on affiche et ce que la simulation locale croit. */
   #errorX = 0;
   #errorY = 0;
+  /** Le dash en cours : secondes restantes et direction unitaire. */
+  #dashLeft = 0;
+  #dashX = 0;
+  #dashY = 0;
+  /** Secondes pendant lesquelles les snapshots, en retard sur le dash, sont ignores. */
+  #hold = 0;
   /** La poussee des gardiens (`pushOutOfGuards` sur la horde locale) ; absente en test. */
   guards: ((x: number, y: number) => { dx: number; dy: number }) | null = null;
 
@@ -63,6 +73,24 @@ export class PredictedPlayer {
     return this.#y + this.#errorY;
   }
 
+  /** Part en dash vers `(dirX, dirY)`, non nul, comme `Room.dash`. */
+  dash(dirX: number, dirY: number): void {
+    const len = Math.hypot(dirX, dirY);
+    this.#hold = DASH_ACK_TIMEOUT_S;
+    this.#dashLeft = DASH_TICKS / TICK_HZ;
+    this.#dashX = dirX / len;
+    this.#dashY = dirY / len;
+  }
+
+  /**
+   * Le salon a accepte le dash : ses snapshots l'auront parcouru dans
+   * `DASH_TICKS`. Les croire avant ramenerait le joueur en arriere en plein
+   * elan (jusqu'a -21 px par image, mesure a 120 ms d'aller-retour).
+   */
+  dashAccepted(): void {
+    this.#hold = DASH_TICKS / TICK_HZ;
+  }
+
   /**
    * `moveX` et `moveY` sont normalises dans [-1, 1]. `scale` est le meme
    * facteur que `Room#movementScale` cote serveur (`0` pendant le gel de la
@@ -85,8 +113,17 @@ export class PredictedPlayer {
       ny /= len;
     }
 
-    const dx = nx * speed * dt * scale;
-    const dy = ny * speed * dt * scale;
+    // Le dash prend sa part de l'image, la marche le reste : la distance ne
+    // depend pas de la cadence. Un monde fige ne l'entame pas.
+    const dashing = scale > 0 ? Math.min(dt, this.#dashLeft) : 0;
+    this.#dashLeft -= dashing;
+    if (scale > 0) {
+      this.#hold = Math.max(0, this.#hold - dt);
+    }
+    const boost = dashing * DASH_SPEED_FACTOR;
+    const walking = dt - dashing;
+    const dx = (nx * walking + this.#dashX * boost) * speed * scale;
+    const dy = (ny * walking + this.#dashY * boost) * speed * scale;
     if (this.map) {
       const m = this.map;
       const pos = moveOnMap(
@@ -143,6 +180,9 @@ export class PredictedPlayer {
 
   /** Le serveur a parle. On le croit, mais on ne le montre pas d'un coup. */
   reconcile(serverX: number, serverY: number): void {
+    if (this.#hold > 0) {
+      return;
+    }
     this.#errorX += this.#x - serverX;
     this.#errorY += this.#y - serverY;
     this.#x = serverX;
@@ -155,6 +195,8 @@ export class PredictedPlayer {
     this.#y = y;
     this.#errorX = 0;
     this.#errorY = 0;
+    this.#hold = 0;
+    this.#dashLeft = 0;
   }
 }
 

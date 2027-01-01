@@ -420,12 +420,17 @@ export function paintAbility(
     el.icon.src = src;
   }
   el.name.textContent = classe.label;
+  paintCooldown(el, cooldownTicks, ABILITY_COOLDOWN_TICKS[classe.verb]);
+}
+
+/** Une case a recharge : l'aiguille balaie la part qui reste, les secondes la comptent. */
+export function paintCooldown(
+  el: { box: HTMLElement; cooldown: HTMLElement },
+  cooldownTicks: number,
+  totalTicks: number,
+): void {
   const pret = cooldownTicks <= 0;
   el.box.dataset.ready = pret ? 'true' : 'false';
-  // L'aiguille balaie la part de recharge qui reste.
-  el.box.style.setProperty(
-    '--p',
-    `${Math.min(1, cooldownTicks / ABILITY_COOLDOWN_TICKS[classe.verb])}`,
-  );
+  el.box.style.setProperty('--p', `${Math.min(1, cooldownTicks / totalTicks)}`);
   el.cooldown.textContent = pret ? '' : `${Math.ceil(cooldownTicks / TICK_HZ)}`;
 }

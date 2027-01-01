@@ -341,6 +341,7 @@ export class Stage {
       state.absent,
       // Etape 19 : le pseudo au-dessus des allies.
       state.nameOf,
+      state.dashes,
     );
 
     this.#centerOn(state);

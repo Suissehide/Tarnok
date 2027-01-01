@@ -1,9 +1,12 @@
+import { TICK_HZ } from '@shared/constants';
+import { DASH_TICKS } from '@shared/dash';
 import {
   AnimatedSprite,
   Assets,
   type Container,
   Graphics,
   Rectangle,
+  Sprite,
   Text,
   Texture,
 } from 'pixi.js';
@@ -122,6 +125,11 @@ function paintBase(g: Graphics, color: number): Graphics {
 const RUN_EPSILON_PX = 0.4;
 /** Le joueur court encore ce long apres son dernier pas : pas de clignotement. */
 const RUN_HOLD_MS = 120;
+/** La trainee du dash : une silhouette tous les tant de px, qui s'efface en tant de ms. */
+const ECHO_GAP_PX = 26;
+const ECHO_FADE_MS = 240;
+const ECHO_ALPHA = 0.6;
+const DASH_MS = (DASH_TICKS / TICK_HZ) * 1000;
 
 /** Les deux planches et la taille d'image de `playerId` jouant `classId`. */
 export function unitSheets(
@@ -150,6 +158,9 @@ interface Body {
   lastX: number;
   lastY: number;
   lastMoveMs: number;
+  /** Ou la derniere silhouette de dash a ete posee. */
+  echoX: number;
+  echoY: number;
   facing: 1 | -1;
   running: boolean;
   /** Distance du centre aux pieds, en px monde : le tri en profondeur se fait aux pieds. */
@@ -180,6 +191,7 @@ export function framesOf(url: string, frame: number): Promise<Texture[]> {
 
 export class PlayerRenderer {
   readonly #bodies = new Map<number, Body>();
+  #echoes: { sprite: Sprite; bornMs: number }[] = [];
 
   constructor(
     private readonly assetsBase: string,
@@ -199,7 +211,10 @@ export class PlayerRenderer {
     absent: ReadonlySet<number> = NO_ABSENT,
     /** Le pseudo de chaque joueur (etape 19) ; absent, aucune etiquette. */
     nameOf?: (playerId: number) => string,
+    /** Debut du dernier dash de chacun (`RenderState.dashes`). */
+    dashes?: ReadonlyMap<number, number>,
   ): void {
+    this.#fadeEchoes(nowMs);
     const seen = new Set<number>();
     for (const p of players) {
       seen.add(p.id);
@@ -269,6 +284,15 @@ export class PlayerRenderer {
         b.ghost.gotoAndPlay(b.body.currentFrame);
       }
       b.running = running;
+      const since = nowMs - (dashes?.get(p.id) ?? Number.NEGATIVE_INFINITY);
+      if (since < 0 || since > DASH_MS) {
+        b.echoX = p.x;
+        b.echoY = p.y;
+      } else if (b.body && Math.hypot(p.x - b.echoX, p.y - b.echoY) >= ECHO_GAP_PX) {
+        this.#echo(b, depth, nowMs);
+        b.echoX = p.x;
+        b.echoY = p.y;
+      }
     }
     for (const [id, b] of this.#bodies) {
       if (!seen.has(id)) {
@@ -280,6 +304,34 @@ export class PlayerRenderer {
         this.#bodies.delete(id);
       }
     }
+  }
+
+  /** Pose une silhouette a la couleur du joueur, la ou il est. */
+  #echo(b: Body, depth: number, nowMs: number): void {
+    if (!b.body) {
+      return;
+    }
+    const sprite = new Sprite(b.body.texture);
+    sprite.anchor.set(0.5, 0.6);
+    sprite.position.copyFrom(b.body.position);
+    sprite.scale.copyFrom(b.body.scale);
+    sprite.tint = b.color;
+    sprite.zIndex = depth - 2;
+    sprite.alpha = ECHO_ALPHA;
+    this.depth.addChild(sprite);
+    this.#echoes.push({ sprite, bornMs: nowMs });
+  }
+
+  #fadeEchoes(nowMs: number): void {
+    this.#echoes = this.#echoes.filter(({ sprite, bornMs }) => {
+      const left = 1 - (nowMs - bornMs) / ECHO_FADE_MS;
+      if (left <= 0) {
+        sprite.destroy();
+        return false;
+      }
+      sprite.alpha = ECHO_ALPHA * left;
+      return true;
+    });
   }
 
   /** Une etiquette de pseudo a la couleur du joueur, contour sombre, au-dessus de tout le decor. */
@@ -328,6 +380,8 @@ export class PlayerRenderer {
       lastX: x,
       lastY: y,
       lastMoveMs: Number.NEGATIVE_INFINITY,
+      echoX: x,
+      echoY: y,
       facing: 1,
       running: false,
       // L'ancre est a 0,6 de la hauteur : les pieds sont 0,4 image plus bas.

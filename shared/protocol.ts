@@ -55,6 +55,10 @@ export const MSG = {
   DOWNED: 36,
   /** Salon -> clients : le monastere se repose jusqu'a ce tick. */
   SANCTUARY: 37,
+  /** Client -> salon : « je dash par la » (`type u8 · dirX i8 · dirY i8`). */
+  DASH: 38,
+  /** Salon -> clients : ce joueur vient de dasher (`type u8 · playerId u8`). */
+  DASHED: 39,
 } as const;
 
 export type MsgType = (typeof MSG)[keyof typeof MSG];
@@ -392,7 +396,9 @@ export type Message =
   | SanctuaryMessage
   | ResyncRequestMessage
   | NameMessage
-  | ReplayMessage;
+  | ReplayMessage
+  | DashMessage
+  | DashedMessage;
 
 export interface DraftOpenMessage {
   type: typeof MSG.DRAFT_OPEN;
@@ -1317,6 +1323,12 @@ export function decode(buf: ArrayBuffer): Message {
       return decodeDowned(buf);
     case MSG.SANCTUARY:
       return decodeSanctuary(buf);
+    case MSG.DASH: {
+      const dv = viewOf(buf, DASH_BYTES);
+      return { type: MSG.DASH, dirX: dv.getInt8(1), dirY: dv.getInt8(2) };
+    }
+    case MSG.DASHED:
+      return { type: MSG.DASHED, playerId: viewOf(buf, DASHED_BYTES).getUint8(1) };
     default:
       throw new Error(`type de message inconnu : ${type}`);
   }
@@ -2834,4 +2846,40 @@ export function encodeSanctuary(readyTick: number): ArrayBuffer {
 
 export function decodeSanctuary(buf: ArrayBuffer): SanctuaryMessage {
   return { type: MSG.SANCTUARY, readyTick: viewOf(buf, SANCTUARY_BYTES).getUint32(1, true) };
+}
+
+/** C -> S : la direction du dash, quantifiee comme les axes d'`INPUT`. */
+export interface DashMessage {
+  type: typeof MSG.DASH;
+  dirX: number;
+  dirY: number;
+}
+
+/**
+ * S -> C : pour le DESSIN seulement. La position d'un allie qui dash arrive
+ * deja par le `SNAPSHOT`, et le joueur local a predit le sien.
+ */
+export interface DashedMessage {
+  type: typeof MSG.DASHED;
+  playerId: number;
+}
+
+export const DASH_BYTES = 3;
+export const DASHED_BYTES = 2;
+
+export function encodeDash(dirX: number, dirY: number): ArrayBuffer {
+  const buf = new ArrayBuffer(DASH_BYTES);
+  const v = new DataView(buf);
+  v.setUint8(0, MSG.DASH);
+  v.setInt8(1, quantizeAxis(dirX));
+  v.setInt8(2, quantizeAxis(dirY));
+  return buf;
+}
+
+export function encodeDashed(playerId: number): ArrayBuffer {
+  const buf = new ArrayBuffer(DASHED_BYTES);
+  const v = new DataView(buf);
+  v.setUint8(0, MSG.DASHED);
+  v.setUint8(1, playerId);
+  return buf;
 }

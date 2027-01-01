@@ -15,6 +15,7 @@ import {
   decode,
   encodeAbilityUsed,
   encodeBossCharge,
+  encodeDashed,
   encodeDeaths,
   encodeDraftIntents,
   encodeDraftOpen,
@@ -653,6 +654,10 @@ class Session {
       this.room.useAbility(id, msg.aimX, msg.aimY);
       return;
     }
+    if (msg.type === MSG.DASH) {
+      this.room.dash(id, msg.dirX, msg.dirY);
+      return;
+    }
     if (msg.type === MSG.PING) {
       // Refus silencieux, mais envoi IMMEDIAT, contrairement au verbe : un ping
       // ne touche rien de la simulation, il n'a aucun ordre a tenir face a
@@ -760,6 +765,9 @@ class Session {
       this.#send(
         encodeAbilityUsed(used.tick, used.playerId, used.verb, used.x, used.y, used.targetId),
       );
+    }
+    for (const playerId of this.room.drainDashes()) {
+      this.#send(encodeDashed(playerId));
     }
     for (const zone of this.room.drainZones()) {
       this.#send(encodeZone(zone.kind, zone.x, zone.y, zone.bornTick, zone.by));
