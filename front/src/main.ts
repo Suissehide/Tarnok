@@ -1,6 +1,7 @@
 import { chargeWindsUpAt } from '@shared/boss';
 import type { AccountStats } from '@shared/challenges';
 import { classOf } from '@shared/classes';
+import { DASH_COOLDOWN_TICKS } from '@shared/dash';
 import { maxShieldOf } from '@shared/loadout';
 import { type LobbyMessage, NO_WEAPON } from '@shared/protocol';
 import { bonusesOf } from '@shared/shop';
@@ -49,11 +50,12 @@ import {
   type HudElements,
   paintAbility,
   paintAllies,
+  paintCooldown,
   paintHud,
   paintItemHelp,
   paintWeapons,
 } from './ui/hud';
-import { iconUrl, unitSprite } from './ui/icons';
+import { bonusIcon, iconUrl, unitSprite } from './ui/icons';
 import {
   easeBar,
   funnyLine,
@@ -566,6 +568,8 @@ function join(code: string, rejoining = false, replaying = false): void {
     cooldown: el('hud-ability-cooldown'),
     name: el('hud-ability-name'),
   };
+  const dashElements = { box: el('hud-dash'), cooldown: el('hud-dash-cooldown') };
+  el<HTMLImageElement>('hud-dash-icon').src = bonusIcon('speed');
   const alliesRoot = el('hud-allies');
   const wheelElements = { wheel: el('hud-wheel'), name: el('hud-reaction') };
   let lastMinimap = 0;
@@ -876,6 +880,9 @@ function join(code: string, rejoining = false, replaying = false): void {
         }
       }
     }
+    if (e.key === 'Shift' && !e.repeat && !hud.classList.contains('hidden') && !paused) {
+      client.dash();
+    }
     // H replie ou deplie l'aide des combinaisons, en jeu seulement.
     if (
       e.key.toLowerCase() === 'h' &&
@@ -1047,6 +1054,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         client,
       );
       paintAbility(abilityElements, client.localClassId, client.abilityCooldownTicks);
+      paintCooldown(dashElements, client.dashCooldownTicks, DASH_COOLDOWN_TICKS);
       eventPanel.update(
         client.event,
         client.eventResult,
@@ -1146,6 +1154,7 @@ function join(code: string, rejoining = false, replaying = false): void {
         bossCharging:
           client.bossCharge !== null && chargeWindsUpAt(client.bossCharge, client.hordeTick),
         abilityCooldown: client.abilityCooldownTicks,
+        dashCooldown: client.dashCooldownTicks,
         pings: client.pingCount,
         lastPingIntent: client.lastPingIntent,
         porteurs: client.porteurCount,

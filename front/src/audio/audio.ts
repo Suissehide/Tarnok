@@ -29,6 +29,7 @@ export type Cue =
   | 'charge'
   | 'boss'
   | 'ability'
+  | 'dash'
   | 'click'
   | 'ping-viens'
   | 'ping-danger'
@@ -50,6 +51,7 @@ export interface CueSnapshot {
   boss: boolean;
   bossCharging: boolean;
   abilityCooldown: number;
+  dashCooldown: number;
   /** Pings recus depuis la connexion. */
   pings: number;
   /** Intention du dernier ping recu, `-1` si aucun. */
@@ -104,6 +106,9 @@ export function cuesBetween(prev: CueSnapshot | null, cur: CueSnapshot): Cue[] {
   if (cur.abilityCooldown > prev.abilityCooldown) {
     out.push('ability');
   }
+  if (cur.dashCooldown > prev.dashCooldown) {
+    out.push('dash');
+  }
   if (cur.pings > prev.pings) {
     const cue = PING_CUES[cur.lastPingIntent];
     if (cue) {
@@ -143,6 +148,7 @@ const MIN_GAP_S: Record<Cue, number> = {
   charge: 0.5,
   boss: 1,
   ability: 0.2,
+  dash: 0.2,
   click: 0.05,
   'ping-viens': 0.15,
   'ping-danger': 0.15,

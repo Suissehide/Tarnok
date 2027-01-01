@@ -173,6 +173,9 @@ export function playCue(band: Band, out: AudioNode, cue: Cue, t: number, streak 
       band.note(out, 'harpe', 69, t + 0.04, 0, 0.19);
       band.note(out, 'harpe', 76, t + 0.09, 0, 0.19);
       break;
+    case 'dash':
+      band.hiss(out, t, 0.16, 0.24, 900, 2600);
+      break;
     case 'ping-viens':
       band.note(out, 'flute', 74, t, 0.1, 0.13);
       band.note(out, 'flute', 81, t + 0.13, 0.2, 0.13);

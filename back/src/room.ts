@@ -71,6 +71,12 @@ import {
   WIPE_GOLD_KEPT,
   XP_PER_ORB,
 } from '@shared/constants';
+import {
+  DASH_COOLDOWN_GRACE_TICKS,
+  DASH_COOLDOWN_TICKS,
+  DASH_SPEED_FACTOR,
+  DASH_TICKS,
+} from '@shared/dash';
 import { type Decoy, substituteDecoys } from '@shared/decoys';
 import { ELEMENT } from '@shared/elements';
 import { EnemyShots, Fuses } from '@shared/enemy-shots';
@@ -271,6 +277,13 @@ export interface PlayerState extends ContactPlayer {
   readonly classId: number;
   /** Tick du dernier verbe ACCEPTE. `-Infinity` : jamais utilise. */
   lastAbilityTick: number;
+  /** Tick du dernier dash accepte, `-Infinity` : jamais. */
+  lastDashTick: number;
+  /** Pas de dash restants ; `0` : il marche. */
+  dashTicks: number;
+  /** Direction du dash en cours, unitaire. */
+  dashX: number;
+  dashY: number;
   /**
    * Etape 18 : sa socket est tombee, son slot est garde le temps de la grace.
    * Comme un mort — ni cible, ni ramassage, ne tient aucune fenetre, compte
@@ -477,6 +490,8 @@ export class Room {
    * retour, que `#broadcast` diffuse. Voir `drainAbilities`.
    */
   #pendingAbilities: AbilityUsed[] = [];
+  /** Les joueurs qui ont dashe depuis le dernier drainage. */
+  #pendingDashes: number[] = [];
   /** Les degats des armes de chacun a ce tick, vides par `#stealLife`. */
   readonly #dealt: Dealt = new Map();
   /** Le monastere resoigne a partir de ce tick. */
@@ -741,6 +756,13 @@ export class Room {
   drainAbilities(): AbilityUsed[] {
     const out = this.#pendingAbilities;
     this.#pendingAbilities = [];
+    return out;
+  }
+
+  /** Les dashs acceptes a diffuser, un par `DASHED`. */
+  drainDashes(): number[] {
+    const out = this.#pendingDashes;
+    this.#pendingDashes = [];
     return out;
   }
 
@@ -1410,6 +1432,10 @@ export class Room {
       loadout,
       classId,
       lastAbilityTick: Number.NEGATIVE_INFINITY,
+      lastDashTick: Number.NEGATIVE_INFINITY,
+      dashTicks: 0,
+      dashX: 0,
+      dashY: 0,
       absent: false,
       grave: null,
     });
@@ -1445,6 +1471,7 @@ export class Room {
     p.absent = absent;
     p.moveX = 0;
     p.moveY = 0;
+    p.dashTicks = 0;
     p.aimX = 0;
     p.aimY = 0;
     if (absent) {
@@ -1540,6 +1567,38 @@ export class Room {
     p.lastAbilityTick = this.#tick;
     this.#pendingAbilities.push(annonce);
     return annonce;
+  }
+
+  /**
+   * Arbitre un dash vers `(dirX, dirY)`, de longueur quelconque. Memes gardes
+   * que `useAbility`, et meme refus silencieux. Rend `true` s'il part.
+   */
+  dash(playerId: number, dirX: number, dirY: number): boolean {
+    if (
+      this.#runOver ||
+      this.#draft.phase !== 'closed' ||
+      this.portalOpen ||
+      this.#tick <= this.#freezeUntilTick
+    ) {
+      return false;
+    }
+    const p = this.#players.get(playerId);
+    const len = Math.hypot(dirX, dirY);
+    if (
+      !p ||
+      p.hp <= 0 ||
+      p.absent ||
+      len === 0 ||
+      this.#tick - p.lastDashTick < DASH_COOLDOWN_TICKS - DASH_COOLDOWN_GRACE_TICKS
+    ) {
+      return false;
+    }
+    p.lastDashTick = this.#tick;
+    p.dashTicks = DASH_TICKS;
+    p.dashX = dirX / len;
+    p.dashY = dirY / len;
+    this.#pendingDashes.push(p.id);
+    return true;
   }
 
   /**
@@ -1654,7 +1713,14 @@ export class Room {
         moveSpeedOf(p.loadout, p.accountBonuses.speed) *
         (this.#event?.speedFactorOf(p.id) ?? 1) *
         // Le sol gele par un boss (`frostFactorAt`) : meme fonction que la prediction.
-        frostFactorAt(this.#charge, p.x, p.y, this.#tick);
+        frostFactorAt(this.#charge, p.x, p.y, this.#tick) *
+        (p.dashTicks > 0 ? DASH_SPEED_FACTOR : 1);
+      // Le dash garde sa direction de depart, quoi que dise l'entree.
+      const dirX = p.dashTicks > 0 ? p.dashX : p.moveX;
+      const dirY = p.dashTicks > 0 ? p.dashY : p.moveY;
+      if (p.dashTicks > 0) {
+        p.dashTicks--;
+      }
       // Le decor bloque les joueurs comme la horde : meme masque que le champ
       // de flux (`#fields[0]`), meme regle que la prediction (`moveOnMap`).
       const sol = this.#fields[0];
@@ -1662,8 +1728,8 @@ export class Room {
         ? moveOnMap(
             p.x,
             p.y,
-            p.moveX * speed * scaledDt,
-            p.moveY * speed * scaledDt,
+            dirX * speed * scaledDt,
+            dirY * speed * scaledDt,
             sol.blocked,
             sol.cols,
             sol.rows,
@@ -1672,8 +1738,8 @@ export class Room {
             sol.walls,
           )
         : {
-            x: clamp(p.x + p.moveX * speed * scaledDt, 0, MAP_SIZE),
-            y: clamp(p.y + p.moveY * speed * scaledDt, 0, MAP_SIZE),
+            x: clamp(p.x + dirX * speed * scaledDt, 0, MAP_SIZE),
+            y: clamp(p.y + dirY * speed * scaledDt, 0, MAP_SIZE),
           };
       // Les gardiens font mur : le joueur ne les traverse pas. Meme poussee
       // que la prediction du client (`pushOutOfGuards`), et le decor bloque

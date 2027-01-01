@@ -24,6 +24,7 @@ import {
   FLOWFIELD_CELL,
   FLOWFIELD_HZ,
   INPUT_HZ,
+  INTERP_DELAY_MS,
   LEVEL_RESUME_TICKS,
   MAP_SIZE,
   MAX_ENTITIES,
@@ -37,6 +38,7 @@ import {
   TICK_HZ,
   ZONE_RADIUS,
 } from '@shared/constants';
+import { DASH_COOLDOWN_TICKS } from '@shared/dash';
 import { type Decoy, substituteDecoys } from '@shared/decoys';
 import { ELEMENT } from '@shared/elements';
 import { type EnemyShot, EnemyShots, Fuses } from '@shared/enemy-shots';
@@ -83,6 +85,7 @@ import {
   decode,
   type EventMessage,
   encodeAbility,
+  encodeDash,
   encodeDraftToken,
   encodeHello,
   encodeInput,
@@ -180,6 +183,8 @@ export interface RenderState {
   classes?: ReadonlyMap<number, number>;
   /** Les joueurs en grace (etape 18, `PRESENCE`) : un socle gris sous leur personnage. */
   absent?: ReadonlySet<number>;
+  /** Debut du dernier dash de chaque joueur, en `performance.now()` : sa trainee. */
+  dashes?: ReadonlyMap<number, number>;
   /** Le pseudo de chaque joueur (etape 19), pour l'etiquette au-dessus des allies. */
   nameOf?: (playerId: number) => string;
 }
@@ -1551,6 +1556,13 @@ export class GameClient {
   /** Tick du dernier verbe ACCEPTE du joueur local ; `-Infinity` : jamais. */
   #lastAbilityTick = Number.NEGATIVE_INFINITY;
   /**
+   * Tick du dernier dash local, pose a la DEMANDE : il est predit, comme la
+   * marche, sans attendre le salon.
+   */
+  #lastDashTick = Number.NEGATIVE_INFINITY;
+  /** Debut du dernier dash de chacun, a l'horloge murale : leur trainee. */
+  readonly #dashes = new Map<number, number>();
+  /**
    * Les verbes annonces recemment, pour le rendu (zones de Rempart, leurres,
    * eclairs de Relais). Purges au-dela de quelques secondes.
    */
@@ -2342,6 +2354,39 @@ export class GameClient {
   }
 
   /**
+   * Dash dans la direction des touches, a defaut vers le curseur. Predit tout
+   * de suite ; le salon applique la meme regle (`Room.dash`).
+   */
+  dash(): void {
+    if (
+      !this.#local ||
+      this.#localId === null ||
+      this.#localHp <= 0 ||
+      this.isFrozen ||
+      this.dashCooldownTicks > 0
+    ) {
+      return;
+    }
+    const axes = this.readInput();
+    const dir = axes.x !== 0 || axes.y !== 0 ? axes : this.readAim();
+    // La meme quantification des deux cotes, sinon les trajets s'ecartent.
+    const x = quantizeAxis(dir.x * 127);
+    const y = quantizeAxis(dir.y * 127);
+    if (x === 0 && y === 0) {
+      return;
+    }
+    this.#lastDashTick = this.hordeTick;
+    this.#dashes.set(this.#localId, performance.now());
+    this.#local.dash(x, y);
+    this.#ws?.send(encodeDash(x, y));
+  }
+
+  /** Ticks avant le prochain dash, `0` s'il est pret. */
+  get dashCooldownTicks(): number {
+    return Math.max(0, this.#lastDashTick + DASH_COOLDOWN_TICKS - this.hordeTick);
+  }
+
+  /**
    * Pose un ping au point MONDE `(x, y)`. Le client PROPOSE : rien n'est
    * affiche ici, pas meme pour soi — le ping apparait a l'annonce du salon,
    * pour qu'un ping refuse n'existe chez personne.
@@ -2767,6 +2812,7 @@ export class GameClient {
       players,
       classes: this.#classes,
       absent: this.#absent,
+      dashes: this.#dashes,
       nameOf: (id) => this.nameOf(id),
     };
   }
@@ -2951,6 +2997,15 @@ export class GameClient {
     }
     if (msg.type === MSG.ABILITY_USED) {
       this.#onAbilityUsed(msg);
+      return;
+    }
+    if (msg.type === MSG.DASHED) {
+      if (msg.playerId === this.#localId) {
+        this.#local?.dashAccepted();
+      } else {
+        // Un allie se dessine avec ce retard : sa trainee aussi.
+        this.#dashes.set(msg.playerId, performance.now() + INTERP_DELAY_MS);
+      }
       return;
     }
     if (msg.type === MSG.PING_SHOWN) {

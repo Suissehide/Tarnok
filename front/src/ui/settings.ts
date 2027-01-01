@@ -171,6 +171,7 @@ function safeStorage(): Storage | null {
 export const CONTROLS: readonly { action: string; keys: readonly string[] }[] = [
   { action: 'Se déplacer', keys: ['Z', 'Q', 'S', 'D'] },
   { action: 'Viser', keys: ['Souris'] },
+  { action: 'Dash', keys: ['Maj'] },
   { action: 'Verbe de la classe', keys: ['Espace'] },
   { action: 'Combinaisons', keys: ['H'] },
   { action: 'Menu', keys: ['Échap'] },

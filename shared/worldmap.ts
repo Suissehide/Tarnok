@@ -1000,6 +1000,12 @@ export function applyObstacles(field: FlowField, mask: Uint8Array, walls?: Uint8
 export const PLAYER_BODY_RADIUS = 20;
 
 /**
+ * Au-dela, `moveOnMap` decoupe le pas : un dash s'arreterait sinon a plus de
+ * 30 px d'un mur, et un pas plus long qu'une cellule en sauterait une.
+ */
+const MAX_MOVE_STEP = 16;
+
+/**
  * Avance un joueur de `(dx, dy)` sur la carte, axe par axe : bloque sur un axe,
  * il glisse encore sur l'autre — le long d'une falaise plutot que colle a elle.
  *
@@ -1025,6 +1031,25 @@ export function moveOnMap(
   mapSize: number,
   walls?: Uint8Array,
 ): { x: number; y: number } {
+  const parts = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / MAX_MOVE_STEP);
+  if (parts > 1) {
+    let pos = { x, y };
+    for (let i = 0; i < parts; i++) {
+      pos = moveOnMap(
+        pos.x,
+        pos.y,
+        dx / parts,
+        dy / parts,
+        mask,
+        cols,
+        rows,
+        cellSize,
+        mapSize,
+        walls,
+      );
+    }
+    return pos;
+  }
   const blockedAt = (px: number, py: number): boolean => {
     const cx = Math.floor(px / cellSize);
     const cy = Math.floor(py / cellSize);
