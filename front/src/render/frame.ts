@@ -26,6 +26,8 @@ import type {
 } from '../net/client';
 import { type EventBrief, eventBrief } from '../ui/event-guide';
 import type { EffectsFrame } from './fx/effects-renderer';
+import { leapHeight, weaponAwayAt } from './fx/foes';
+import type { Lift } from './horde-renderer';
 
 /**
  * Une image complete du jeu : ce qui est dessine, et dans quel ordre.
@@ -173,7 +175,7 @@ export interface FrameStage {
    * `heldEntityId` : l'entite dont le clip reste fige sur sa premiere image
    * — le boss pendant qu'il arme sa charge, `null` sinon.
    */
-  drawHorde(horde: Horde, timeMs: number, heldEntityId: number | null): void;
+  drawHorde(horde: Horde, timeMs: number, heldEntityId: number | null, lift?: Lift | null): void;
   /**
    * Les orbes au sol, les orbes en vol, et les positions DESSINEES des joueurs :
    * une orbe capturee rejoint son ramasseur. C'est `RenderState` qui
@@ -347,8 +349,13 @@ export function composeFrame(
   // c'est ici, au moment de dessiner, que les deux temps se distinguent.
   const charge = client.bossCharge;
   const armant =
-    charge !== null && chargeWindsUpAt(charge, client.hordeTick) ? charge.entityId : null;
-  stage.drawHorde(client.horde, hordeClock(client, now), armant);
+    charge !== null &&
+    (chargeWindsUpAt(charge, client.hordeTick) || weaponAwayAt(charge, client.hordeTick))
+      ? charge.entityId
+      : null;
+  const height = charge ? leapHeight(charge, client.hordeTick) : 0;
+  const lift = charge && height > 0 ? { entityId: charge.entityId, height } : null;
+  stage.drawHorde(client.horde, hordeClock(client, now), armant, lift);
   stage.drawOrbs(client.orbs, client.orbFlights, state.players, now);
   stage.drawProjectiles(client.projectiles);
   // Au-dessus de tous les effets de monde : c'est une LECTURE, et une lecture

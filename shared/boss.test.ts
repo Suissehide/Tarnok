@@ -20,10 +20,13 @@ import {
   FROST_SPEED_FACTOR,
   FROST_TICKS,
   frostFactorAt,
+  hurtCirclesAt,
   makeBossCharge,
+  missileAt,
   nextAttack,
   SALVE_RINGS,
   SALVE_SHOTS,
+  strikesOf,
 } from './boss';
 import { PLAYER_SPEED, PROJECTILE_HIT_RADIUS, TICK_HZ } from './constants';
 import { EnemyShots } from './enemy-shots';
@@ -245,6 +248,90 @@ describe('les attaques des boss', () => {
     }
     // L'attaque suivante remplace la charge, donc le sol gele : il doit avoir fondu.
     expect(attackOf(ATTACK.GIVRE).cooldown).toBeGreaterThanOrEqual(FROST_TICKS);
+  });
+
+  it('les nouveaux sorts laissent 0,4 s pour reagir, marche deduite', () => {
+    for (const kind of [
+      ATTACK.RUEE,
+      ATTACK.GOURDIN,
+      ATTACK.SEISME,
+      ATTACK.MARTEAU,
+      ATTACK.PLUIE,
+      ATTACK.BOND,
+      ATTACK.ROCHER,
+    ]) {
+      const c = makeBossCharge(BOSS_ID, 1000, 2000, 1400, 2000, ANNOUNCE, kind);
+      const zones = strikesOf(c);
+      const delais = zones.length > 0 ? zones.map((z) => z.at - z.from) : [attackOf(kind).windup];
+      const marche = c.width / 2 / PLAYER_SPEED;
+      expect(Math.min(...delais) / TICK_HZ - marche, `attaque ${kind}`).toBeGreaterThan(0.4);
+    }
+  });
+
+  it('une zone blesse a son heure, ni avant ni longtemps apres, et la ou etait le joueur', () => {
+    for (const kind of [ATTACK.SEISME, ATTACK.MARTEAU, ATTACK.PLUIE, ATTACK.BOND]) {
+      const c = makeBossCharge(BOSS_ID, 1000, 2000, 1300, 2400, ANNOUNCE, kind);
+      const at = Math.min(...strikesOf(c).map((z) => z.at));
+      for (let t = ANNOUNCE; t <= at; t++) {
+        expect(hurtCirclesAt(c, t), `attaque ${kind}, tick ${t}`).toEqual([]);
+      }
+      expect(hurtCirclesAt(c, at + 1).length).toBeGreaterThan(0);
+      // Le delai avant l'attaque suivante couvre la derniere zone : elle frappe toujours.
+      expect(hurtCirclesAt(c, c.endTick + attackOf(kind).cooldown)).toEqual([]);
+      if (kind !== ATTACK.SEISME) {
+        expect(strikesOf(c)[0]?.x).toBeCloseTo(1300, 0);
+        expect(strikesOf(c)[0]?.y).toBeCloseTo(2400, 0);
+      }
+    }
+  });
+
+  it('les trous de la pluie se traversent : aucune zone n en touche une autre', () => {
+    const zones = strikesOf(makeBossCharge(BOSS_ID, 0, 0, 300, 0, ANNOUNCE, ATTACK.PLUIE));
+    for (const a of zones) {
+      for (const b of zones) {
+        if (a !== b) {
+          expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.r + b.r + 40);
+        }
+      }
+    }
+  });
+
+  it('le gourdin revient a la main, le rocher s arrete au bout du couloir, le boss ne bouge pas', () => {
+    const gourdin = makeBossCharge(BOSS_ID, 1000, 2000, 1400, 2000, ANNOUNCE, ATTACK.GOURDIN);
+    const milieu = (gourdin.startTick + gourdin.endTick) / 2;
+    expect(missileAt(gourdin, gourdin.startTick)).toBeNull();
+    expect(missileAt(gourdin, milieu)?.x).toBeCloseTo(1000 + gourdin.length, 6);
+    expect(missileAt(gourdin, gourdin.endTick)?.x).toBeCloseTo(1000, 6);
+    // Raccourci par une falaise, comme le fait `Room`.
+    const rocher = {
+      ...makeBossCharge(BOSS_ID, 1000, 2000, 1400, 2000, ANNOUNCE, ATTACK.ROCHER),
+      length: 400,
+    };
+    for (let t = rocher.startTick; t <= rocher.endTick; t++) {
+      expect(missileAt(rocher, t)?.x ?? 0).toBeLessThanOrEqual(1400);
+    }
+    const out = new Float32Array(2);
+    for (const c of [gourdin, rocher]) {
+      chargePointAt(c, c.endTick, out);
+      expect([...out]).toEqual([1000, 2000]);
+    }
+  });
+
+  it('l ours retombe sur le point vise, jamais plus loin que sa portee', () => {
+    const out = new Float32Array(2);
+    const pres = makeBossCharge(BOSS_ID, 1000, 2000, 1000, 2300, ANNOUNCE, ATTACK.BOND);
+    chargePointAt(pres, pres.endTick, out);
+    expect(out[1]).toBeCloseTo(2300, 0);
+    const loin = makeBossCharge(BOSS_ID, 1000, 2000, 1000, 9000, ANNOUNCE, ATTACK.BOND);
+    expect(loin.length).toBe(attackOf(ATTACK.BOND).reach);
+  });
+
+  it('le marteau gele le sol ou il tombe, pas sous le minotaure', () => {
+    const c = makeBossCharge(BOSS_ID, 1000, 2000, 1400, 2000, ANNOUNCE, ATTACK.MARTEAU);
+    expect(frostFactorAt(c, 1400, 2000, c.endTick)).toBe(1);
+    expect(frostFactorAt(c, 1400, 2000, c.endTick + 1)).toBe(FROST_SPEED_FACTOR);
+    expect(frostFactorAt(c, 1000, 2000, c.endTick + 1)).toBe(1);
+    expect(attackOf(ATTACK.MARTEAU).cooldown).toBeGreaterThanOrEqual(FROST_TICKS);
   });
 
   it('chaque boss enchaine au moins deux attaques, et de loin il avance', () => {
