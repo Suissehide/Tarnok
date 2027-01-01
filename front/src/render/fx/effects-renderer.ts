@@ -245,6 +245,9 @@ export function marked(
   return marks;
 }
 
+/** Le plus loin qu'une attaque de boss se dessine de son origine. */
+const BOSS_REACH_PX = 1160;
+
 /** Ce que `Room#behaviorsBeforeDamage` releverait : ni boss, ni necromancien. */
 export const raisable = (archetype: number): boolean =>
   archetypeOf(archetype).behavior !== 'necro' && !BOSS_ARCHETYPES.includes(archetype);
@@ -546,7 +549,7 @@ export class EffectsRenderer {
     const age = (ms: number): number => Math.max(0, Math.floor((nowMs - ms) / MS_PER_TICK));
     const clock = Math.floor(nowMs / MS_PER_TICK);
     const { charge } = foes;
-    if (charge && visible(charge.x, charge.y, view, 260 + charge.length)) {
+    if (charge && visible(charge.x, charge.y, view, BOSS_REACH_PX)) {
       bossStrike(pen, charge, tick - charge.startTick);
     }
     let auras = 0;

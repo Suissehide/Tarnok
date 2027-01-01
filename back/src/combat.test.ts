@@ -14,6 +14,8 @@ import {
   SWARM_HP,
 } from '@shared/archetypes';
 import {
+  ATTACK,
+  attackOf,
   BOSS_CHARGE_DAMAGE,
   BOSS_CHARGE_TICKS,
   type BossCharge,
@@ -653,6 +655,32 @@ describe('resolveChargeHit — la charge du boss (etape 6a, tache 5 bis)', () =>
       expect(resolveChargeHit([p], horde, charge, t, new Set()), `tick ${t}`).toEqual([]);
     }
     expect(p.hp).toBe(100);
+  });
+
+  it('le projectile blesse la ou il passe, une zone la ou elle eclate, pas le boss immobile', () => {
+    const { horde, id } = scene();
+    for (const kind of [ATTACK.GOURDIN, ATTACK.ROCHER, ATTACK.MARTEAU]) {
+      const c = makeBossCharge(id, BOSS_X, BOSS_Y, BOSS_X + 400, BOSS_Y, 0, kind);
+      const vise = cible(BOSS_X + 400, BOSS_Y);
+      const ecarte = cible(BOSS_X + 400, BOSS_Y + c.width / 2 + 1, 2);
+      const deja = new Set<number>();
+      for (let t = 0; t <= c.endTick + 10; t++) {
+        for (const touche of resolveChargeHit([vise, ecarte], horde, c, t, deja)) {
+          deja.add(touche);
+        }
+      }
+      expect(vise.hp, `attaque ${kind}`).toBe(100 - attackOf(kind).damage);
+      expect(ecarte.hp, `attaque ${kind}`).toBe(100);
+    }
+  });
+
+  it('un ours en plein bond ne mord pas ceux qu il survole', () => {
+    const { horde, id } = scene();
+    const p = cible(BOSS_X, BOSS_Y);
+    resolveContact([p], horde, null, id);
+    expect(p.hp).toBe(100);
+    resolveContact([p], horde);
+    expect(p.hp).toBeLessThan(100);
   });
 
   it('endommage le joueur que le corps en mouvement traverse', () => {

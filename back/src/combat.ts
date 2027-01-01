@@ -7,7 +7,7 @@ import {
   SHAMAN_AURA_REDUCTION,
   SHIELD_BLOCK,
 } from '@shared/archetypes';
-import { attackOf, type BossCharge, chargeHurtsAt } from '@shared/boss';
+import { attackOf, type BossCharge, chargeHurtsAt, hurtCirclesAt } from '@shared/boss';
 import { chainTargets } from '@shared/chain';
 import {
   CHAIN_JUMPS,
@@ -1549,7 +1549,10 @@ export function resolveContact(
   players: readonly ContactPlayer[],
   horde: Horde,
   ground: Ground | null = null,
+  /** L'identite de celui qui est en l'air (`airborneAt`) : il ne mord personne. */
+  airborne: number | null = null,
 ): void {
+  const flying = airborne === null ? -1 : horde.slotOf(airborne);
   const r2 = CONTACT_RADIUS * CONTACT_RADIUS;
   for (const player of players) {
     if (player.hp <= 0) {
@@ -1566,6 +1569,7 @@ export function resolveContact(
       const dy = (horde.y[i] ?? 0) - player.y;
       if (
         dx * dx + dy * dy <= r2 &&
+        i !== flying &&
         // Une falaise separe les corps : du haut, on ne se fait pas mordre par en bas.
         !(ground && wallBetween(ground, horde.x[i] ?? 0, horde.y[i] ?? 0, player.x, player.y))
       ) {
@@ -1659,26 +1663,25 @@ export function resolveChargeHit(
   tick: number,
   alreadyHit: ReadonlySet<number>,
 ): number[] {
-  if (!chargeHurtsAt(charge, tick)) {
-    return [];
-  }
   const slot = horde.slotOf(charge.entityId);
   if (slot < 0) {
     return [];
   }
-  const bx = horde.x[slot] ?? 0;
-  const by = horde.y[slot] ?? 0;
-  const r = charge.width / 2;
-  const r2 = r * r;
+  // Les zones et le projectile de l'attaque, plus le corps s'il frappe lui-meme.
+  const circles = hurtCirclesAt(charge, tick);
+  if (chargeHurtsAt(charge, tick)) {
+    circles.push({ x: horde.x[slot] ?? 0, y: horde.y[slot] ?? 0, r: charge.width / 2 });
+  }
+  if (circles.length === 0) {
+    return [];
+  }
 
   const hit: number[] = [];
   for (const player of players) {
     if (player.hp <= 0 || alreadyHit.has(player.id)) {
       continue;
     }
-    const dx = bx - player.x;
-    const dy = by - player.y;
-    if (dx * dx + dy * dy > r2) {
+    if (!circles.some((c) => (c.x - player.x) ** 2 + (c.y - player.y) ** 2 <= c.r * c.r)) {
       continue;
     }
     hurtPlayer(player, attackOf(charge.kind).damage);

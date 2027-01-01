@@ -414,6 +414,12 @@ export function targetFacing(horde: Horde, i: number): 1 | -1 | null {
   return dx > 0 ? 1 : -1;
 }
 
+/** Une entite dessinee au-dessus de sa place : l'ours qui bondit. */
+export interface Lift {
+  entityId: number;
+  height: number;
+}
+
 export class HordeRenderer {
   readonly #container = new ParticleContainer({
     // `vertex` : necessaire pour que `scaleX`/`scaleY` (mise a l'echelle
@@ -629,7 +635,13 @@ export class HordeRenderer {
    * `timeMs` est l'horloge MURALE de l'animation. **Ce renderer ne recoit pas
    * le tick de horde** : c'est `MarkRingRenderer.draw` qui le recoit.
    */
-  draw(horde: Horde, view: Rectangle, timeMs: number, heldEntityId: number | null = null): void {
+  draw(
+    horde: Horde,
+    view: Rectangle,
+    timeMs: number,
+    heldEntityId: number | null = null,
+    lift: Lift | null = null,
+  ): void {
     if (!this.#loaded) {
       return;
     }
@@ -639,6 +651,7 @@ export class HordeRenderer {
     // entite : le comparer dans la boucle ferait une recherche par entite
     // dessinee, sur le plus gros batch du jeu.
     const heldSlot = heldEntityId === null ? -1 : horde.slotOf(heldEntityId);
+    const liftedSlot = lift === null ? -1 : horde.slotOf(lift.entityId);
 
     this.#ensureSortBuffers(horde.capacity);
 
@@ -693,7 +706,7 @@ export class HordeRenderer {
       }
 
       particle.x = horde.x[i] ?? 0;
-      particle.y = horde.y[i] ?? 0;
+      particle.y = (horde.y[i] ?? 0) - (i === liftedSlot ? (lift?.height ?? 0) : 0);
       // La phase decale le cycle : sans elle, mille cranes marchent au pas, et
       // ca se voit immediatement.
       particle.texture = frames[

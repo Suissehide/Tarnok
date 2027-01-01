@@ -269,7 +269,7 @@ describe('composeFrame — chaque calque recoit son appel', () => {
    */
   it('dessine la horde avec la seule horloge murale', () => {
     const { stage, client } = compose();
-    expect(stage.argsOf('horde')).toEqual([client.horde, NOW, client.bossCharge?.entityId]);
+    expect(stage.argsOf('horde')).toEqual([client.horde, NOW, client.bossCharge?.entityId, null]);
   });
 
   /**

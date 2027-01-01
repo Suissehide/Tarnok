@@ -19,6 +19,7 @@ import {
 import {
   ATTACK,
   ATTACKS,
+  attackOf,
   BOSS_CHARGE_COOLDOWN_TICKS,
   BOSS_CHARGE_DAMAGE,
   type BossCharge,
@@ -4545,7 +4546,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     const seconde = uneCharge();
 
     expect(premiere.degats).toBe(BOSS_CHARGE_DAMAGE);
-    expect(seconde.degats).toBe(BOSS_CHARGE_DAMAGE);
+    expect(seconde.degats).toBe(attackOf(seconde.charge.kind).damage);
     expect(seconde.charge.windupTick).toBeGreaterThan(premiere.charge.endTick);
   }, 60_000);
 
@@ -4567,15 +4568,21 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     return annonces;
   }
 
-  it('le troll alterne charge et frappe de pres, et ne frappe pas dans le vide de loin', () => {
+  it('le troll enchaine ses quatre coups de pres, et ne frappe pas dans le vide de loin', () => {
     const pres = new Room(0xc0de_5b15);
     pres.join(1);
-    const genres = jouer(pres, jusquAuBoss(pres), 150, 12 * TICK_HZ).map((c) => c.kind);
-    expect(genres.slice(0, 3)).toEqual([ATTACK.CHARGE, ATTACK.FRAPPE, ATTACK.CHARGE]);
+    const genres = jouer(pres, jusquAuBoss(pres), 150, 20 * TICK_HZ).map((c) => c.kind);
+    expect(genres.slice(0, 5)).toEqual([
+      ATTACK.CHARGE,
+      ATTACK.GOURDIN,
+      ATTACK.FRAPPE,
+      ATTACK.SEISME,
+      ATTACK.CHARGE,
+    ]);
 
     const loin = new Room(0xc0de_5b15);
     loin.join(1);
-    const deLoin = jouer(loin, jusquAuBoss(loin), 700, 12 * TICK_HZ).map((c) => c.kind);
+    const deLoin = jouer(loin, jusquAuBoss(loin), 800, 12 * TICK_HZ).map((c) => c.kind);
     expect(deLoin.length).toBeGreaterThan(1);
     expect(new Set(deLoin)).toEqual(new Set([ATTACK.CHARGE]));
   }, 60_000);

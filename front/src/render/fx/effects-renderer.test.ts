@@ -428,6 +428,16 @@ describe('EffectsRenderer — les attaques des ennemis', () => {
     expect(a(charge.endTick + FROST_TICKS)).toBe(rien);
   });
 
+  it('chaque attaque de boss dessine quelque chose, puis s efface', () => {
+    for (const [nom, kind] of Object.entries(ATTACK)) {
+      const fx = ready();
+      const charge = makeBossCharge(1, 800, 450, 1000, 450, 100, kind);
+      const a = (tick: number): number => posed(fx, frame({ ...foes({ charge }), tick }), 1000);
+      expect(a(charge.startTick + 12), nom).toBeGreaterThan(rien);
+      expect(a(charge.endTick + FROST_TICKS + 60), nom).toBe(rien);
+    }
+  });
+
   it('la terre des morts marque ceux qu elle relevera, et eux seuls', () => {
     const horde = new Horde(8);
     const pose = (waveId: number, nom: string, dx: number): void => {

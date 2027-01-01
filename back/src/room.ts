@@ -29,6 +29,7 @@ import {
 } from '@shared/archetypes';
 import {
   ATTACK,
+  airborneAt,
   attackOf,
   BOSS_CHARGE_COOLDOWN_TICKS,
   type BossCharge,
@@ -158,7 +159,7 @@ import {
   WEAPONS,
   weaponOf,
 } from '@shared/weapons';
-import { applyObstacles, generateWorld, moveOnMap } from '@shared/worldmap';
+import { applyObstacles, generateWorld, moveOnMap, shotStop } from '@shared/worldmap';
 import { ZoneField } from '@shared/zones';
 
 import {
@@ -2157,7 +2158,13 @@ export class Room {
         p.contactInvulnTicks = CONTACT_INTERVAL_TICKS;
       }
     });
-    resolveContact([...this.#players.values()], this.horde, this.#convoiField);
+    const enVol = this.#charge && airborneAt(this.#charge, this.#tick);
+    resolveContact(
+      [...this.#players.values()],
+      this.horde,
+      this.#convoiField,
+      enVol ? (this.#charge?.entityId ?? null) : null,
+    );
     this.#retaliate();
     this.#regenerate();
     this.#stealLife();
@@ -2627,7 +2634,13 @@ export class Room {
       return;
     }
     this.#attackRank = attaque.next;
-    const next = makeBossCharge(chargeur, bx, by, targetX, targetY, this.#tick, attaque.kind);
+    let next = makeBossCharge(chargeur, bx, by, targetX, targetY, this.#tick, attaque.kind);
+    // Un projectile s'arrete a la falaise : le couloir annonce la dit deja.
+    const mur = { x: 0, y: 0 };
+    const [ex, ey] = [next.x + next.dirX * next.length, next.y + next.dirY * next.length];
+    if (attackOf(next.kind).missile && shotStop(this.#convoiField, next.x, next.y, ex, ey, mur)) {
+      next = { ...next, length: Math.round(Math.hypot(mur.x - next.x, mur.y - next.y)) };
+    }
     this.#charge = next;
     this.#chargeHit.clear();
     this.#nextChargeTick = next.endTick + attackOf(next.kind).cooldown;
