@@ -544,7 +544,7 @@ const WEAPON_DEFS: readonly (Omit<
     spreadRadians: 0.05,
   },
   {
-    // ⚠️ **Une SPIRALE, sans type d'arme de plus** : deux bras opposes dont
+    // ⚠️ **Une SPIRALE, sans type d'arme de plus** : trois bras dont
     // l'angle tourne avec le tick (`emission: 'spirale'`,
     // `SPIRAL_RAD_PER_TICK`) et ignore la visee. SALVO ajoute un bras.
     //
@@ -555,8 +555,8 @@ const WEAPON_DEFS: readonly (Omit<
     perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.GROWTH, UPGRADE.VENOM],
     // Lame cramoisie, et la deuxieme plus tournante du catalogue apres le
     // chakram : ce qui part dans toutes les directions doit se lire comme un
-    // tourbillon. Le plus petit calibre du catalogue : 3
-    // degats par lame, et la taille suit les degats.
+    // tourbillon. Le plus petit calibre du catalogue :
+    // c'est la lame qui frappe le moins fort, et la taille suit les degats.
     look: {
       shape: 'lame',
       diameterPx: 9,
@@ -567,10 +567,10 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'lisse',
     },
     cooldownTicks: 4,
-    damage: 3,
+    damage: 4,
     projectileSpeed: 520,
     projectileLifeTicks: 20,
-    projectileCount: 2,
+    projectileCount: 3,
     // Sans effet en spirale : les bras se repartissent sur le tour quel que
     // soit l'angle (voir `#emit`). Renseigne pour la regle « tout positif ».
     spreadRadians: Math.PI,
@@ -736,14 +736,14 @@ const WEAPON_DEFS: readonly (Omit<
     motion: 'orbite',
   },
   {
-    // Deux projectiles paralleles, dispersion etroite.
+    // Trois projectiles presque paralleles, dispersion etroite.
     //
     // Le givre « rapide » : de quoi entretenir des marques de Givre sur un
     // front que la Braise d'un allie viendra faire reagir.
     name: 'Crocs de givre',
     perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.SHARDS, UPGRADE.VELOCITY, UPGRADE.RELENTLESS],
-    // Aiguille outremer, la plus fine du catalogue : deux traits paralleles
-    // doivent se lire comme deux traits, pas comme une tache. Outremer face au
+    // Aiguille outremer, la plus fine du catalogue : trois traits serres
+    // doivent se lire comme trois traits, pas comme une tache. Outremer face au
     // turquoise du sceptre — les deux armes de Givre ne se ressemblent pas, et
     // ni l'une ni l'autre ne porte le bleu de l'element (0x7ad8ff).
     look: {
@@ -756,10 +756,10 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'lisse',
     },
     cooldownTicks: 12,
-    damage: 7,
+    damage: 9,
     projectileSpeed: 600,
     projectileLifeTicks: 25,
-    projectileCount: 2,
+    projectileCount: 3,
     spreadRadians: 0.15,
     element: ELEMENT.GIVRE,
   },
@@ -1183,21 +1183,24 @@ const WEAPON_DEFS: readonly (Omit<
     // Dard, et petit : la taille suit les degats d'UN missile.
     look: {
       shape: 'dard',
-      diameterPx: 12,
+      diameterPx: 14.5,
       tint: 0xff3b5c,
       glow: 0.6,
       trailTicks: 3,
       spinTurns: 0,
       trail: 'fumee',
     },
-    cooldownTicks: 42,
-    damage: 5,
+    cooldownTicks: 32,
+    damage: 6,
     projectileSpeed: 480,
     projectileLifeTicks: 50,
     projectileCount: 5,
     spreadRadians: 1.6,
     element: ELEMENT.BRAISE,
     homing: 9,
+    // Les cinq se rabattent sur le MEME ennemi, le plus proche : sans rebond,
+    // la premiere le tuait et les autres se perdaient avec lui.
+    bounces: 1,
   },
 ];
 
