@@ -30,16 +30,16 @@ export const DIGIT_CELL_PX = 32;
 export const DIGITS_MAX = 5;
 
 /** Hauteur d'un chiffre a l'ecran, en pixels monde. */
-export const DIGIT_HEIGHT_PX = 20;
+export const DIGIT_HEIGHT_PX = 16;
 
 /** Part de la hauteur dont deux chiffres voisins sont ecartes. */
 const DIGIT_ADVANCE = 0.58;
 
 /** De combien un chiffre MONTE sur sa vie, en pixels monde. */
-export const DAMAGE_RISE_PX = 46;
+export const DAMAGE_RISE_PX = 38;
 
 /** Ce qu'un coup critique ajoute a la taille du nombre. */
-export const CRIT_SCALE = 1.6;
+export const CRIT_SCALE = 1.4;
 
 /**
  * Degats au-dela desquels un chiffre ne grossit plus.

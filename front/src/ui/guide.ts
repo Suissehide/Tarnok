@@ -73,7 +73,6 @@ const MOTION_TEXT: Readonly<Partial<Record<NonNullable<Weapon['motion']>, string
   orbite: 'Tourne autour de vous',
   boomerang: 'Revient vers vous',
   mortier: 'Passe au-dessus de la horde, explose à l’arrivée',
-  sinus: 'Ondule en vol',
 };
 
 /** Au plus une decimale, virgule francaise : une cadence se lit « 7,5 », pas « 7.5 ». */

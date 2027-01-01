@@ -340,9 +340,9 @@ export class PlayerRenderer {
       text: '',
       style: {
         fontFamily: '"Jersey 15", monospace',
-        fontSize: 30,
+        fontSize: 24,
         fill: color,
-        stroke: { color: 0x1a1612, width: 4, join: 'round' },
+        stroke: { color: 0x1a1612, width: 3, join: 'round' },
       },
     });
     t.anchor.set(0.5, 1);
