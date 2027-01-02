@@ -799,3 +799,36 @@ describe('etape 16 : la proie emprunte le gnoll, en plus grand', () => {
     expect(p.scaleY).toBeGreaterThan(g.scaleY);
   });
 });
+
+describe('HordeRenderer.drawFallen — le corps d un boss qui tombe', () => {
+  function chute(ageMs: number): Container {
+    const renderer = new HordeRenderer('/assets-de-test');
+    const { manifest, atlas } = syntheticAtlas(BOSS_ARCHETYPE);
+    renderer.adoptAtlas(manifest, atlas);
+    const world = new Container();
+    renderer.attach(world);
+    const boss = { id: 7, archetype: BOSS_ARCHETYPE };
+    renderer.drawFallen(
+      [
+        { x: 500, y: 600, bornMs: 1000, kind: 'boss', boss },
+        { x: 900, y: 900, bornMs: 1000 },
+      ],
+      1000 + ageMs,
+      1,
+    );
+    return world.children[1] as Container;
+  }
+
+  it('montre le corps la ou il meurt, et rien pour une explosion', () => {
+    const corps = chute(0).children;
+    expect(corps).toHaveLength(2);
+    expect(Math.abs((corps[0]?.x ?? 0) - 500)).toBeLessThan(6);
+  });
+
+  it('affaisse le corps sans deplacer ses pieds, puis le retire', () => {
+    const [debout, tasse] = [chute(0).children[0], chute(800).children[0]];
+    expect(tasse?.scale.y ?? 1).toBeLessThan((debout?.scale.y ?? 0) * 0.8);
+    expect(tasse?.y).toBe(debout?.y);
+    expect(chute(1200).children).toHaveLength(0);
+  });
+});

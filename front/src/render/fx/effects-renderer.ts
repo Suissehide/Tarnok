@@ -51,6 +51,7 @@ import {
   auraMotes,
   BOOM_TICKS,
   boom,
+  bossFall,
   bossStrike,
   deathMark,
   fuseSpark,
@@ -243,6 +244,9 @@ export function marked(
   }
   return marks;
 }
+
+/** Le plus loin qu'une attaque de boss se dessine de son origine. */
+const BOSS_REACH_PX = 1160;
 
 /** Ce que `Room#behaviorsBeforeDamage` releverait : ni boss, ni necromancien. */
 export const raisable = (archetype: number): boolean =>
@@ -531,7 +535,7 @@ export class EffectsRenderer {
   #observeBooms({ foes }: EffectsFrame, nowMs: number): void {
     this.#booms = this.#booms.filter((b) => nowMs - b.bornMs < BOOM_TICKS * MS_PER_TICK);
     for (const b of foes?.blasts ?? []) {
-      if (b.kind !== 'releve' && !this.#booms.includes(b)) {
+      if (b.kind === undefined && !this.#booms.includes(b)) {
         this.#booms.push(b);
       }
     }
@@ -545,7 +549,7 @@ export class EffectsRenderer {
     const age = (ms: number): number => Math.max(0, Math.floor((nowMs - ms) / MS_PER_TICK));
     const clock = Math.floor(nowMs / MS_PER_TICK);
     const { charge } = foes;
-    if (charge && visible(charge.x, charge.y, view, 260 + charge.length)) {
+    if (charge && visible(charge.x, charge.y, view, BOSS_REACH_PX)) {
       bossStrike(pen, charge, tick - charge.startTick);
     }
     let auras = 0;
@@ -579,6 +583,8 @@ export class EffectsRenderer {
       if (b.kind === 'releve' && visible(b.x, b.y, view)) {
         const from = necros.find((n) => Math.hypot(n.x - b.x, n.y - b.y) < NECRO_RADIUS * 1.2);
         raise(pen, b.x, b.y, from ?? null, age(b.bornMs));
+      } else if (b.kind === 'boss' && visible(b.x, b.y, view, 300)) {
+        bossFall(pen, b.x, b.y, age(b.bornMs));
       }
     }
     for (const [id, left] of foes.fuses) {

@@ -33,7 +33,7 @@ import { EventBuildings } from './event-buildings';
 import { EventMarker } from './event-marker';
 import { EventPath, marksAlong, type PathMark } from './event-path';
 import { type EffectsFrame, EffectsRenderer } from './fx/effects-renderer';
-import { HordeRenderer } from './horde-renderer';
+import { HordeRenderer, type Lift } from './horde-renderer';
 import { MarkRingRenderer } from './mark-renderer';
 import { OrbRenderer } from './orb-renderer';
 import { livePings, PingRenderer } from './ping-renderer';
@@ -341,6 +341,7 @@ export class Stage {
       state.absent,
       // Etape 19 : le pseudo au-dessus des allies.
       state.nameOf,
+      state.dashes,
     );
 
     this.#centerOn(state);
@@ -467,9 +468,14 @@ export class Stage {
    * le boss qui arme sa charge. `null` le reste du temps, ce qui
    * est le cas courant — voir `clipFrameIndex`.
    */
-  drawHorde(horde: Horde, timeMs: number, heldEntityId: number | null): void {
+  drawHorde(
+    horde: Horde,
+    timeMs: number,
+    heldEntityId: number | null,
+    lift: Lift | null = null,
+  ): void {
     this.#lastHorde = horde;
-    this.#horde.draw(horde, this.viewRect(), timeMs, heldEntityId);
+    this.#horde.draw(horde, this.viewRect(), timeMs, heldEntityId, lift);
   }
 
   /** La place prise par la mini-carte depuis le bas de l'ecran : le repere d'evenement l'evite. */
@@ -534,6 +540,7 @@ export class Stage {
   ): void {
     const view = this.viewRect();
     this.#behaviors.draw(horde, blasts, shots, view, timeMs, fuses, tick);
+    this.#horde.drawFallen(blasts, timeMs, this.comfort.flashes ? 1 : 0.15);
   }
 
   /** `tick` decide quelles marques sont encore vivantes, `timeMs` les anime — voir `MarkRingRenderer.draw`. */

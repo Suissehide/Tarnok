@@ -1,5 +1,17 @@
 import { archetypeOf } from '@shared/archetypes';
-import { ATTACK, attackOf, type BossCharge, FROST_TICKS, SALVE_RING_TICKS } from '@shared/boss';
+import {
+  ATTACK,
+  aimPoint,
+  airborneAt,
+  attackOf,
+  type BossCharge,
+  chargeProgressAt,
+  FROST_TICKS,
+  missileAt,
+  ROCHER_STEP_PX,
+  SALVE_RING_TICKS,
+  strikesOf,
+} from '@shared/boss';
 import { type Aim, type EnemyShot, shotRays } from '@shared/enemy-shots';
 
 import { type Ramp, tone } from './particles';
@@ -170,6 +182,51 @@ export function boom(pen: Pen, x: number, y: number, r: number, u: number): void
   }
   during(u, 5, 20, (k) => puffRing(pen, 'suie', 11, x, y, r * 0.92, k, 1));
   during(u, 0, 18, (k) => spray(pen, ['roc', 'cha'], 10, x, y, r, 46, k, { seed: 3, s: 0.6 }));
+}
+
+/** Le tick ou le corps d'un boss cede, et celui ou il n'en reste rien. */
+const BOSS_FALL_BREAK = 18;
+const BOSS_FALL_GONE = 28;
+
+/** Le corps d'un boss qui tombe : il tremble, blanchit, puis s'affaisse sur ses pieds. */
+export function bossFallPose(u: number): {
+  dx: number;
+  sx: number;
+  sy: number;
+  alpha: number;
+  /** 0 a 1 : une seule montee, jamais un clignotement. */
+  white: number;
+} {
+  const k = clamp01((u - BOSS_FALL_BREAK) / (BOSS_FALL_GONE - BOSS_FALL_BREAK));
+  const shudder = u < BOSS_FALL_BREAK ? 2 + Math.floor(u / 6) : 0;
+  return {
+    dx: Math.floor(u / 2) % 2 ? shudder : -shudder,
+    sx: 1 + 0.3 * k,
+    sy: 1 - 0.85 * k * k,
+    alpha: 1 - clamp01((k - 0.5) * 2),
+    white: clamp01(u / BOSS_FALL_BREAK),
+  };
+}
+
+/** Un boss tombe : de la poussiere lui echappe, puis le choc, la couronne de fumee et les debris. */
+export function bossFall(pen: Pen, x: number, y: number, u: number): void {
+  pen.centerY = y;
+  const feet = y + 58;
+  for (let i = 0; i < 6; i++) {
+    const [px, py] = [x + (h1(i, 3) - 0.5) * 150, y + (h1(3, i) - 0.5) * 130];
+    during(u, i * 3, 14, (k) => puff(pen, 'fumee', px, py, k, 1.1, { a: i, plane: 'haut' }));
+  }
+  const v = u - BOSS_FALL_BREAK;
+  if (v < 0) {
+    return;
+  }
+  if (v < 10) {
+    pen.glow(x, feet - 30, 230, 0xffe27a, 0.5 * (1 - v / 10));
+  }
+  during(v, 0, 16, (k) => shock(pen, x, feet, 190 * easeOut(k), 11 * (1 - k), k, 'or', 0.6));
+  during(v, 1, 26, (k) => puffRing(pen, 'fumee', 14, x, feet, 150, k, 1.7));
+  during(v, 5, 24, (k) => puffRing(pen, 'fumee', 7, x, feet - 20, 70, k, 2));
+  during(v, 0, 24, (k) => spray(pen, ['roc', 'cha'], 14, x, feet, 160, 90, k, { seed: 5 }));
 }
 
 /** Des braises violettes tournent sur le bord de l'aura et montent. */
@@ -350,36 +407,167 @@ function cracks(pen: Pen, x: number, y: number, r: number, k: number, color: num
   }
 }
 
-/** Duree des fissures d'une frappe, en ticks : moins que son repos. */
-const CRACK_TICKS = 48;
+/** Ce que la terre ouverte d'un coup met a se refermer, en ticks : moins que le repos du boss. */
+const SCAR_TICKS = 50;
 
 /**
- * Le coup d'un boss, une fois parti. `u` : les ticks depuis son depart (negatif :
- * il arme encore, `ChargeRenderer` l'annonce).
+ * Le sol qui cede sous un coup : un trou aux bords souleves, des dalles dressees
+ * autour, des fissures jusqu'au rayon EXACT `r`, puis la poussiere. `u` : les
+ * ticks depuis l'impact, `pit` : la taille du trou, petit sous le boss lui-meme. La meme terre pour la massue, le seisme et le bond.
  */
-export function bossStrike(pen: Pen, c: BossCharge, u: number): void {
-  if (u < 0) {
+function crater(pen: Pen, x: number, y: number, r: number, u: number, seed = 1, pit = 1): void {
+  if (u < 0 || u >= SCAR_TICKS) {
     return;
   }
+  pen.centerY = y;
+  pen.veil = 1 - clamp01((u - SCAR_TICKS + 16) / 16);
+  const open = easeOut(clamp01((u + 1) / 5));
+  cracks(pen, x, y, r, (u + 2) / 5, 0x3a2622);
+  const hole = (q: number, dy: number, color: number): void => {
+    const points: number[] = [];
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * TAU;
+      const d = r * q * pit * open * (0.86 + 0.28 * h1(i, seed));
+      points.push(x + Math.cos(a) * d, y + dy + Math.sin(a) * d * 0.86);
+    }
+    pen.poly(points, color, 'bas');
+  };
+  hole(0.5, 4, 0xd8b98a);
+  hole(0.49, 0, 0x7a5238);
+  hole(0.4, 3, 0x4a3029);
+  hole(0.27, 6, 0x2c1e24);
+  // Les dalles : une face claire, une tranche sombre, dressees vers l'exterieur.
+  const n = Math.max(7, Math.round(r / 17));
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.3 * h1(seed, i)) / n) * TAU;
+    const up = spring(clamp01((u - 1) / 12));
+    const d = r * (0.52 + 0.07 * h1(i, seed + 4));
+    const w = r * (0.1 + 0.05 * h1(i, seed + 2));
+    const h = r * (0.13 + 0.08 * h1(seed + 1, i)) * up;
+    const [px, py] = [x + Math.cos(a) * d, y + Math.sin(a) * d * 0.86];
+    const [tx, ty] = [-Math.sin(a) * w, Math.cos(a) * w * 0.86];
+    const [ox, oy] = [Math.cos(a) * h * 0.7, Math.sin(a) * h * 0.4 - h];
+    const slab = (g: number, color: number, lean = 1): void =>
+      pen.poly(
+        [
+          px - tx - g,
+          py - ty + g,
+          px + tx + g,
+          py + ty + g,
+          px + tx * 0.7 + ox * lean + g,
+          py + ty * 0.7 + oy * lean - g,
+          px - tx * 0.8 + ox * lean - g,
+          py - ty * 0.8 + oy * lean - g,
+        ],
+        color,
+        'bas',
+      );
+    slab(2.5, INK);
+    slab(0, 0x6b4636);
+    slab(-1.5, i % 3 ? 0xa97a52 : 0xc4976a, 0.94);
+  }
+  pen.veil = 1;
+  during(u, 0, 14, (k) => {
+    shock(pen, x, y, r * easeOut(k), 4 + 0.045 * r * (1 - k), k, 'chaux', 1, seed + 1);
+  });
+  const many = r > 110 ? 1 : 0.5;
+  during(u, 1, 22, (k) => puffRing(pen, 'chaux', 20 * many, x, y, r * 0.95, k, 0.8 + r / 480));
+  during(u, 0, 24, (k) =>
+    spray(pen, ['roc', 'cha'], 18 * many, x, y, r * 0.9, 90 * many, k, { seed, s: 0.9 }),
+  );
+}
+
+/** Une orniere labouree de `from` a `to` px de l'origine : la terre ouverte, ses deux levres. */
+function furrow(
+  pen: Pen,
+  c: BossCharge,
+  side: number,
+  width: number,
+  from: number,
+  to: number,
+): void {
+  const n = Math.max(1, Math.ceil((to - from) / 24));
+  const edge = (w: number, dy: number, color: number): void => {
+    const [left, right]: [number[], number[]] = [[], []];
+    for (let i = 0; i <= n; i++) {
+      const d = from + ((to - from) * i) / n;
+      // Elle s'affine a ses deux bouts, et ses bords ne sont jamais droits.
+      const taper = Math.min(1, (i + 0.4) / 2, (n - i + 0.4) / 2);
+      const q = w * taper * (0.75 + 0.5 * h1(Math.round(d / 24), side + 9));
+      for (const [list, s] of [
+        [left, side - q],
+        [right, side + q],
+      ] as const) {
+        list.push(c.x + c.dirX * d - c.dirY * s, c.y + c.dirY * d + c.dirX * s + dy);
+      }
+    }
+    const back: number[] = [];
+    for (let i = right.length - 2; i >= 0; i -= 2) {
+      back.push(right[i] ?? 0, right[i + 1] ?? 0);
+    }
+    pen.poly([...left, ...back], color, 'bas');
+  };
+  edge(width * 1.35, 3, 0xd8b98a);
+  edge(width * 1.2, 0, 0x7a5238);
+  edge(width * 0.7, 1, 0x3f2a28);
+}
+
+/** Le clip du troll ou de l'ours joue son lancer pendant ces ticks-la, puis attend. */
+const THROW_TICKS = 10;
+
+/** Le projectile est parti : le boss attend, il ne rejoue pas son lancer en boucle. */
+export function weaponAwayAt(c: BossCharge, tick: number): boolean {
+  return tick > c.startTick + THROW_TICKS && missileAt(c, tick) !== null;
+}
+
+/** La hauteur de l'ours au-dessus de sa place, en px : son bond. */
+export function leapHeight(c: BossCharge, tick: number): number {
+  return airborneAt(c, tick) ? 190 * Math.sin(chargeProgressAt(c, tick) * Math.PI) : 0;
+}
+
+/**
+ * Le coup d'un boss. `u` : les ticks depuis son depart (negatif : il arme
+ * encore ; `ChargeRenderer` l'annonce au sol, et ici on voit ce qu'il souleve).
+ */
+export function bossStrike(pen: Pen, c: BossCharge, u: number): void {
   const { x, y } = c;
   const r = c.width / 2;
   pen.centerY = y;
+  if (c.kind === ATTACK.ROCHER) {
+    boulder(pen, c, u);
+  }
+  if (u < 0) {
+    return;
+  }
+  const tick = c.startTick + u;
   if (c.kind === ATTACK.CHARGE || c.kind === ATTACK.RUEE) {
     stampede(pen, c, u);
   } else if (c.kind === ATTACK.FRAPPE) {
-    if (u < CRACK_TICKS) {
-      pen.veil = 1 - clamp01((u - 30) / 18);
-      cracks(pen, x, y, r, u / 5, 0x3a2c26);
-      pen.veil = 1;
+    crater(pen, x, y, r, u, 8, 0.6);
+  } else if (c.kind === ATTACK.SEISME) {
+    during(u, 0, 16, (k) => puffRing(pen, 'chaux', 12, x, y + 40, 90, k, 1.1));
+    for (const [i, s] of strikesOf(c).entries()) {
+      crater(pen, s.x, s.y, s.r, tick - s.at, i + 2);
     }
-    during(u, 0, 14, (k) => {
-      shock(pen, x, y, r * easeOut(k), 13 * (1 - k), k, 'chaux', 1, 2);
-      shock(pen, x, y, r * 0.65 * easeOut(k), 7 * (1 - k), k, 'fumee', 1, 5);
-    });
-    during(u, 1, 22, (k) => puffRing(pen, 'chaux', 20, x, y, r * 0.95, k, 1.3));
-    during(u, 0, 24, (k) =>
-      spray(pen, ['roc', 'cha'], 18, x, y, r * 0.9, 80, k, { seed: 8, s: 0.9 }),
-    );
+  } else if (c.kind === ATTACK.GOURDIN) {
+    thrownClub(pen, c, tick, u);
+  } else if (c.kind === ATTACK.MARTEAU) {
+    thrownHammer(pen, c, tick);
+  } else if (c.kind === ATTACK.PLUIE) {
+    for (const [i, s] of strikesOf(c).entries()) {
+      icicle(pen, s.x, s.y, s.r, tick - s.at, i);
+    }
+  } else if (c.kind === ATTACK.BOND) {
+    const t = chargeProgressAt(c, tick);
+    during(u, 0, 18, (k) => puffRing(pen, 'chaux', 14, x, y + 40, 100, k, 1.3));
+    if (airborneAt(c, tick)) {
+      // L'ombre suit l'ours au sol : elle dit ou il va retomber.
+      const [sx, sy] = [x + c.dirX * c.length * t, y + c.dirY * c.length * t];
+      const q = 1 - 0.45 * Math.sin(t * Math.PI);
+      pen.oval(sx, sy + 40, 78 * q, 32 * q, 0x2c3428, 'bas');
+    }
+    const at = aimPoint(c);
+    crater(pen, at.x, at.y, r, tick - c.endTick, 5);
   } else if (c.kind === ATTACK.GIVRE) {
     frost(pen, x, y, r, u, attackOf(c.kind).active + FROST_TICKS);
   } else if (c.kind === ATTACK.SALVE) {
@@ -434,24 +622,182 @@ function frost(pen: Pen, x: number, y: number, r: number, u: number, life: numbe
   }
 }
 
-/** La charge : la terre vole de part et d'autre du couloir, la ou le boss vient de passer. */
+/** La charge : deux ornieres s'ouvrent derriere le boss, la terre en gicle, puis il derape. */
 function stampede(pen: Pen, c: BossCharge, u: number): void {
   const span = Math.max(1, c.endTick - c.startTick);
-  const n = Math.round(c.length / 60);
-  for (let i = 0; i < n; i++) {
-    const at = ((i + 0.5) / n) * span;
-    const d = ((i + 0.5) / n) * c.length;
+  const life = span + SCAR_TICKS;
+  if (u >= life) {
+    return;
+  }
+  const run = clamp01(u / span) * c.length;
+  if (run > 30) {
+    pen.veil = 1 - clamp01((u - life + 16) / 16);
     for (const side of [-1, 1]) {
-      const off = side * c.width * (0.28 + 0.14 * h1(i, side + 2));
+      furrow(pen, c, side * c.width * 0.27, c.width * 0.07, 0, run);
+    }
+    pen.veil = 1;
+  }
+  const n = Math.round(c.length / 55);
+  for (let i = 0; i < n; i++) {
+    const k0 = (i + 0.5) / n;
+    for (const side of [-1, 1]) {
+      const off = side * c.width * (0.3 + 0.16 * h1(i, side + 2));
+      const d = k0 * c.length;
       const [px, py] = [c.x + c.dirX * d - c.dirY * off, c.y + c.dirY * d + c.dirX * off];
-      during(u, at, 18, (k) => puff(pen, 'chaux', px, py, k, 1.3, { a: i }));
-      during(u, at, 16, (k) =>
-        spray(pen, ['roc'], 2, px, py, 34, 26, k, {
+      during(u, k0 * span, 20, (k) => puff(pen, 'chaux', px, py, k, 1.5, { a: i }));
+      during(u, k0 * span, 18, (k) =>
+        spray(pen, ['cha', 'roc'], 3, px, py, 46, 40, k, {
           seed: i + side,
-          s: 0.6,
+          s: 0.75,
           from: Math.atan2(c.dirX * side, -c.dirY * side),
         }),
       );
     }
   }
+  // Le derapage, au bout de sa course.
+  const [ex, ey] = [c.x + c.dirX * c.length, c.y + c.dirY * c.length];
+  during(u, span, 14, (k) => shock(pen, ex, ey, 110 * easeOut(k), 9 * (1 - k), k, 'chaux', 1, 3));
+  during(u, span, 22, (k) => puffRing(pen, 'chaux', 12, ex, ey, 110, k, 1.5));
+}
+
+/** Le gourdin du troll tournoie le long du couloir, racle la terre, et revient dans sa main. */
+function thrownClub(pen: Pen, c: BossCharge, tick: number, u: number): void {
+  during(u, 0, 14, (k) => puffRing(pen, 'chaux', 9, c.x, c.y + 30, 70, k, 1));
+  for (let back = 15; back >= 3; back -= 3) {
+    const was = missileAt(c, tick - back);
+    if (was) {
+      puff(pen, 'chaux', was.x, was.y + 30, back / 18, 1, { a: tick - back, plane: 'bas' });
+    }
+  }
+  const m = missileAt(c, tick);
+  if (!m) {
+    during(tick, c.endTick + 1, 12, (k) => puffRing(pen, 'chaux', 8, c.x, c.y, 60, k, 0.9));
+    return;
+  }
+  const a = u * 0.62;
+  pen.oval(m.x, m.y + 34, 44, 17, 0x2c3428, 'bas');
+  // Le souffle de la rotation : deux arcs derriere la tete.
+  for (const [q, w, color] of [
+    [72, 9, 0x8f5f45],
+    [72, 4, 0xe2bf8c],
+    [57, 3, 0xc99565],
+  ] as const) {
+    const arc: number[] = [];
+    for (let j = 0; j <= 9; j++) {
+      const b = a - 0.25 - j * 0.16;
+      arc.push(m.x + Math.cos(b) * q, m.y + Math.sin(b) * q);
+    }
+    pen.line(arc, w, color, 'haut');
+  }
+  pen.pose('gourdin', 0, m.x, m.y, { a, s: 1.5, plane: 'haut' });
+}
+
+/** Le marteau du minotaure vole en cloche, s'abat, et le sol gele autour de lui. */
+function thrownHammer(pen: Pen, c: BossCharge, tick: number): void {
+  const at = aimPoint(c);
+  const t = chargeProgressAt(c, tick);
+  const fallen = tick - c.endTick;
+  if (fallen < 0) {
+    const [x, y] = [c.x + (at.x - c.x) * t, c.y + (at.y - c.y) * t];
+    pen.oval(x, y + 20, 26 + 22 * t, 11 + 9 * t, 0x2c3428, 'bas');
+    const height = Math.sin(t * Math.PI) * 230;
+    // Il tombe tete en bas.
+    const a = Math.PI / 2 - (1 - t) * 13;
+    pen.pose('marteau', 0, x, y - height, { a, s: 1.3, plane: 'haut' });
+    return;
+  }
+  pen.centerY = at.y;
+  frost(pen, at.x, at.y, c.width / 2, fallen, FROST_TICKS);
+  during(fallen, 0, 22, (k) =>
+    spray(pen, ['esq', 'roc'], 16, at.x, at.y, 130, 90, k, { seed: 4, s: 0.8 }),
+  );
+  if (fallen < 26) {
+    // Plante dans la glace, puis il s'y enfonce.
+    const sunk = clamp01((fallen - 18) / 8);
+    pen.pose('marteau', 0, at.x, at.y - 24 + 26 * sunk, {
+      a: Math.PI / 2 + 0.16,
+      s: 1.3 * (1 - sunk),
+      plane: 'haut',
+    });
+  }
+}
+
+/** Un bloc de glace tombe (`u` < 0), eclate au tick 0, et ses eclats fondent. */
+function icicle(pen: Pen, x: number, y: number, r: number, u: number, seed: number): void {
+  const fall = 11;
+  if (u < -fall || u > 40) {
+    return;
+  }
+  pen.centerY = y;
+  if (u < 0) {
+    const k = 1 + u / fall;
+    pen.oval(x, y, 10 + 24 * k, 5 + 11 * k, 0x2c3428, 'bas');
+    pen.pose('crist', 3, x, y - 50 - 420 * (1 - k * k), { a: Math.PI, s: 2, plane: 'haut' });
+    return;
+  }
+  const worn = clamp01((u - 26) / 14);
+  pen.soil('givre', x, y, r * 0.8, { grow: clamp01((u + 1) / 4), worn, flip: seed % 2 === 0 });
+  during(u, 0, 12, (k) => shock(pen, x, y, r * easeOut(k), 8 * (1 - k), k, 'givre', 1, seed + 1));
+  during(u, 0, 18, (k) => puffRing(pen, 'givre', 9, x, y, r * 0.9, k, 0.9));
+  during(u, 0, 20, (k) => spray(pen, ['esq'], 9, x, y, r, 70, k, { seed: seed + 3, s: 0.7 }));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU + seed;
+    const d = r * 0.42;
+    pen.pose('crist', i % 3, x + Math.cos(a) * d, y + Math.sin(a) * d, {
+      s: 0.6 + 0.35 * h1(i, seed),
+      sy: spring((u + 1) / 12) * (1 - worn),
+      flip: i % 2 === 0,
+    });
+  }
+}
+
+/** L'ours arrache un rocher (`u` < 0), le lance : il roule, laboure, et se brise. */
+function boulder(pen: Pen, c: BossCharge, u: number): void {
+  if (u <= 0) {
+    const k = clamp01(1 + u / (c.startTick - c.windupTick));
+    const up = easeOut(clamp01(k * 1.6));
+    during(k * 30, 0, 18, (q) => puffRing(pen, 'chaux', 10, c.x, c.y + 40, 80, q, 1.1));
+    during(k * 30, 0, 20, (q) =>
+      spray(pen, ['cha'], 8, c.x, c.y + 30, 80, 70, q, { seed: 2, s: 0.8 }),
+    );
+    pen.pose('rocher', 0, c.x, c.y + 30 - 130 * up, { s: 1.15 * up, plane: 'haut' });
+    return;
+  }
+  const end = Math.floor(c.length / ROCHER_STEP_PX);
+  const run = Math.min(u * ROCHER_STEP_PX, c.length);
+  if (u < end + 30) {
+    pen.veil = 1 - clamp01((u - end - 14) / 16);
+    furrow(pen, c, 0, 15, 40, Math.max(41, run));
+    pen.veil = 1;
+  }
+  for (let back = 2; back <= 14; back += 3) {
+    const d = (u - back) * ROCHER_STEP_PX;
+    if (d > 0 && d < c.length) {
+      const off = (h1(u - back, 3) - 0.5) * 50;
+      puff(
+        pen,
+        'chaux',
+        c.x + c.dirX * d - c.dirY * off,
+        c.y + c.dirY * d + c.dirX * off + 20,
+        back / 16,
+        1.2,
+        {
+          a: u - back,
+          plane: 'bas',
+        },
+      );
+    }
+  }
+  const m = u <= end ? missileAt(c, c.startTick + u) : null;
+  if (m) {
+    pen.oval(m.x, m.y + 36, 50, 20, 0x2c3428, 'bas');
+    const hop = Math.abs(Math.sin(u * 0.45)) * 9;
+    const a = (run / 50) * (c.dirX < 0 ? -1 : 1);
+    pen.pose('rocher', 0, m.x, m.y - hop, { a, s: 1.2, plane: 'haut' });
+    return;
+  }
+  const [x, y] = [c.x + c.dirX * c.length, c.y + c.dirY * c.length];
+  during(u, end, 14, (k) => shock(pen, x, y, 90 * easeOut(k), 9 * (1 - k), k, 'fumee', 1, 6));
+  during(u, end, 22, (k) => puffRing(pen, 'fumee', 11, x, y, 90, k, 1.3));
+  during(u, end, 26, (k) => spray(pen, ['roc'], 18, x, y, 110, 90, k, { seed: 7, s: 1.2 }));
 }

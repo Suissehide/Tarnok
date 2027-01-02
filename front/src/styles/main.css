@@ -1960,7 +1960,8 @@
   .jau.syn > i {
     background: linear-gradient(#ffd6ee 0 34%, #d977b0 34%);
   }
-  #hud-ability[data-ready="false"] img {
+  #hud-ability[data-ready="false"] img,
+  #hud-dash[data-ready="false"] img {
     filter: grayscale(0.8) brightness(0.6);
   }
   .annonce {

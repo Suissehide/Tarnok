@@ -1,4 +1,10 @@
-import { archetypeIdOf, NECRO_CHILD, PORTEUR_ARCHETYPE, SPLIT_CHILD } from '@shared/archetypes';
+import {
+  archetypeIdOf,
+  BOSS_ARCHETYPES,
+  NECRO_CHILD,
+  PORTEUR_ARCHETYPE,
+  SPLIT_CHILD,
+} from '@shared/archetypes';
 import { type BossCharge, makeBossCharge } from '@shared/boss';
 import { CARD } from '@shared/cards';
 import {
@@ -6761,5 +6767,43 @@ describe('etape 17b : le journal des ordres et le rejeu unique', () => {
     expect(client.hordeTick).toBe(6001);
     expect(step.mock.calls.length).toBeLessThanOrEqual(ROLLBACK_DEPTH_TICKS + 1);
     expect(compte(client)).toBeGreaterThan(0);
+  });
+});
+
+describe('la chute d un boss', () => {
+  it('un boss abattu tombe la ou il est mort, un monstre ordinaire non', () => {
+    const client = new GameClient('ws://test', () => ({ x: 0, y: 0 }), vi.fn());
+    client.connect();
+    const socket = latestSocket();
+    socket.emit('message', { data: encodeWelcome(1, 0, 0xc1e2_0003) });
+    const ordre = (archetype: number, waveId: number) =>
+      encodeWaveOrder({
+        waveId,
+        spawnTick: 0,
+        seed: waveId,
+        archetype,
+        formation: FORMATION.CLUSTER,
+        anchorX: 1200,
+        anchorY: 1200,
+        count: 1,
+      });
+    const boss = BOSS_ARCHETYPES[1] ?? 0;
+    socket.emit('message', { data: ordre(boss, 7) });
+    socket.emit('message', { data: ordre(0, 8) });
+    for (let tick = 0; tick <= 13; tick++) {
+      const moi = { id: 1, x: 3000, y: 3000, hp: 100, aimX: 0, aimY: 0 };
+      socket.emit('message', {
+        data: encodeSnapshot(tick, 0, 0, [{ ...moi, pickupRadius: ORB_PICKUP_RADIUS, shield: 0 }]),
+      });
+      if (tick === 12) {
+        const morts = [entityIdOf(7, 0), entityIdOf(8, 0)];
+        socket.emit('message', { data: encodeDeaths(10, morts) });
+      }
+      client.update(tick * STEP, STEP);
+    }
+    expect(client.horde.count).toBe(0);
+    expect(client.blastFlashes).toEqual([
+      expect.objectContaining({ kind: 'boss', boss: { id: entityIdOf(7, 0), archetype: boss } }),
+    ]);
   });
 });

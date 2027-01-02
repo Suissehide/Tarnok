@@ -156,7 +156,8 @@ export function behaviorShapes(
   }
   for (const b of blasts) {
     const t = (nowMs - b.bornMs) / flashLifeMs(b);
-    if (t < 0 || t >= 1) {
+    // Un boss qui tombe est dessine par les effets et par la horde.
+    if (t < 0 || t >= 1 || b.kind === 'boss') {
       continue;
     }
     if (b.kind === 'releve') {

@@ -1,5 +1,11 @@
 import { type AbilityUsed, VERB_IDS } from '@shared/abilities';
-import { archetypeIdOf, NECRO_RADIUS, SHOTS, type ShotDef } from '@shared/archetypes';
+import {
+  archetypeIdOf,
+  BOSS_ARCHETYPE,
+  NECRO_RADIUS,
+  SHOTS,
+  type ShotDef,
+} from '@shared/archetypes';
 import { ATTACK, FROST_TICKS, makeBossCharge } from '@shared/boss';
 import { TICK_HZ } from '@shared/constants';
 import { ELEMENT } from '@shared/elements';
@@ -13,7 +19,14 @@ import { ZoneField } from '@shared/zones';
 import { Texture, TextureSource } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 
-import { ChainFlashes, HitFlashes, RAISE_FLASH_MS, ReactionFlashes } from '../../net/client';
+import {
+  type BlastFlash,
+  BOSS_FALL_MS,
+  ChainFlashes,
+  HitFlashes,
+  RAISE_FLASH_MS,
+  ReactionFlashes,
+} from '../../net/client';
 import {
   type EffectsFrame,
   EffectsRenderer,
@@ -342,6 +355,19 @@ describe('EffectsRenderer — les armes', () => {
   });
 });
 
+describe('EffectsRenderer — la chute d un boss', () => {
+  it('se dessine jusqu a sa fin, sans l explosion des kamikazes derriere elle', () => {
+    const fx = ready();
+    const blasts: BlastFlash[] = [
+      { x: 800, y: 450, bornMs: 1000, kind: 'boss', boss: { id: 7, archetype: BOSS_ARCHETYPE } },
+    ];
+    const foes = { shots: [], aims: [], impacts: [], fuses: new Map(), charge: null };
+    expect(posed(fx, frame({ foes: { ...foes, blasts } }), 1700)).toBeGreaterThan(10);
+    expect(posed(fx, frame({ foes: { ...foes, blasts } }), 1000 + BOSS_FALL_MS)).toBe(0);
+    expect(posed(fx, frame({ foes: { ...foes, blasts: [] } }), 1700)).toBe(0);
+  });
+});
+
 describe('EffectsRenderer — la Cloche', () => {
   it('l onde se dessine autour de son tireur, pas au point de tir', () => {
     const onde = {
@@ -400,6 +426,16 @@ describe('EffectsRenderer — les attaques des ennemis', () => {
     expect(a(charge.startTick + 12)).toBeGreaterThan(rien);
     expect(a(charge.endTick + FROST_TICKS - 5)).toBeGreaterThan(rien);
     expect(a(charge.endTick + FROST_TICKS)).toBe(rien);
+  });
+
+  it('chaque attaque de boss dessine quelque chose, puis s efface', () => {
+    for (const [nom, kind] of Object.entries(ATTACK)) {
+      const fx = ready();
+      const charge = makeBossCharge(1, 800, 450, 1000, 450, 100, kind);
+      const a = (tick: number): number => posed(fx, frame({ ...foes({ charge }), tick }), 1000);
+      expect(a(charge.startTick + 12), nom).toBeGreaterThan(rien);
+      expect(a(charge.endTick + FROST_TICKS + 60), nom).toBe(rien);
+    }
   });
 
   it('la terre des morts marque ceux qu elle relevera, et eux seuls', () => {

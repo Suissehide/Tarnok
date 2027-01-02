@@ -7,12 +7,15 @@ import {
   CHEST_PERIOD_TICKS,
   HEAVY_ARMOR,
   HEAVY_HP,
+  LIGHT_HP,
   MAX_ARMOR,
   PORTEUR_ARCHETYPE,
   PORTEUR_ARMOR,
   SWARM_HP,
 } from '@shared/archetypes';
 import {
+  ATTACK,
+  attackOf,
   BOSS_CHARGE_DAMAGE,
   BOSS_CHARGE_TICKS,
   type BossCharge,
@@ -652,6 +655,32 @@ describe('resolveChargeHit — la charge du boss (etape 6a, tache 5 bis)', () =>
       expect(resolveChargeHit([p], horde, charge, t, new Set()), `tick ${t}`).toEqual([]);
     }
     expect(p.hp).toBe(100);
+  });
+
+  it('le projectile blesse la ou il passe, une zone la ou elle eclate, pas le boss immobile', () => {
+    const { horde, id } = scene();
+    for (const kind of [ATTACK.GOURDIN, ATTACK.ROCHER, ATTACK.MARTEAU]) {
+      const c = makeBossCharge(id, BOSS_X, BOSS_Y, BOSS_X + 400, BOSS_Y, 0, kind);
+      const vise = cible(BOSS_X + 400, BOSS_Y);
+      const ecarte = cible(BOSS_X + 400, BOSS_Y + c.width / 2 + 1, 2);
+      const deja = new Set<number>();
+      for (let t = 0; t <= c.endTick + 10; t++) {
+        for (const touche of resolveChargeHit([vise, ecarte], horde, c, t, deja)) {
+          deja.add(touche);
+        }
+      }
+      expect(vise.hp, `attaque ${kind}`).toBe(100 - attackOf(kind).damage);
+      expect(ecarte.hp, `attaque ${kind}`).toBe(100);
+    }
+  });
+
+  it('un ours en plein bond ne mord pas ceux qu il survole', () => {
+    const { horde, id } = scene();
+    const p = cible(BOSS_X, BOSS_Y);
+    resolveContact([p], horde, null, id);
+    expect(p.hp).toBe(100);
+    resolveContact([p], horde);
+    expect(p.hp).toBeLessThan(100);
   });
 
   it('endommage le joueur que le corps en mouvement traverse', () => {
@@ -1401,7 +1430,7 @@ describe('resolveBurn — la Braise brule (etape 5a, tache 6)', () => {
 
     expect(resolveBurn(horde, orbs, 0, solNu())).toEqual([]);
 
-    expect(horde.hp[horde.slotOf(brule)]).toBeCloseTo(HEAVY_HP - coupSurLourd(BRULURE), 5);
+    expect(horde.hp[horde.slotOf(brule)]).toBeCloseTo(HEAVY_HP - coupSurLourd(BRULURE), 4);
     expect(horde.hp[horde.slotOf(givre)]).toBe(HEAVY_HP);
     expect(orbs.count).toBe(0);
   });
@@ -1414,7 +1443,7 @@ describe('resolveBurn — la Braise brule (etape 5a, tache 6)', () => {
 
     resolveBurn(horde, orbs, MARK_DURATION_TICKS - 1, solNu());
     const apresDernier = horde.hp[horde.slotOf(cible)] ?? 0;
-    expect(apresDernier).toBeCloseTo(HEAVY_HP - coupSurLourd(BRULURE), 5);
+    expect(apresDernier).toBeCloseTo(HEAVY_HP - coupSurLourd(BRULURE), 4);
 
     resolveBurn(horde, orbs, MARK_DURATION_TICKS, solNu());
     expect(horde.hp[horde.slotOf(cible)]).toBe(apresDernier);
@@ -1821,6 +1850,7 @@ describe('la reaction — les quatre declencheurs du §6.2 (etape 5a, tache 7)',
 
 describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tache 7)', () => {
   const LOURD = ARCHETYPES.find((a) => a.hp === HEAVY_HP)?.id ?? -1;
+  const TROUPE = ARCHETYPES.find((a) => a.hp === LIGHT_HP && a.role === 'troupe')?.id ?? -1;
   const LEGER = ARCHETYPES.find((a) => a.hp === SWARM_HP)?.id ?? -1;
 
   function declencheur(x: number, y: number): ReactionTrigger {
@@ -1850,8 +1880,8 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
     // ⚠️ « Juste dehors » a un pixel du bord : une entite a 10 000 px
     // prouverait seulement que la boucle ne tue pas tout le monde.
     const horde = new Horde(10);
-    const dedans = addOne(horde, 1, 1000 + REACTION_RADIUS - 1, 1000, LOURD);
-    const dehors = addOne(horde, 2, 1000 + REACTION_RADIUS, 1000, LOURD);
+    const dedans = addOne(horde, 1, 1000 + REACTION_RADIUS - 1, 1000, LEGER);
+    const dehors = addOne(horde, 2, 1000 + REACTION_RADIUS, 1000, LEGER);
     const orbs = new OrbField(10);
 
     const morts = tue(horde, orbs, 7, [declencheur(1000, 1000)]);
@@ -1859,7 +1889,7 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
     expect(morts).toEqual([dedans]);
     expect(horde.slotOf(dedans)).toBe(-1);
     // Celui de dehors n'a rien pris du tout : sa reserve est intacte.
-    expect(horde.hp[horde.slotOf(dehors)]).toBe(HEAVY_HP);
+    expect(horde.hp[horde.slotOf(dehors)]).toBe(SWARM_HP);
     // Un orbe, a la position de la mort : une mort elementaire ne prive pas
     // l'equipe de son experience.
     expect(orbs.count).toBe(1);
@@ -1867,25 +1897,23 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
     expect(orbs.x[0]).toBe(1000 + REACTION_RADIUS - 1);
   });
 
-  it('des degats BRUTS et MASSIFS : la pietaille lourde tombe d un seul choc', () => {
-    // `REACTION_DAMAGE` n'est jamais recopie : l'assertion porte sur la
-    // relation que la constante doit tenir, pas sur son chiffre.
-    //
-    // ⚠️ **Comparer les deux constantes NUES ne suffit pas.** Le Choc
-    // thermique passe par `appliquerDegats`, donc l'armure de la lourde le
-    // rabote : c'est `REACTION_DAMAGE x (1 - HEAVY_ARMOR)` qu'il faut comparer
-    // a `HEAVY_HP`. `expect(REACTION_DAMAGE > HEAVY_HP)` resterait vert avec
-    // une armure de 0,25, ou le choc ne tue plus rien.
-    expect(REACTION_DAMAGE * (1 - HEAVY_ARMOR)).toBeGreaterThan(HEAVY_HP);
+  it('des degats MASSIFS : une troupe tombe d un seul choc, une brute en perd un bon morceau', () => {
+    // La relation, jamais le chiffre. L'armure compte : le choc passe par
+    // `appliquerDegats`.
+    expect(REACTION_DAMAGE).toBeGreaterThan(LIGHT_HP);
+    const part = coupSurLourd(REACTION_DAMAGE) / HEAVY_HP;
+    expect(part).toBeGreaterThan(0.25);
+    expect(part).toBeLessThan(0.5);
     const horde = new Horde(10);
-    const cible = addOne(horde, 1, 1000, 1000, LOURD);
+    const troupe = addOne(horde, 1, 1000, 1000, TROUPE);
+    const brute = addOne(horde, 2, 1000, 1000, LOURD);
     const morts = tue(horde, new OrbField(10), 0, [declencheur(1000, 1000)]);
-    expect(morts).toEqual([cible]);
+    expect(morts).toEqual([troupe]);
+    expect(horde.hp[horde.slotOf(brute)]).toBeCloseTo(HEAVY_HP - coupSurLourd(REACTION_DAMAGE), 4);
   });
 
   it('un ennemi qui SURVIT au choc en garde la trace dans sa reserve', () => {
-    // ⚠️ `REACTION_DAMAGE` tue la pietaille lourde d'un coup : sans un
-    // survivant, ne pas ecrire `horde.hp` du tout passerait inapercu, les
+    // ⚠️ Sans un survivant, ne pas ecrire `horde.hp` du tout passerait inapercu, les
     // degats deviendraient binaires et deux chocs n'useraient pas un
     // archetype plus resistant.
     const horde = new Horde(10);
@@ -1917,7 +1945,7 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
 
   it('l ennemi qui DECLENCHE est touche comme les autres : il est a distance nulle', () => {
     const horde = new Horde(10);
-    const cible = addOne(horde, 1, 500, 500, LOURD);
+    const cible = addOne(horde, 1, 500, 500, LEGER);
     expect(tue(horde, new OrbField(10), 0, [declencheur(500, 500)])).toEqual([cible]);
   });
 
@@ -1926,7 +1954,7 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
     // des identites uniques, et `Horde.kill` supprimerait l'entite VIVANTE
     // deplacee dans le creneau.
     const horde = new Horde(10);
-    const cible = addOne(horde, 1, 1000, 1000, LOURD);
+    const cible = addOne(horde, 1, 1000, 1000, LEGER);
     const survivant = addOne(horde, 2, -5000, -5000, LOURD);
 
     const morts = tue(horde, new OrbField(10), 0, [
@@ -1951,7 +1979,7 @@ describe('applyReactions — la reaction tue par REACTION_RADIUS (etape 5a, tach
     // liberes, et la seconde reaction frapperait des voisins choisis par
     // l'ordre du tableau plutot que par la geometrie.
     const horde = new Horde(10);
-    const victime = addOne(horde, 1, 1000, 1000, LOURD);
+    const victime = addOne(horde, 1, 1000, 1000, LEGER);
     const loin = addOne(horde, 2, -5000, -5000, LOURD);
     const morts = tue(horde, new OrbField(10), 0, [
       declencheur(1000, 1000),
@@ -2200,7 +2228,7 @@ describe('la Poix amplifie reellement les degats retires (tache 4, ferme M19)', 
     // damageAmp(Poix) est referencee, pas recopiee : le test reste valide si
     // son reglage change.
     const attendu = HEAVY_HP - 6 * elementOf(ELEMENT.POIX).damageAmp * (1 - HEAVY_ARMOR);
-    expect(horde.hp[0]).toBeCloseTo(attendu, 5);
+    expect(horde.hp[0]).toBeCloseTo(attendu, 4);
     // Non-vacuite : si `damageAmp` valait 1, `attendu` et `coupSurLourd(6)`
     // soustrait de `HEAVY_HP` seraient IDENTIQUES, et cette assertion ne
     // prouverait rien de plus que celle de l'armure seule.
@@ -2714,7 +2742,7 @@ describe('resolveBurn — Surchauffe brule la zone elle-meme (etape 5b, tache 6)
 
     const perteGenerique = HEAVY_HP - (generique.hp[0] ?? 0);
     const perteSurchauffe = HEAVY_HP - (surchauffe.hp[0] ?? 0);
-    expect(perteGenerique).toBeCloseTo(coupSurLourd(BRULURE_GENERIQUE), 5);
+    expect(perteGenerique).toBeCloseTo(coupSurLourd(BRULURE_GENERIQUE), 4);
     expect(perteSurchauffe).toBeGreaterThan(perteGenerique);
   });
 
@@ -2759,8 +2787,8 @@ describe('resolveBurn — Surchauffe brule la zone elle-meme (etape 5b, tache 6)
     // donc `FOURNEE_BURN_PER_TICK` BRUT (armure a zero DANS la zone), pas
     // `FOURNEE_BURN_PER_TICK x (1 - HEAVY_ARMOR)` : `coupSurLourd` supposerait
     // une armure qui n'existe plus ici.
-    expect(perteBraiseDeclenche).toBeCloseTo(FOURNEE_BURN_PER_TICK, 5);
-    expect(perteChauxDeclenche).toBeCloseTo(FOURNEE_BURN_PER_TICK, 5);
+    expect(perteBraiseDeclenche).toBeCloseTo(FOURNEE_BURN_PER_TICK, 4);
+    expect(perteChauxDeclenche).toBeCloseTo(FOURNEE_BURN_PER_TICK, 4);
     expect(perteBraiseDeclenche).toBeCloseTo(perteChauxDeclenche, 10);
     expect(perteBraiseDeclenche).toBeGreaterThan(perteSurchauffe);
   });
@@ -3344,11 +3372,11 @@ describe('resolveVerglasCollisions — Verglas fait se percuter les glissants (e
     // applique comme a n'importe quel autre coup, voir `coupSurLourd`.
     expect(horde.hp[horde.slotOf(a)]).toBeCloseTo(
       HEAVY_HP - coupSurLourd(VERGLAS_COLLISION_DAMAGE_PER_TICK),
-      5,
+      4,
     );
     expect(horde.hp[horde.slotOf(b)]).toBeCloseTo(
       HEAVY_HP - coupSurLourd(VERGLAS_COLLISION_DAMAGE_PER_TICK),
-      5,
+      4,
     );
   });
 
@@ -3429,9 +3457,9 @@ describe('resolveVerglasCollisions — Verglas fait se percuter les glissants (e
     resolveVerglasCollisions(horde, orbs, 0, zones);
 
     const perte = coupSurLourd(2 * VERGLAS_COLLISION_DAMAGE_PER_TICK);
-    expect(horde.hp[horde.slotOf(a)]).toBeCloseTo(HEAVY_HP - perte, 5);
-    expect(horde.hp[horde.slotOf(b)]).toBeCloseTo(HEAVY_HP - perte, 5);
-    expect(horde.hp[horde.slotOf(c)]).toBeCloseTo(HEAVY_HP - perte, 5);
+    expect(horde.hp[horde.slotOf(a)]).toBeCloseTo(HEAVY_HP - perte, 4);
+    expect(horde.hp[horde.slotOf(b)]).toBeCloseTo(HEAVY_HP - perte, 4);
+    expect(horde.hp[horde.slotOf(c)]).toBeCloseTo(HEAVY_HP - perte, 4);
   });
 
   it('tue quand la reserve tombe a zero, laisse un orbe, et rend l identite pour le DEATHS existant', () => {

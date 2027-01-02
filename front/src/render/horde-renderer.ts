@@ -6,9 +6,20 @@ import {
   PORTEUR_ARCHETYPE,
   PROIE_ARCHETYPE,
 } from '@shared/archetypes';
-import { MAP_SIZE, PROJECTILE_HIT_RADIUS } from '@shared/constants';
+import { MAP_SIZE, PROJECTILE_HIT_RADIUS, TICK_HZ } from '@shared/constants';
 import type { Horde } from '@shared/horde';
-import { Assets, type Container, Particle, ParticleContainer, Rectangle, Texture } from 'pixi.js';
+import {
+  Assets,
+  Container,
+  Particle,
+  ParticleContainer,
+  Rectangle,
+  Sprite,
+  Texture,
+} from 'pixi.js';
+
+import type { BlastFlash } from '../net/client';
+import { bossFallPose } from './fx/foes';
 
 /**
  * Rendu batché de la pietaille.
@@ -403,6 +414,12 @@ export function targetFacing(horde: Horde, i: number): 1 | -1 | null {
   return dx > 0 ? 1 : -1;
 }
 
+/** Une entite dessinee au-dessus de sa place : l'ours qui bondit. */
+export interface Lift {
+  entityId: number;
+  height: number;
+}
+
 export class HordeRenderer {
   readonly #container = new ParticleContainer({
     // `vertex` : necessaire pour que `scaleX`/`scaleY` (mise a l'echelle
@@ -436,6 +453,12 @@ export class HordeRenderer {
    * sautait de deux fois ce decalage au demi-tour (`scaleX` negatif).
    */
   #anchorX: number[] = [];
+  /** `#feetY[archetype]` : le bas du CONTENU dans sa cellule, la ou un boss s'affaisse. */
+  #feetY: number[] = [];
+  /** Les boss qui tombent : leur corps, et le meme en lumiere ajoutee pour le blanchir. */
+  readonly #fallen = new Container();
+  /** La derniere pose dessinee de chaque boss, par identite : c'est elle qui tombe. */
+  readonly #bossPose = new Map<number, { texture: Texture; flip: number }>();
   /**
    * Texture posee sur les particules du reservoir a leur creation — remplacee
    * a chaque image par celle du clip courant (`draw`). N'importe laquelle fait
@@ -550,6 +573,7 @@ export class HordeRenderer {
         sizesPx[a.id] = content;
       }
       this.#anchorX[a.id] = (a.bounds.x + a.bounds.w / 2) / a.cell;
+      this.#feetY[a.id] = (a.bounds.y + a.bounds.h) / a.cell;
     }
     // ⚠️ **Le porteur de coffre n'a PAS d'entree dans l'atlas** — c'est un
     // voleur agrandi, aucun actif nouveau. Sans cet
@@ -582,6 +606,7 @@ export class HordeRenderer {
         this.#attackFrames[id] = this.#attackFrames[BOSS_ARCHETYPE] ?? [];
         sizesPx[id] = sizesPx[BOSS_ARCHETYPE] ?? 0;
         this.#anchorX[id] = this.#anchorX[BOSS_ARCHETYPE] ?? 0.5;
+        this.#feetY[id] = this.#feetY[BOSS_ARCHETYPE] ?? 1;
       }
     }
     // Les trous de `sizesPx` valent `undefined` : `archetypeScales` y lit 0,
@@ -597,7 +622,7 @@ export class HordeRenderer {
   }
 
   attach(parent: Container): void {
-    parent.addChild(this.#container);
+    parent.addChild(this.#container, this.#fallen);
   }
 
   /**
@@ -610,7 +635,13 @@ export class HordeRenderer {
    * `timeMs` est l'horloge MURALE de l'animation. **Ce renderer ne recoit pas
    * le tick de horde** : c'est `MarkRingRenderer.draw` qui le recoit.
    */
-  draw(horde: Horde, view: Rectangle, timeMs: number, heldEntityId: number | null = null): void {
+  draw(
+    horde: Horde,
+    view: Rectangle,
+    timeMs: number,
+    heldEntityId: number | null = null,
+    lift: Lift | null = null,
+  ): void {
     if (!this.#loaded) {
       return;
     }
@@ -620,6 +651,7 @@ export class HordeRenderer {
     // entite : le comparer dans la boucle ferait une recherche par entite
     // dessinee, sur le plus gros batch du jeu.
     const heldSlot = heldEntityId === null ? -1 : horde.slotOf(heldEntityId);
+    const liftedSlot = lift === null ? -1 : horde.slotOf(lift.entityId);
 
     this.#ensureSortBuffers(horde.capacity);
 
@@ -674,7 +706,7 @@ export class HordeRenderer {
       }
 
       particle.x = horde.x[i] ?? 0;
-      particle.y = horde.y[i] ?? 0;
+      particle.y = (horde.y[i] ?? 0) - (i === liftedSlot ? (lift?.height ?? 0) : 0);
       // La phase decale le cycle : sans elle, mille cranes marchent au pas, et
       // ca se voit immediatement.
       particle.texture = frames[
@@ -689,13 +721,50 @@ export class HordeRenderer {
       particle.anchorX = this.#anchorX[archetype] ?? 0.5;
       particle.scaleX = scale * (this.#facing[i] === -1 ? -1 : 1);
       particle.scaleY = scale;
+      if (BOSS_ARCHETYPES.includes(archetype)) {
+        this.#bossPose.set(horde.entityIdAt(i), {
+          texture: particle.texture,
+          flip: this.#facing[i] === -1 ? -1 : 1,
+        });
+      }
       children.push(particle);
     }
 
     this.#container.update();
   }
 
+  /** Les corps des boss qui tombent. `nowMs` est l'horloge murale : un gel ne les suspend pas. */
+  drawFallen(blasts: readonly BlastFlash[], nowMs: number, flash: number): void {
+    for (const old of this.#fallen.removeChildren()) {
+      old.destroy();
+    }
+    for (const { x, y, bornMs, boss } of blasts) {
+      const seen = boss && this.#bossPose.get(boss.id);
+      const texture = seen?.texture ?? (boss && this.#runFrames[boss.archetype]?.[0]);
+      if (!boss || !texture) {
+        continue;
+      }
+      const pose = bossFallPose(((nowMs - bornMs) * TICK_HZ) / 1000);
+      if (pose.alpha <= 0) {
+        continue;
+      }
+      const scale = this.#scale[boss.archetype] ?? 1;
+      const feet = this.#feetY[boss.archetype] ?? 1;
+      for (const light of [false, true]) {
+        const body = new Sprite(texture);
+        // Ancre aux pieds : le corps s'affaisse sur place au lieu de flotter.
+        body.anchor.set(this.#anchorX[boss.archetype] ?? 0.5, feet);
+        body.position.set(x + pose.dx, y + (feet - BODY_ANCHOR_Y) * texture.height * scale);
+        body.scale.set(scale * pose.sx * (seen?.flip ?? 1), scale * pose.sy);
+        body.alpha = light ? pose.alpha * pose.white * flash : pose.alpha;
+        body.blendMode = light ? 'add' : 'normal';
+        this.#fallen.addChild(body);
+      }
+    }
+  }
+
   destroy(): void {
+    this.#fallen.destroy({ children: true });
     this.#container.destroy();
   }
 

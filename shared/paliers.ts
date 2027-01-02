@@ -1,4 +1,4 @@
-import { BOSS_HP_PER_PLAYER } from './archetypes';
+import { BOSS_HP_PER_PLAYER, type Role } from './archetypes';
 import {
   GOLD_PER_PALIER_BASE,
   LEVEL_HP_SCALE,
@@ -50,7 +50,7 @@ export function hpScale(k: number): number {
 
 /**
  * Multiplicateur des points de vie des monstres au niveau d'equipe `niveau`
- * (1-based) : `1,18^(niveau - 1)`. Vaut 1 au niveau 1, et jamais moins.
+ * (1-based) : `1,22^(niveau - 1)`. Vaut 1 au niveau 1, et jamais moins.
  *
  * ⚠️ **S'applique a la reserve de DEPART, a l'apparition** — jamais aux degats
  * subis. Multiplier les degats reviendrait a faire baisser les PV, l'inverse
@@ -58,8 +58,8 @@ export function hpScale(k: number): number {
  *
  * ⚠️ **C'est AUSSI l'echelle des degats FIXES infliges a la horde** :
  * reactions, brulures de zone, collisions de verglas, explosion de kamikaze
- * (`Room#step`). Une reaction a 25 PV fixes ne tuerait plus une brute des le
- * niveau 3 ; indexee sur cette echelle, elle en tue une a tout niveau. C'est
+ * (`Room#step`). Une reaction a PV fixes ne tuerait bientot plus rien ;
+ * indexee sur cette echelle, elle tue une troupe a tout niveau. C'est
  * une regle, pas une statistique : les sources fixes restent une PART des
  * PV d'un monstre.
  */
@@ -84,9 +84,37 @@ export function monsterHp(baseHp: number, niveau: number): number {
   return baseHp * levelHpScale(niveau);
 }
 
+/** Ce que chaque joueur de plus ajoute aux PV des brutes et des colosses. */
+const GROS_HP_PER_EXTRA_PLAYER = 0.5;
+
+/**
+ * Multiplie les PV des gros (brute, colosse) selon l'equipe : `x 2,5` a quatre.
+ * Le boss et le porteur suivent deja le nombre de joueurs ; sans ce facteur, une
+ * equipe concentre ses tirs et les gros fondent.
+ */
+export function grosHpScale(role: Role, joueurs: number): number {
+  const gros = role === 'brute' || role === 'colosse';
+  return gros ? 1 + GROS_HP_PER_EXTRA_PLAYER * (Math.max(1, joueurs) - 1) : 1;
+}
+
+/** Ce que chaque boss tue ajoute aux coups recus par les joueurs. */
+const COUPS_PAR_PALIER = 0.25;
+
+/**
+ * Multiplie les coups des ennemis (contact, tir, kamikaze, boss) au palier `k`.
+ * Sans lui, les PV et les soins des cartes montent face a des coups fixes, et la
+ * partie devient PLUS facile avec le temps (Leo, 31/12/2026 : « trop facile »).
+ *
+ * ⚠️ Le palier, jamais le niveau : monter ne doit pas punir. Le debut de partie
+ * (palier 0) ne bouge pas.
+ */
+export function coupsScale(palier: number): number {
+  return 1 + COUPS_PAR_PALIER * palier;
+}
+
 /**
  * Reserve de depart du boss au niveau `niveau` pour `playerCount` joueurs :
- * `BOSS_HP_PER_PLAYER x 1,18^(niveau - 1) x max(1, joueurs)`.
+ * `BOSS_HP_PER_PLAYER x 1,22^(niveau - 1) x max(1, joueurs)`.
  *
  * Proportionnel aux joueurs : une equipe de quatre fond le boss quatre fois
  * plus vite.

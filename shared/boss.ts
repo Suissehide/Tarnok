@@ -118,8 +118,20 @@ export const ATTACK = {
   SALVE: 3,
   /** L'ours appelle sa meute (`Room`), sans degats au corps. */
   APPEL: 4,
-  /** Une charge courte et rapide, que l'ours enchaine. */
+  /** Une charge courte et rapide, celle de l'ours. */
   RUEE: 5,
+  /** Le troll lance son gourdin, qui revient (`missileAt`). */
+  GOURDIN: 6,
+  /** Le troll frappe le sol : des zones eclatent a la suite, droit devant (`strikesOf`). */
+  SEISME: 7,
+  /** Le minotaure lance son marteau en cloche : la zone ou il tombe reste gelee. */
+  MARTEAU: 8,
+  /** Des blocs de glace tombent sur le joueur vise et autour de lui. */
+  PLUIE: 9,
+  /** L'ours saute et retombe la ou etait le joueur. */
+  BOND: 10,
+  /** L'ours lance un rocher qui roule tout droit. */
+  ROCHER: 11,
 } as const;
 
 export interface AttackDef {
@@ -137,6 +149,12 @@ export interface AttackDef {
   cooldown: number;
   /** Au-dela de cette distance du joueur vise, l'attaque est sautee. */
   reach: number;
+  /** L'attaque vise un POINT : la longueur annoncee est la distance au joueur, bornee a `reach`. */
+  aimed?: true;
+  /** Un projectile parcourt le couloir a la place du boss, qui reste ou il est. */
+  missile?: true;
+  /** Sur place, mais de loin : un mur devant la cible l'interdit, sinon le boss s'arreterait derriere. */
+  sight?: true;
 }
 
 /** Combien de temps le sol reste gele apres la frappe de givre, en ticks. */
@@ -151,6 +169,23 @@ export const SALVE_SHOTS = 14;
 /** Un eclat vole plus longtemps qu'un os de gnoll : la salve doit porter loin. */
 export const SALVE_LIFETIME_S = 2.6;
 
+/** Le rocher roule a pas constant, en px par tick : 480 px/s. */
+export const ROCHER_STEP_PX = 16;
+
+/** Le seisme : tant de zones, la premiere a `FIRST` px du boss, une tous les `GAP` px et `STEP` ticks. */
+export const SEISME_ZONES = 6;
+const SEISME_FIRST_PX = 150;
+const SEISME_GAP_PX = 130;
+const SEISME_STEP_TICKS = 5;
+
+/** La pluie : une zone sur le joueur, puis une couronne dont les trous se traversent. */
+export const PLUIE_ZONES = 7;
+const PLUIE_RING_PX = 225;
+const PLUIE_STEP_TICKS = 5;
+
+/** Une zone qui frappe d'un coup blesse pendant ces ticks-la, comme la `FRAPPE`. */
+const STRIKE_HURT_TICKS = 3;
+
 /** La meute de l'ours : tant de betes, plus tant par joueur. */
 export const PACK_BASE = 4;
 export const PACK_PER_PLAYER = 4;
@@ -161,7 +196,7 @@ export const PACK_PER_PLAYER = 4;
  * ⚠️ **Une attaque s'esquive en marchant** : a `PLAYER_SPEED`, le chargement
  * suffit pour sortir de `width / 2`. `boss.test.ts` le garde pour toutes.
  *
- * ⚠️ **`GIVRE.cooldown >= FROST_TICKS`** : l'attaque suivante REMPLACE la
+ * ⚠️ **`GIVRE` et `MARTEAU` : `cooldown >= FROST_TICKS`** : l'attaque suivante REMPLACE la
  * charge en cours, donc le sol gele. Garde par le meme test.
  */
 export const ATTACKS: Readonly<Record<number, AttackDef>> = {
@@ -217,15 +252,85 @@ export const ATTACKS: Readonly<Record<number, AttackDef>> = {
     // La meute nait autour de l'ours : de plus loin, elle se perdrait en route.
     reach: 900,
   },
+  // Annoncee une seconde comme la charge du troll : a 0,6 s, il ne restait que
+  // 0,2 s pour reagir une fois la marche deduite (Leo, 01/01/2027).
   [ATTACK.RUEE]: {
-    windup: 18,
-    active: 10,
-    hurts: 10,
-    length: 420,
+    windup: TICK_HZ,
+    active: 12,
+    hurts: 12,
+    length: 560,
     width: BOSS_CHARGE_WIDTH_PX,
-    damage: PLAYER_MAX_HP / 8,
-    cooldown: 12,
+    damage: PLAYER_MAX_HP / 6,
+    cooldown: 15,
     reach: Number.POSITIVE_INFINITY,
+  },
+  [ATTACK.GOURDIN]: {
+    windup: TICK_HZ,
+    active: 54,
+    hurts: 0,
+    length: 640,
+    width: 110,
+    damage: PLAYER_MAX_HP / 4,
+    cooldown: TICK_HZ,
+    reach: 620,
+    missile: true,
+  },
+  [ATTACK.SEISME]: {
+    windup: 33,
+    active: (SEISME_ZONES - 1) * SEISME_STEP_TICKS + STRIKE_HURT_TICKS,
+    hurts: 0,
+    length: 0,
+    width: 160,
+    damage: PLAYER_MAX_HP / 5,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    reach: 760,
+    sight: true,
+  },
+  [ATTACK.MARTEAU]: {
+    windup: 22,
+    active: 18,
+    hurts: 0,
+    length: 0,
+    width: 270,
+    damage: PLAYER_MAX_HP / 4,
+    cooldown: FROST_TICKS,
+    reach: 600,
+    aimed: true,
+    sight: true,
+  },
+  [ATTACK.PLUIE]: {
+    windup: 36,
+    active: (PLUIE_ZONES - 1) * PLUIE_STEP_TICKS + STRIKE_HURT_TICKS,
+    hurts: 0,
+    length: 0,
+    width: 170,
+    damage: PLAYER_MAX_HP / 6,
+    cooldown: BOSS_CHARGE_COOLDOWN_TICKS,
+    reach: 700,
+    aimed: true,
+    sight: true,
+  },
+  [ATTACK.BOND]: {
+    windup: 18,
+    active: 24,
+    hurts: 0,
+    length: 560,
+    width: 280,
+    damage: PLAYER_MAX_HP / 4,
+    cooldown: TICK_HZ,
+    reach: 560,
+    aimed: true,
+  },
+  [ATTACK.ROCHER]: {
+    windup: TICK_HZ,
+    active: 50,
+    hurts: 0,
+    length: 50 * ROCHER_STEP_PX,
+    width: 100,
+    damage: PLAYER_MAX_HP / 5,
+    cooldown: TICK_HZ,
+    reach: 680,
+    missile: true,
   },
 };
 
@@ -235,9 +340,15 @@ export const ATTACKS: Readonly<Record<number, AttackDef>> = {
  * s'arreterait pour tirer sur place mettrait 40 s a arriver.
  */
 export const BOSS_PATTERNS: Readonly<Record<number, readonly number[]>> = {
-  [archetypeIdOf('troll')]: [ATTACK.CHARGE, ATTACK.FRAPPE],
-  [archetypeIdOf('minotaur')]: [ATTACK.GIVRE, ATTACK.SALVE, ATTACK.CHARGE],
-  [archetypeIdOf('bear')]: [ATTACK.APPEL, ATTACK.RUEE, ATTACK.RUEE, ATTACK.RUEE],
+  [archetypeIdOf('troll')]: [ATTACK.CHARGE, ATTACK.GOURDIN, ATTACK.FRAPPE, ATTACK.SEISME],
+  [archetypeIdOf('minotaur')]: [
+    ATTACK.GIVRE,
+    ATTACK.MARTEAU,
+    ATTACK.SALVE,
+    ATTACK.PLUIE,
+    ATTACK.CHARGE,
+  ],
+  [archetypeIdOf('bear')]: [ATTACK.APPEL, ATTACK.BOND, ATTACK.ROCHER, ATTACK.RUEE],
 };
 
 export function attackOf(kind: number): AttackDef {
@@ -266,7 +377,7 @@ export function nextAttack(
   for (let k = 0; k < pattern.length; k++) {
     const kind = pattern[(from + k) % pattern.length] ?? ATTACK.CHARGE;
     const def = attackOf(kind);
-    if (distance <= def.reach && (clear || def.length === 0)) {
+    if (distance <= def.reach && (clear || (def.length === 0 && !def.sight))) {
       return { kind, next: from + k + 1 };
     }
   }
@@ -288,17 +399,107 @@ export function frostFactorAt(
   if (!charge || !frozenGroundAt(charge, tick)) {
     return 1;
   }
-  const dx = x - charge.x;
-  const dy = y - charge.y;
+  const c = frostCentre(charge);
+  const dx = x - c.x;
+  const dy = y - c.y;
   const r = charge.width / 2;
   return dx * dx + dy * dy <= r * r ? FROST_SPEED_FACTOR : 1;
 }
 
 /** Le sol de cette attaque est-il gele au tick `tick` ? */
 export function frozenGroundAt(charge: BossCharge, tick: number): boolean {
-  return (
-    charge.kind === ATTACK.GIVRE && tick > charge.startTick && tick <= charge.endTick + FROST_TICKS
+  const from =
+    charge.kind === ATTACK.GIVRE
+      ? charge.startTick
+      : charge.kind === ATTACK.MARTEAU
+        ? charge.endTick
+        : Number.POSITIVE_INFINITY;
+  return tick > from && tick <= charge.endTick + FROST_TICKS;
+}
+
+/** Le centre du sol gele : sous le minotaure, ou la ou son marteau est tombe. */
+export function frostCentre(charge: BossCharge): { x: number; y: number } {
+  return charge.kind === ATTACK.MARTEAU ? aimPoint(charge) : charge;
+}
+
+/** Le point vise par une attaque `aimed`. */
+export function aimPoint(charge: BossCharge): { x: number; y: number } {
+  return {
+    x: charge.x + charge.dirX * charge.length,
+    y: charge.y + charge.dirY * charge.length,
+  };
+}
+
+/** Une zone au sol : annoncee a `from`, elle frappe a `at`. */
+export interface Strike {
+  x: number;
+  y: number;
+  r: number;
+  from: number;
+  at: number;
+}
+
+/**
+ * Les zones d'une attaque, toutes derivees de l'annonce : le salon blesse et le
+ * client dessine les MEMES. Vide pour les attaques au corps et les projectiles.
+ */
+export function strikesOf(c: BossCharge): Strike[] {
+  const r = c.width / 2;
+  if (c.kind === ATTACK.BOND || c.kind === ATTACK.MARTEAU) {
+    return [{ ...aimPoint(c), r, from: c.windupTick, at: c.endTick }];
+  }
+  if (c.kind === ATTACK.SEISME) {
+    return Array.from({ length: SEISME_ZONES }, (_, i) => {
+      const d = SEISME_FIRST_PX + i * SEISME_GAP_PX;
+      const wait = i * SEISME_STEP_TICKS;
+      const [x, y] = [c.x + c.dirX * d, c.y + c.dirY * d];
+      return { x, y, r, from: c.windupTick + wait, at: c.startTick + wait };
+    });
+  }
+  if (c.kind === ATTACK.PLUIE) {
+    const { x, y } = aimPoint(c);
+    return Array.from({ length: PLUIE_ZONES }, (_, i) => {
+      // L'ordre saute d'un cote a l'autre, et le tick tourne la couronne.
+      const a = ((i * 5) % 6) * (Math.PI / 3) + c.windupTick;
+      const d = i === 0 ? 0 : PLUIE_RING_PX;
+      const wait = i * PLUIE_STEP_TICKS;
+      return {
+        x: x + Math.cos(a) * d,
+        y: y + Math.sin(a) * d,
+        r,
+        from: c.windupTick + wait,
+        at: c.startTick + wait,
+      };
+    });
+  }
+  return [];
+}
+
+/** Ou est le projectile de cette attaque ; `null` s'il n'est pas (ou plus) lance. */
+export function missileAt(c: BossCharge, tick: number): { x: number; y: number; r: number } | null {
+  if (!attackOf(c.kind).missile || tick <= c.startTick || tick > c.endTick) {
+    return null;
+  }
+  const d =
+    c.kind === ATTACK.GOURDIN
+      ? // L'aller, puis le retour dans la main.
+        c.length * Math.sin(chargeProgressAt(c, tick) * Math.PI)
+      : (tick - c.startTick) * ROCHER_STEP_PX;
+  return d > c.length ? null : { x: c.x + c.dirX * d, y: c.y + c.dirY * d, r: c.width / 2 };
+}
+
+/** Les cercles qui blessent a ce tick, HORS du corps du boss (`chargeHurtsAt`). */
+export function hurtCirclesAt(c: BossCharge, tick: number): { x: number; y: number; r: number }[] {
+  const hits: { x: number; y: number; r: number }[] = strikesOf(c).filter(
+    (s) => tick > s.at && tick <= s.at + STRIKE_HURT_TICKS,
   );
+  const m = missileAt(c, tick);
+  return m ? [...hits, m] : hits;
+}
+
+/** L'ours est-il en l'air ? Il ne mord pas ceux qu'il survole. */
+export function airborneAt(c: BossCharge, tick: number): boolean {
+  return c.kind === ATTACK.BOND && tick > c.startTick && tick < c.endTick;
 }
 
 /**
@@ -382,7 +583,7 @@ export function makeBossCharge(
     y: oy,
     dirX: Math.round(ux * CHARGE_DIR_SCALE) / CHARGE_DIR_SCALE,
     dirY: Math.round(uy * CHARGE_DIR_SCALE) / CHARGE_DIR_SCALE,
-    length: def.length,
+    length: def.aimed ? Math.round(Math.min(norm, def.reach)) : def.length,
     width: def.width,
     windupTick: tick,
     startTick,
@@ -466,7 +667,10 @@ export function chargeProgressAt(charge: BossCharge, tick: number): number {
  * par `Horde.step`, meme discipline que `FlowField.sampleDirection`.
  */
 export function chargePointAt(charge: BossCharge, tick: number, out: Float32Array): void {
-  const t = chargeProgressAt(charge, tick) * charge.length;
+  const def = attackOf(charge.kind);
+  // Un projectile ou une frappe a distance ont une longueur, mais le boss ne bouge pas.
+  const moves = def.length > 0 && !def.missile;
+  const t = moves ? chargeProgressAt(charge, tick) * charge.length : 0;
   out[0] = charge.x + charge.dirX * t;
   out[1] = charge.y + charge.dirY * t;
 }

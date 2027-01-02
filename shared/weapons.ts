@@ -469,7 +469,7 @@ export const HOMING_RANGE = 420;
  * Les mouvements d'un projectile, et leur code sur le
  * `Uint8Array` de `Projectiles`. `droit` vaut 0 : un tableau neuf est droit.
  */
-export const MOTION = { droit: 0, orbite: 1, boomerang: 2, mortier: 3, sinus: 4 } as const;
+export const MOTION = { droit: 0, orbite: 1, boomerang: 2, mortier: 3 } as const;
 export type Motion = keyof typeof MOTION;
 /** Rayon de l'orbite autour de l'ancre, en pixels monde. */
 export const ORBIT_RADIUS = 72;
@@ -490,10 +490,6 @@ export const BOOMERANG_CATCH_PX = 24;
 export const SPIRAL_RAD_PER_TICK = 0.35;
 /** Hauteur de la cloche d'un mortier a mi-vol — rendu seul, la simulation reste au sol. */
 export const MORTAR_APEX_PX = 90;
-/** Ecart lateral maximal d'un projectile en sinus autour de sa ligne, en pixels monde. */
-export const SINUS_AMPLITUDE = 36;
-/** Periode de l'ondulation, en ticks. */
-export const SINUS_PERIOD_TICKS = 12;
 /** Degats d'un eclat, en fraction des degats du projectile qui eclate. */
 export const FRAGMENT_DAMAGE_RATIO = 0.35;
 /** Echelle d'un eclat, en fraction de celle du projectile qui eclate. */
@@ -548,7 +544,7 @@ const WEAPON_DEFS: readonly (Omit<
     spreadRadians: 0.05,
   },
   {
-    // ⚠️ **Une SPIRALE, sans type d'arme de plus** : deux bras opposes dont
+    // ⚠️ **Une SPIRALE, sans type d'arme de plus** : trois bras dont
     // l'angle tourne avec le tick (`emission: 'spirale'`,
     // `SPIRAL_RAD_PER_TICK`) et ignore la visee. SALVO ajoute un bras.
     //
@@ -559,8 +555,8 @@ const WEAPON_DEFS: readonly (Omit<
     perks: [UPGRADE.SALVO, UPGRADE.RANGE, UPGRADE.GROWTH, UPGRADE.VENOM],
     // Lame cramoisie, et la deuxieme plus tournante du catalogue apres le
     // chakram : ce qui part dans toutes les directions doit se lire comme un
-    // tourbillon. Le plus petit calibre du catalogue : 3
-    // degats par lame, et la taille suit les degats.
+    // tourbillon. Le plus petit calibre du catalogue :
+    // c'est la lame qui frappe le moins fort, et la taille suit les degats.
     look: {
       shape: 'lame',
       diameterPx: 9,
@@ -571,10 +567,10 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'lisse',
     },
     cooldownTicks: 4,
-    damage: 3,
+    damage: 4,
     projectileSpeed: 520,
     projectileLifeTicks: 20,
-    projectileCount: 2,
+    projectileCount: 3,
     // Sans effet en spirale : les bras se repartissent sur le tour quel que
     // soit l'angle (voir `#emit`). Renseigne pour la regle « tout positif ».
     spreadRadians: Math.PI,
@@ -740,14 +736,14 @@ const WEAPON_DEFS: readonly (Omit<
     motion: 'orbite',
   },
   {
-    // Deux projectiles paralleles, dispersion etroite.
+    // Trois projectiles presque paralleles, dispersion etroite.
     //
     // Le givre « rapide » : de quoi entretenir des marques de Givre sur un
     // front que la Braise d'un allie viendra faire reagir.
     name: 'Crocs de givre',
     perks: [UPGRADE.SALVO, UPGRADE.HOMING, UPGRADE.SHARDS, UPGRADE.VELOCITY, UPGRADE.RELENTLESS],
-    // Aiguille outremer, la plus fine du catalogue : deux traits paralleles
-    // doivent se lire comme deux traits, pas comme une tache. Outremer face au
+    // Aiguille outremer, la plus fine du catalogue : trois traits serres
+    // doivent se lire comme trois traits, pas comme une tache. Outremer face au
     // turquoise du sceptre — les deux armes de Givre ne se ressemblent pas, et
     // ni l'une ni l'autre ne porte le bleu de l'element (0x7ad8ff).
     look: {
@@ -760,15 +756,20 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'lisse',
     },
     cooldownTicks: 12,
-    damage: 7,
+    damage: 9,
     projectileSpeed: 600,
     projectileLifeTicks: 25,
-    projectileCount: 2,
+    projectileCount: 3,
     spreadRadians: 0.15,
     element: ELEMENT.GIVRE,
   },
   {
-    // Salve tres large a courte portee : l'extreme de la dispersion.
+    // Salve large a courte portee, qui traverse le premier rang.
+    //
+    // ⚠️ **Il faut que les grains PORTENT** : a 147 px et un quart de tour
+    // d'ouverture, la moitie de la salve passait a cote et le reste demandait
+    // d'etre au contact. 260 px et 60 degres : deux ou trois grains par corps a
+    // mi-portee, tous a bout portant.
     name: 'Tromblon',
     perks: [
       UPGRADE.SALVO,
@@ -791,10 +792,11 @@ const WEAPON_DEFS: readonly (Omit<
     },
     cooldownTicks: 30,
     damage: 6,
-    projectileSpeed: 550,
-    projectileLifeTicks: 8,
+    projectileSpeed: 600,
+    projectileLifeTicks: 13,
     projectileCount: 8,
-    spreadRadians: Math.PI / 2,
+    spreadRadians: Math.PI / 3,
+    pierce: 1,
   },
   {
     // ⚠️ **LE FAISCEAU.** Il ne pose aucun projectile : a chaque recharge, il
@@ -959,7 +961,7 @@ const WEAPON_DEFS: readonly (Omit<
     // qui n'illumine rien.
     look: {
       shape: 'masse',
-      diameterPx: 23,
+      diameterPx: 26,
       tint: 0x5c3a21,
       glow: 0.15,
       trailTicks: 1.3,
@@ -967,14 +969,17 @@ const WEAPON_DEFS: readonly (Omit<
       trail: 'fumee',
     },
     cooldownTicks: 40,
-    damage: 14,
-    projectileSpeed: 460,
-    projectileLifeTicks: 26,
+    damage: 17,
+    // ⚠️ **Un vol COURT** : en 26 ticks, l'ennemi vise avait avance d'un souffle
+    // entier et le chaudron tombait derriere lui. Meme portee, moitie moins de vol.
+    projectileSpeed: 750,
+    projectileLifeTicks: 16,
     projectileCount: 1,
     spreadRadians: 0.05,
     element: ELEMENT.POIX,
-    // Souffle de contact : voir `HEAVY_BLAST_RADIUS`. Le seul coup du mortier.
-    blastRadius: HEAVY_BLAST_RADIUS,
+    // Le seul coup du mortier : plus large qu'un souffle de contact, moins que
+    // la grenade.
+    blastRadius: 55,
     motion: 'mortier',
   },
   {
@@ -1144,8 +1149,9 @@ const WEAPON_DEFS: readonly (Omit<
     // d'ennemi en ennemi (`bounces`) — l'arme des hordes serrees, la ou
     // l'arc lourd veut des files.
     //
-    // ⚠️ **Il ONDULE** (`motion: 'sinus'`, `SINUS_AMPLITUDE` px de part et
-    // d'autre de sa ligne). La ligne repart de chaque impact.
+    // ⚠️ **Il file DROIT, et vite** : il ondulait de 36 px de part et d'autre
+    // de sa ligne, donc il manquait ce qu'on visait. Ce qui le distingue, c'est
+    // le ricochet, pas la trajectoire.
     name: 'Pierre runique',
     perks: [UPGRADE.RICOCHET, UPGRADE.SALVO, UPGRADE.VELOCITY, UPGRADE.VENOM, UPGRADE.OPENING],
     look: {
@@ -1159,12 +1165,11 @@ const WEAPON_DEFS: readonly (Omit<
     },
     cooldownTicks: 24,
     damage: 10,
-    projectileSpeed: 620,
-    projectileLifeTicks: 26,
+    projectileSpeed: 780,
+    projectileLifeTicks: 22,
     projectileCount: 1,
     spreadRadians: 0.05,
     bounces: 3,
-    motion: 'sinus',
   },
   {
     // Le missile : lent, mais il trouve sa cible (`homing`). Le seul tir qui
@@ -1178,21 +1183,24 @@ const WEAPON_DEFS: readonly (Omit<
     // Dard, et petit : la taille suit les degats d'UN missile.
     look: {
       shape: 'dard',
-      diameterPx: 12,
+      diameterPx: 14.5,
       tint: 0xff3b5c,
       glow: 0.6,
       trailTicks: 3,
       spinTurns: 0,
       trail: 'fumee',
     },
-    cooldownTicks: 42,
-    damage: 5,
+    cooldownTicks: 32,
+    damage: 6,
     projectileSpeed: 480,
     projectileLifeTicks: 50,
     projectileCount: 5,
     spreadRadians: 1.6,
     element: ELEMENT.BRAISE,
     homing: 9,
+    // Les cinq se rabattent sur le MEME ennemi, le plus proche : sans rebond,
+    // la premiere le tuait et les autres se perdaient avec lui.
+    bounces: 1,
   },
 ];
 

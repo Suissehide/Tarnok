@@ -19,6 +19,7 @@ import {
 import {
   ATTACK,
   ATTACKS,
+  attackOf,
   BOSS_CHARGE_COOLDOWN_TICKS,
   BOSS_CHARGE_DAMAGE,
   type BossCharge,
@@ -1377,6 +1378,8 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
         ARCHETYPES.find((a) => a.hp === HEAVY_HP && a.behavior !== 'bouclier')?.id ?? -1;
       expect(LOURD).toBeGreaterThanOrEqual(0);
 
+      // Une reserve POSEE : une vraie brute tiendrait au-dela de la fenetre.
+      const PV = 45;
       function impactsPourTuer(cartes: number): number {
         const room = new Room(0x5a5a_1234);
         room.join(1);
@@ -1385,8 +1388,9 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
         // 500 px : dans la portee de la dague (~607 px) et hors de
         // CONTACT_RADIUS, pour isoler le chemin « degats de projectile ».
         const cible = spawnMonsterAt(room, 900, pos.x + 500, pos.y, LOURD);
+        room.horde.hp[room.horde.slotOf(cible)] = PV;
         let impacts = 0;
-        let reste = HEAVY_HP;
+        let reste = PV;
         // Sous 180 ticks : la periode du generateur de vagues. Au-dela, un
         // autre monstre pourrait devenir la cible la plus proche.
         for (let t = 0; t < 170; t++) {
@@ -1411,7 +1415,7 @@ describe("l'arbitrage de combat integre au salon (tache 9)", () => {
       // `appliquerDegats`, chaque impact ne lui retire que
       // `degats x (1 - HEAVY_ARMOR)`.
       const impacts = (cartes: number) =>
-        Math.ceil(HEAVY_HP / (degats * (1 + magnitude * cartes) * (1 - HEAVY_ARMOR)));
+        Math.ceil(PV / (degats * (1 + magnitude * cartes) * (1 - HEAVY_ARMOR)));
 
       // Le compte de la salle est celui de la formule, carte apres carte.
       for (const cartes of [0, 1, 2]) {
@@ -3219,6 +3223,8 @@ describe('la reaction dans le salon (etape 5a, tache 7)', () => {
     const amas: number[] = [];
     for (let i = 0; i < 5; i++) {
       const id = spawnMonsterAt(room, 710 + i, before.x + 100, before.y + i * 8, LOURD);
+      // Sous un choc, au-dessus d'un tir : c'est la reaction qui tue.
+      room.horde.hp[room.horde.slotOf(id)] = REACTION_DAMAGE / 2;
       amas.push(id);
     }
 
@@ -3236,7 +3242,7 @@ describe('la reaction dans le salon (etape 5a, tache 7)', () => {
     }
 
     // La reaction a bien eu lieu, et elle a tue : sans ca le test ne prouve
-    // rien. `REACTION_DAMAGE > HEAVY_HP`, donc un choc emporte tout l'amas.
+    // rien. Un choc emporte tout l'amas.
     const gros = deaths.find((b) => b.ids.length >= 3);
     expect(gros).toBeDefined();
 
@@ -3352,7 +3358,7 @@ describe('la reaction traverse le salon en entier (etape 5a, tache 7)', () => {
       // reaction de l'atelier ET une recharge entiere, pour que le champ de
       // Givre soit pose et que la fenetre de silence ci-dessous tienne.
       const sp = room.horde.slotOf(parProjectile);
-      room.horde.hp[sp] = (room.horde.hp[sp] ?? 0) * 4;
+      room.horde.hp[sp] = 180;
       // Le decor ne prouverait rien si les deux scenes se touchaient : une
       // reaction porte a `REACTION_RADIUS`.
       expect(ECART).toBeGreaterThan(2 * REACTION_RADIUS);
@@ -4540,7 +4546,7 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     const seconde = uneCharge();
 
     expect(premiere.degats).toBe(BOSS_CHARGE_DAMAGE);
-    expect(seconde.degats).toBe(BOSS_CHARGE_DAMAGE);
+    expect(seconde.degats).toBe(attackOf(seconde.charge.kind).damage);
     expect(seconde.charge.windupTick).toBeGreaterThan(premiere.charge.endTick);
   }, 60_000);
 
@@ -4562,15 +4568,21 @@ describe('le boss charge (etape 6a, tache 5 bis)', () => {
     return annonces;
   }
 
-  it('le troll alterne charge et frappe de pres, et ne frappe pas dans le vide de loin', () => {
+  it('le troll enchaine ses quatre coups de pres, et ne frappe pas dans le vide de loin', () => {
     const pres = new Room(0xc0de_5b15);
     pres.join(1);
-    const genres = jouer(pres, jusquAuBoss(pres), 150, 12 * TICK_HZ).map((c) => c.kind);
-    expect(genres.slice(0, 3)).toEqual([ATTACK.CHARGE, ATTACK.FRAPPE, ATTACK.CHARGE]);
+    const genres = jouer(pres, jusquAuBoss(pres), 150, 20 * TICK_HZ).map((c) => c.kind);
+    expect(genres.slice(0, 5)).toEqual([
+      ATTACK.CHARGE,
+      ATTACK.GOURDIN,
+      ATTACK.FRAPPE,
+      ATTACK.SEISME,
+      ATTACK.CHARGE,
+    ]);
 
     const loin = new Room(0xc0de_5b15);
     loin.join(1);
-    const deLoin = jouer(loin, jusquAuBoss(loin), 700, 12 * TICK_HZ).map((c) => c.kind);
+    const deLoin = jouer(loin, jusquAuBoss(loin), 800, 12 * TICK_HZ).map((c) => c.kind);
     expect(deLoin.length).toBeGreaterThan(1);
     expect(new Set(deLoin)).toEqual(new Set([ATTACK.CHARGE]));
   }, 60_000);
@@ -6167,7 +6179,7 @@ describe('etape 11 : le porteur de coffre dans le salon', () => {
     throw new Error('le porteur n est pas tombe en 4 s');
   }
 
-  it('nait a la 2e vague avec PORTEUR_HP par joueur, a l echelle du niveau : 810 a deux au niveau 1', () => {
+  it('nait a la 2e vague avec PORTEUR_HP par joueur, a l echelle du niveau : 960 a deux au niveau 1', () => {
     const room = new Room(0x11_0b_0001);
     room.join(1);
     room.join(2);
@@ -6177,7 +6189,7 @@ describe('etape 11 : le porteur de coffre dans le salon', () => {
     expect(room.horde.archetype[slot]).toBe(PORTEUR_ARCHETYPE);
     expect(room.palier).toBe(0);
     expect(room.horde.hp[slot]).toBe(2 * monsterHp(PORTEUR_HP, 1));
-    expect(room.horde.hp[slot]).toBe(810);
+    expect(room.horde.hp[slot]).toBe(960);
   });
 
   it('sa mort ouvre au tick suivant un etalage gele dont TOUTES les cartes sont au moins rares', () => {

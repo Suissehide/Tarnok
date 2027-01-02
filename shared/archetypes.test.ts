@@ -35,7 +35,7 @@ import {
   STEP2_ARCHETYPES,
   SWARM_HP,
 } from './archetypes';
-import { MAX_PLAYERS, PLAYER_SPEED, REACTION_DAMAGE } from './constants';
+import { MAX_PLAYERS, PLAYER_SPEED } from './constants';
 import { bossHp } from './paliers';
 import { weaponOf } from './weapons';
 
@@ -82,13 +82,13 @@ describe('la reserve de points de vie (etape 5a)', () => {
    * Strictement SOUS la dague pour la nuee, sans quoi le premier niveau, au
    * canif, perdrait sa masse facile.
    */
-  it('en coups de dague : la nuee un seul, la troupe deux ou trois, la brute une dizaine', () => {
+  it('en coups de dague : la nuee un seul, la troupe deux ou trois, la brute une trentaine', () => {
     const coups = (hp: number): number => Math.ceil(hp / weaponOf(0).damage);
     expect(SWARM_HP).toBeLessThan(weaponOf(0).damage);
     expect(coups(LIGHT_HP)).toBeGreaterThanOrEqual(2);
     expect(coups(LIGHT_HP)).toBeLessThanOrEqual(3);
-    expect(coups(HEAVY_HP)).toBeGreaterThanOrEqual(8);
-    expect(coups(HEAVY_HP)).toBeLessThanOrEqual(12);
+    expect(coups(HEAVY_HP)).toBeGreaterThanOrEqual(25);
+    expect(coups(HEAVY_HP)).toBeLessThanOrEqual(40);
   });
 
   it('donne une reserve strictement positive a chaque archetype', () => {
@@ -192,13 +192,13 @@ describe("l'archetype de boss (etape 6a)", () => {
    * la pietaille lourde deplacerait sinon le boss sans que rien ne le dise.
    *
    * ⚠️ **Le rapport se lit A EFFECTIF PLEIN** : c'est la seule lecture qui
-   * rende vrais ensemble « plusieurs centaines de fois » et « croissant avec
-   * le nombre de joueurs » (35 fois en solo, 140 a quatre, l'equipe visee).
+   * rende vrais ensemble « plusieurs dizaines de fois » et « croissant avec
+   * le nombre de joueurs » (14 fois en solo, 56 a quatre, l'equipe visee).
    */
-  it('encaisse plusieurs centaines de fois la pietaille lourde a effectif plein, comme le §4 le demande', () => {
+  it('encaisse plusieurs dizaines de fois la pietaille lourde a effectif plein', () => {
     expect(BOSS_HP_PER_PLAYER).toBe(HEAVY_HP * BOSS_HP_MULTIPLE);
-    expect(BOSS_HP_MULTIPLE * MAX_PLAYERS).toBeGreaterThanOrEqual(100);
-    expect(BOSS_HP_MULTIPLE * MAX_PLAYERS).toBeLessThan(1000);
+    expect(BOSS_HP_MULTIPLE * MAX_PLAYERS).toBeGreaterThanOrEqual(40);
+    expect(BOSS_HP_MULTIPLE * MAX_PLAYERS).toBeLessThan(400);
     // Et le boss d'une equipe pleine EST ce multiple-la : sans cette ligne, le
     // rapport garde ci-dessus ne serait plus celui d'aucun boss reel.
     expect(bossHp(0, MAX_PLAYERS)).toBe(HEAVY_HP * BOSS_HP_MULTIPLE * MAX_PLAYERS);
@@ -275,14 +275,6 @@ describe("l'armure (etape 5b, tache 1)", () => {
     expect(archetypeOf(BOSS_ARCHETYPE).armor).toBe(BOSS_ARMOR);
   });
 
-  it('le Choc thermique tue encore la pietaille lourde MALGRE son armure', () => {
-    // ⚠️ **La relation que `HEAVY_ARMOR` doit respecter, et qui se perdrait en
-    // silence** : la reaction doit tuer la pietaille lourde d'un coup. Le choc
-    // passant par `appliquerDegats`, c'est le produit avec l'armure qu'il faut
-    // comparer a `HEAVY_HP`.
-    expect(REACTION_DAMAGE * (1 - HEAVY_ARMOR)).toBeGreaterThan(HEAVY_HP);
-  });
-
   it('ne laisse AUCUN archetype depasser le plafond : un coup retire toujours quelque chose', () => {
     // Le plancher de degats du jeu entier, lu a l'envers : `armor <= 0,9` veut
     // dire « au moins un dixieme du brut arrive toujours aux PV ».
@@ -326,7 +318,7 @@ describe('etape 11 : le porteur de coffre', () => {
 
   it('PV = HEAVY_HP x PORTEUR_HP_MULTIPLE par joueur, sa propre armure, role troupe', () => {
     expect(PORTEUR_HP).toBe(HEAVY_HP * PORTEUR_HP_MULTIPLE);
-    expect(PORTEUR.hp).toBe(405);
+    expect(PORTEUR.hp).toBe(480);
     expect(PORTEUR.armor).toBe(PORTEUR_ARMOR);
     expect(PORTEUR.role).toBe('troupe');
     // Seul de son espece : `countFactor` ne le concerne pas (il nait par ordre dedie).
@@ -359,9 +351,9 @@ describe('etape 16 : la proie de la chasse', () => {
     expect(PORTEUR_ARCHETYPE).toBe(BOSS_ARCHETYPE + 1);
   });
 
-  it('PV = HEAVY_HP x 4 = 180, armure nulle, role troupe, jamais tiree au hasard', () => {
+  it('PV = HEAVY_HP x 1,5 = 240, armure nulle, role troupe, jamais tiree au hasard', () => {
     expect(PROIE_HP).toBe(HEAVY_HP * PROIE_HP_MULTIPLE);
-    expect(PROIE.hp).toBe(180);
+    expect(PROIE.hp).toBe(240);
     expect(PROIE.armor).toBe(0);
     expect(PROIE.role).toBe('troupe');
     expect(STEP2_ARCHETYPES).not.toContain(PROIE_ARCHETYPE);
